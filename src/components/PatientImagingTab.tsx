@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { secureRandomToken } from '../utils/secureId';
 import {
   Camera,
   Columns2,
@@ -196,7 +197,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
       ? items.find((x) => x.id === editingAttachmentId)
       : undefined;
     const record: PatientAttachment = {
-      id: existingAtt?.id || `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: existingAtt?.id || `att_${Date.now()}_${secureRandomToken(8)}`,
       patientId: patient.id,
       patientName: patient.fullName,
       category: cat,

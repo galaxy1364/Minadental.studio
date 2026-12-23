@@ -104,10 +104,12 @@ import {
 import {
   clearMemoryDeleteUnlockToken,
   generateSaltHex,
+  getMemoryDeleteUnlockToken,
   hashDeletePasscodeClient,
   setMemoryDeleteUnlockToken,
   verifyDeletePasscodeClient,
 } from '../utils/securityLock';
+import { secureRandomToken } from '../utils/secureId';
 import {
   recordSmartWork,
   recordSubmissionFingerprint,
@@ -472,7 +474,7 @@ interface ClinicContextValue {
 const ClinicContext = createContext<ClinicContextValue | null>(null);
 
 function genId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  return `${prefix}-${Date.now().toString(36)}-${secureRandomToken(8)}`;
 }
 
 function loadLegacyLocalSnapshot(): ClinicSnapshotPayload {
@@ -699,21 +701,52 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [reminderPrefs.securityLock]
   );
 
-  const handleSwitchLocalStaffId = useCallback((nextId: string) => {
-    clearMemoryDeleteUnlockToken();
-    setIsDeleteUnlocked(false);
-    setLocalStaffId(nextId);
+  const broadcastDeleteLocked = useCallback(() => {
+    const ts = Date.now();
+    try {
+      syncChannelRef.current?.postMessage({ type: 'delete_locked', ts });
+    } catch {
+      // ignore closed channel
+    }
+    try {
+      // Non-secret epoch timestamp only — never stores any token or credential
+      localStorage.setItem('minadental_delete_lock_epoch', String(ts));
+    } catch {
+      // ignore storage quota errors
+    }
   }, []);
+
+  const handleSwitchLocalStaffId = useCallback(
+    (nextId: string) => {
+      clearMemoryDeleteUnlockToken();
+      setIsDeleteUnlocked(false);
+      broadcastDeleteLocked();
+      setLocalStaffId(nextId);
+    },
+    [broadcastDeleteLocked]
+  );
 
   const lockDeleteNow = useCallback(async () => {
     clearMemoryDeleteUnlockToken();
     setIsDeleteUnlocked(false);
+    broadcastDeleteLocked();
     if (firebaseUser?.emailVerified) {
       await lockSqlDelete().catch((err) => {
         console.warn('[security] server delete-lock call failed:', err instanceof Error ? err.message : String(err));
       });
     }
-  }, [firebaseUser]);
+  }, [firebaseUser, broadcastDeleteLocked]);
+
+  useEffect(() => {
+    if (!isDeleteUnlocked) return;
+    const timer = window.setInterval(() => {
+      if (firebaseUser?.emailVerified && !getMemoryDeleteUnlockToken()) {
+        setIsDeleteUnlocked(false);
+        broadcastDeleteLocked();
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [isDeleteUnlocked, firebaseUser, broadcastDeleteLocked]);
 
   const setAdminDeletePassword = useCallback(
     async (newPassword: string, currentPassword?: string): Promise<{ ok: boolean; error?: string }> => {
@@ -770,9 +803,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setReminderPrefs(nextPrefs);
       clearMemoryDeleteUnlockToken();
       setIsDeleteUnlocked(false);
+      broadcastDeleteLocked();
       return { ok: true };
     },
-    [isAdminUser, reminderPrefs, firebaseUser]
+    [isAdminUser, reminderPrefs, firebaseUser, broadcastDeleteLocked]
   );
 
   const unlockDeleteWithPassword = useCallback(
@@ -788,14 +822,26 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (firebaseUser?.emailVerified && (typeof navigator === 'undefined' || navigator.onLine)) {
         try {
           const res = await unlockSqlDelete(cleanPass);
+          if (!res?.ok || !res?.unlockToken) {
+            return { ok: false, error: 'پاسخ نامعتبر از سرور قفل حذف دریافت شد.' };
+          }
           setMemoryDeleteUnlockToken(res.unlockToken, res.expiresAtMs);
           setIsDeleteUnlocked(true);
           return { ok: true };
         } catch (err) {
           if (err instanceof SqlForbiddenError || err instanceof SqlDeleteLockedError) {
+            clearMemoryDeleteUnlockToken();
+            setIsDeleteUnlocked(false);
+            broadcastDeleteLocked();
             return { ok: false, error: err.message };
           }
-          // Fall back to local salted PBKDF2 check only if server unreachable
+          clearMemoryDeleteUnlockToken();
+          setIsDeleteUnlocked(false);
+          return {
+            ok: false,
+            error:
+              'تأیید قفل حذف از سرور انجام نشد. تا برقراری ارتباط پایدار با سرور، حذف غیرفعال می‌ماند.',
+          };
         }
       }
 
@@ -814,7 +860,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setIsDeleteUnlocked(true);
       return { ok: true };
     },
-    [isAdminUser, firebaseUser, reminderPrefs.securityLock]
+    [isAdminUser, firebaseUser, reminderPrefs.securityLock, broadcastDeleteLocked]
   );
 
   const requestTwoStepConfirmation = useCallback(
@@ -988,6 +1034,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const ch = new BroadcastChannel('minadental_local_sync_v1');
       syncChannelRef.current = ch;
       ch.onmessage = (ev) => {
+        if (ev.data?.type === 'delete_locked') {
+          clearMemoryDeleteUnlockToken();
+          if (mounted) setIsDeleteUnlocked(false);
+          return;
+        }
         if (ev.data?.type === 'outbox_flushed') {
           void idbReadOutbox().then((q) => {
             if (mounted) setPendingOutboxCount(q.length);
@@ -1012,8 +1063,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
     }
 
+    const onStorageSync = (ev: StorageEvent) => {
+      if (ev.key === 'minadental_delete_lock_epoch') {
+        clearMemoryDeleteUnlockToken();
+        if (mounted) setIsDeleteUnlocked(false);
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
+
     return () => {
       mounted = false;
+      window.removeEventListener('storage', onStorageSync);
       syncChannelRef.current?.close();
       syncChannelRef.current = null;
     };
@@ -3312,6 +3372,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...input,
         unitName: input.unitName || existing?.unitName || 'یونیت ۱ (جراحی و ایمپلنت)',
         id: input.id ?? genId('apt'),
+        recordedById: existing?.recordedById ?? input.recordedById ?? activeStaff.id,
+        recordedByName: existing?.recordedByName ?? input.recordedByName ?? activeStaff.name,
+        recordedByRole: existing?.recordedByRole ?? input.recordedByRole ?? activeStaff.role,
       };
 
       // Shared isomorphic domain invariant (identical to PostgreSQL server rule):
@@ -3437,7 +3500,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return record;
     },
-    [appointments, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting, emitWriteNotice]
+    [appointments, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting, emitWriteNotice, activeStaff]
   );
 
   const deleteAppointment = useCallback(
@@ -3506,9 +3569,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? {
               ...prevItem,
               paidAmount: input.paidAmount,
+              paymentMethod: input.paymentMethod ?? prevItem.paymentMethod,
               notes: input.notes,
             }
-          : { ...input, id: input.id ?? genId('trt') };
+          : {
+              ...input,
+              id: input.id ?? genId('trt'),
+              recordedById: prevItem?.recordedById ?? input.recordedById ?? activeStaff.id,
+              recordedByName: prevItem?.recordedByName ?? input.recordedByName ?? activeStaff.name,
+              recordedByRole: prevItem?.recordedByRole ?? input.recordedByRole ?? activeStaff.role,
+              recordedAtIso: prevItem?.recordedAtIso ?? input.recordedAtIso ?? new Date().toISOString(),
+            };
 
       const trtStatusLabels: Record<Treatment['status'], string> = {
         planned: 'طرح درمان',
@@ -4054,6 +4125,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...input,
         amount: normalizedAmount,
         id: input.id ?? genId('fin'),
+        recordedById: existing?.recordedById ?? input.recordedById ?? activeStaff.id,
+        recordedByName: existing?.recordedByName ?? input.recordedByName ?? activeStaff.name,
+        recordedByRole: existing?.recordedByRole ?? input.recordedByRole ?? activeStaff.role,
       };
       const finCheck = validateFinancialDomainRules(record);
       if (!finCheck.ok) {

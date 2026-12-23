@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { secureRandomToken } from '../utils/secureId';
 import {
   BellRing,
   CheckCircle2,
@@ -476,7 +477,7 @@ export const ClinicComplianceTab: React.FC<{
     e.preventDefault();
     if (!title.trim()) return;
     const entry: ClinicComplianceItem = {
-      id: `comp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `comp_${Date.now()}_${secureRandomToken(8)}`,
       title: title.trim(),
       category,
       dueDateKey,

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { secureRandomToken } from '../utils/secureId';
 import {
   ArrowRight,
   Calendar,
@@ -1805,7 +1806,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         : surgeryDate;
 
     const newItem: ImplantSurgeryItem = {
-      id: `srg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `srg-${Date.now()}-${secureRandomToken(8)}`,
       presetId: preset.id,
       category: preset.category,
       title: preset.title,
@@ -2697,7 +2698,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
   const handleAddExtraImplantUnit = () => {
     const matchedPreset = allImplantBrandPresets.find((b) => b.brand === resolvedImpBrand);
-    const unitId = `exu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const unitId = `exu-${Date.now().toString(36)}-${secureRandomToken(8)}`;
     const unitFixtureCost = matchedPreset?.defaultFixtureOwnerCost ?? impFixtureOwnerCost ?? 4200000;
     const unitSurgeryFee = matchedPreset?.defaultSurgeryPatientFee ?? 11000000;
     const newUnit: ImplantExtraUnit = {
@@ -2812,7 +2813,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
     // Otherwise add as simultaneous implant tooth unit + fixture row (if bundled)
     const matchedPreset = allImplantBrandPresets.find((b) => b.brand === resolvedImpBrand);
-    const unitId = `exu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+    const unitId = `exu-${Date.now().toString(36)}-${secureRandomToken(8)}`;
     const unitFixtureCost = matchedPreset?.defaultFixtureOwnerCost ?? impFixtureOwnerCost ?? 4800000;
     const unitSurgeryFee = matchedPreset?.defaultSurgeryPatientFee ?? 11500000;
     const newUnit: ImplantExtraUnit = {
@@ -4059,6 +4060,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           canManageLab={canManageLab}
           canEditExistingRecords={canEditExistingRecords}
           isAdminUser={isAdminUser}
+          today={today}
+          onPrintSlip={setPrintSlip}
           onSettleAllForLabPartner={handleSettleAllForLabPartner}
           onSettleLabOrder={handleSettleLabOrder}
           onEditLabOrder={openEditLabOrderSheet}

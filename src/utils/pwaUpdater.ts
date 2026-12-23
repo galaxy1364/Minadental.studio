@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { secureRandomToken } from './secureId';
 import { getCurrentIranTehranTimeHHMM } from './iranValidation';
 import { getJalaliInTehran, toPersianDigits, PERSIAN_MONTHS } from './jalali';
 
@@ -69,7 +70,7 @@ export function resolveAssetUrl(relPath: string): string {
 
 export async function fetchServerBuildInfo(): Promise<AppBuildInfo | null> {
   try {
-    const targetUrl = resolveAssetUrl(`version.json?_t=${Date.now()}&_r=${Math.random()}`);
+    const targetUrl = resolveAssetUrl(`version.json?_t=${Date.now()}&_r=${secureRandomToken(6)}`);
     const res = await fetch(targetUrl, {
       cache: 'no-store',
       headers: {

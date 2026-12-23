@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { type Content, type FunctionDeclaration, GoogleGenAI, Type } from '@google/genai';
 import {
   type AuthorizedStaffContext,
@@ -48,7 +49,7 @@ import {
 } from '../utils/persianNlp.ts';
 
 function genProposalId(prefix = 'prop'): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  return `${prefix}-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
 }
 
 function toMinutes(hhmm: string): number {

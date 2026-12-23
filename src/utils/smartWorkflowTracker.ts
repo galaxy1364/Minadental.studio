@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { RadioPickerOption } from '../components/RadioListPickerModal';
 import { toPersianDigits } from './jalali';
+import { secureRandomToken } from './secureId';
 
 export type SmartPatientReason = 'new_case' | 'new_work' | 'used';
 
@@ -133,7 +134,7 @@ export function recordSmartWork(entry: Omit<SmartWorkEntry, 'id' | 'createdAtMs'
   const now = Date.now();
   const work: SmartWorkEntry = {
     ...entry,
-    id: `sw_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `sw_${now}_${secureRandomToken(8)}`,
     createdAtMs: now,
   };
   store.recentWorks = [work, ...store.recentWorks].slice(0, 25);

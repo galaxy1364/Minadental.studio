@@ -158,7 +158,10 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
           data-glass-sheet-id={sheetId}
           data-glass-sheet-level={stackLevel}
           data-glass-sheet-topmost={topmost ? 'true' : 'false'}
-          className={`fixed ${zIndexClass} inset-0 h-[100dvh] flex items-end sm:items-center justify-center sm:p-2`}
+          data-no-swipe="true"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
+          className={`fixed ${zIndexClass} inset-0 h-[100dvh] flex items-end sm:items-center justify-center sm:p-2 overscroll-x-contain`}
           style={mobileViewportStyle}
           role="dialog"
           aria-modal="true"

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { secureRandomToken } from '../utils/secureId';
 import {
   Camera,
   Check,
@@ -330,7 +331,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
     setBusy(true);
     try {
       const reqPayload = {
-        id: `con_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `con_${Date.now()}_${secureRandomToken(8)}`,
         patientId: patient.id,
         patientName: patient.fullName,
         fileNumber: patient.fileNumber,

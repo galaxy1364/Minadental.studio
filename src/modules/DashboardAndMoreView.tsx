@@ -291,11 +291,25 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     ]
   );
 
+  const hasOpenModalOverlay = (): boolean => {
+    if (typeof document === 'undefined') return false;
+    return Boolean(
+      document.querySelector(
+        '[role="dialog"][aria-modal="true"], [data-glass-sheet-id], [data-modal-open="true"]'
+      )
+    );
+  };
+
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1 || hasOpenModalOverlay()) {
+      touchStartRef.current = null;
+      return;
+    }
     const target = e.target as HTMLElement | null;
     const ignore = Boolean(
-      target?.closest('input, textarea, select, [data-no-swipe="true"], .ios-momentum-scroll')
+      target?.closest(
+        'input, textarea, select, canvas, [role="dialog"], [aria-modal="true"], [data-glass-sheet-id], [data-no-swipe="true"], .ios-momentum-scroll'
+      )
     );
     const t = e.touches[0];
     touchStartRef.current = { x: t.clientX, y: t.clientY, time: Date.now(), ignore };
@@ -304,27 +318,23 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
-    if (!start || e.changedTouches.length !== 1) return;
+    if (!start || start.ignore || hasOpenModalOverlay() || e.changedTouches.length !== 1) return;
     const t = e.changedTouches[0];
     const dx = t.clientX - start.x;
     const dy = t.clientY - start.y;
     const dt = Date.now() - start.time;
-    if (dt > 600 || Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.75) return;
+    if (dt > 600 || Math.abs(dx) < 68 || Math.abs(dx) < Math.abs(dy) * 1.9) return;
 
     if (mode === 'more') {
-      triggerHaptic('light');
-      onNavigate('dashboard');
       return;
     }
 
-    if (!start.ignore) {
-      const order: DashboardHubChip[] = ['pulse', 'reception', 'clinical', 'finance'];
-      const curIdx = order.indexOf(activeChip);
-      const nextIdx = dx > 0 ? curIdx + 1 : curIdx - 1;
-      if (nextIdx >= 0 && nextIdx < order.length) {
-        triggerHaptic('selection');
-        setActiveChip(order[nextIdx]);
-      }
+    const order: DashboardHubChip[] = ['pulse', 'reception', 'clinical', 'finance'];
+    const curIdx = order.indexOf(activeChip);
+    const nextIdx = dx > 0 ? curIdx + 1 : curIdx - 1;
+    if (nextIdx >= 0 && nextIdx < order.length) {
+      triggerHaptic('selection');
+      setActiveChip(order[nextIdx]);
     }
   };
 

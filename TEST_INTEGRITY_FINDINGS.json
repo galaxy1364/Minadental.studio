@@ -20,7 +20,8 @@
       "category": "Mocking / Simulation",
       "file": "src/db/clinicRepo.ts",
       "line": 910,
-      "description": "PC-POS terminal charging falls back to local simulation mode if no external TCP bridge is reachable."
+      "status": "RESOLVED_NOT_PRESENT",
+      "description": "Verified against current codebase: no PC-POS TCP bridge simulation fallback exists in src/db/clinicRepo.ts (line 910 is an audit_logs query) or anywhere in src/ or server.ts."
     }
   ]
 }

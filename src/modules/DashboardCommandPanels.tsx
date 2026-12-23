@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { secureRandomDigits } from '../utils/secureId';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -653,21 +654,36 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
         ],
       });
 
-      let traceNo = `${Math.floor(100000 + Math.random() * 900000)}`;
+      let traceNo = secureRandomDigits(6);
 
       if (sendToPosTerminal) {
+        let posRes: Awaited<ReturnType<typeof chargePosTerminalApi>>;
         try {
-          const posRes = await chargePosTerminalApi({
+          posRes = await chargePosTerminalApi({
             amountToman: collectAmount,
             patientName: pat.fullName,
             terminalId: bankAcc?.terminalId || 'POS-101',
             referenceId: traceNo,
           });
-          if (posRes?.referenceId) {
-            traceNo = posRes.referenceId;
-          }
-        } catch {
-          // Local fallback trace number when physical LAN POS agent is offline
+        } catch (posErr) {
+          triggerHaptic('warning');
+          showTempBanner(
+            posErr instanceof Error && posErr.message
+              ? `خطا در ارتباط با کارت‌خوان: ${posErr.message} — پرداخت ثبت نشد.`
+              : 'ارتباط با دستگاه کارت‌خوان برقرار نشد؛ پرداخت ثبت نشد.'
+          );
+          return;
+        }
+        if (!posRes?.ok || posRes.connected === false || posRes.requiresManualConfirmation) {
+          triggerHaptic('warning');
+          showTempBanner(
+            posRes?.message ||
+              'دستگاه کارت‌خوان متصل نیست؛ پرداخت به‌صورت خودکار ثبت نشد. لطفاً دستی با شماره پیگیری رسید ثبت کنید.'
+          );
+          return;
+        }
+        if (posRes.referenceId) {
+          traceNo = posRes.referenceId;
         }
       }
 

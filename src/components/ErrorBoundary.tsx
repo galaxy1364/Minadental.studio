@@ -60,7 +60,18 @@ export class ErrorBoundary extends Component<Props, State> {
         const last = Number(sessionStorage.getItem(key) || '0');
         if (!Number.isFinite(last) || Date.now() - last > 20_000) {
           sessionStorage.setItem(key, String(Date.now()));
-          window.location.reload();
+          const url = new URL(window.location.href);
+          url.searchParams.set('_v', String(Date.now()));
+          const nextHref = url.toString();
+          if (typeof caches !== 'undefined') {
+            void caches
+              .keys()
+              .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+              .catch(() => {})
+              .finally(() => window.location.replace(nextHref));
+          } else {
+            window.location.replace(nextHref);
+          }
         }
       } catch {
         // ignore restricted storage contexts

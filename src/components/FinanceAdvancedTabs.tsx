@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { secureRandomToken } from '../utils/secureId';
 import {
   AlertTriangle,
   Building2,
@@ -161,7 +162,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       return;
     }
     const entry: ClinicBankAccount = {
-      id: editingBankId || `acc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: editingBankId || `acc_${Date.now()}_${secureRandomToken(8)}`,
       label: accLabel.trim(),
       bankName: accBankName.trim(),
       kind: accKind,

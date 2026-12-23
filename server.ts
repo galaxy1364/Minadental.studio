@@ -5525,6 +5525,29 @@ async function startServer() {
         : [],
       appType: 'spa',
     });
+    app.use((req, res, next) => {
+      const p = req.path || '';
+      const isImmutableDep = p.startsWith('/node_modules/.vite/deps/');
+      const isStaticAsset = /\.(?:png|jpg|jpeg|svg|ico|webp|woff2?|json|css\.map|js\.map)$/i.test(p);
+      if (!isImmutableDep && !isStaticAsset) {
+        const noStore = 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0';
+        res.setHeader('Cache-Control', noStore);
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+        const origSetHeader = res.setHeader.bind(res);
+        res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+          const lower = name.toLowerCase();
+          if (lower === 'cache-control') {
+            return origSetHeader('Cache-Control', noStore);
+          }
+          if (lower === 'etag') {
+            return res;
+          }
+          return origSetHeader(name, value);
+        }) as typeof res.setHeader;
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');

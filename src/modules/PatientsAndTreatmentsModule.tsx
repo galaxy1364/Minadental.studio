@@ -357,6 +357,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     NonNullable<Treatment['insuranceClaimStatus']>
   >('none');
   const [trtPaidAmount, setTrtPaidAmount] = useState<number>(0);
+  const [trtPaymentMethod, setTrtPaymentMethod] = useState<'pos' | 'transfer' | 'cash' | ''>('');
   const [trtLabCost, setTrtLabCost] = useState<number>(0);
   const [trtMaterialCost, setTrtMaterialCost] = useState<number>(0);
   const [trtOtherCost, setTrtOtherCost] = useState<number>(0);
@@ -439,6 +440,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         trtDiscount,
         trtInsuranceShare,
         trtPaidAmount,
+        trtPaymentMethod,
         trtStatus,
         trtNotes,
         trtAutoSendToLab,
@@ -466,6 +468,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     trtDiscount,
     trtInsuranceShare,
     trtPaidAmount,
+    trtPaymentMethod,
     trtStatus,
     trtNotes,
     trtAutoSendToLab,
@@ -1225,6 +1228,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtInsuranceShare(0);
     setTrtInsuranceClaimStatus('none');
     setTrtPaidAmount(0);
+    setTrtPaymentMethod('');
     setTrtStatus('planned');
     setTrtNotes('');
     setTrtConsumables([]);
@@ -1254,6 +1258,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       trtDiscount?: number;
       trtInsuranceShare?: number;
       trtPaidAmount?: number;
+      trtPaymentMethod?: 'pos' | 'transfer' | 'cash' | '';
       trtStatus?: 'planned' | 'in_progress' | 'completed';
       trtNotes?: string;
       trtAutoSendToLab?: boolean;
@@ -1284,6 +1289,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setTrtInsuranceShare(d.trtInsuranceShare || 0);
       setTrtInsuranceClaimStatus((d.trtInsuranceShare || 0) > 0 ? 'pending' : 'none');
       setTrtPaidAmount(d.trtPaidAmount || 0);
+      setTrtPaymentMethod(d.trtPaymentMethod || '');
       setTrtStatus(d.trtStatus || 'planned');
       setTrtNotes(d.trtNotes || '');
       setTrtConsumables([]);
@@ -1321,6 +1327,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       t.insuranceClaimStatus ?? ((t.insuranceShare ?? 0) > 0 ? 'pending' : 'none')
     );
     setTrtPaidAmount(t.paidAmount);
+    setTrtPaymentMethod(
+      t.paymentMethod === 'cash' || t.paymentMethod === 'transfer' || t.paymentMethod === 'pos'
+        ? t.paymentMethod
+        : t.paymentMethod === 'card'
+        ? 'pos'
+        : ''
+    );
     setTrtStatus(t.status);
     setTrtNotes(t.notes);
     setTrtAutoLabManualOverride(false);
@@ -1407,6 +1420,35 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     }
     const finalPrice = Math.max(0, grossTotal - safeDiscount);
     const safeInsurance = Math.min(finalPrice, Math.max(0, safeInsInput));
+    const maxPatientPayable = Math.max(0, finalPrice - safeInsurance);
+    if (safePaid > maxPatientPayable) {
+      setFeedbackMsg(
+        `مبلغ پرداختی (${shortToman(safePaid)}) از سهم قابل پرداخت بیمار (${shortToman(maxPatientPayable)}) بیشتر است.`
+      );
+      return;
+    }
+    if (safePaid > 0 && !trtPaymentMethod) {
+      setFeedbackMsg('لطفاً روش پرداخت (کارتخوان، موبایل/اینترنتی یا نقدی) را انتخاب کنید.');
+      return;
+    }
+    const normTitle = normalizePersianSearch(trtTitle.trim());
+    const targetDateKey = trtDateKey || getTodayJalaliKey();
+    const dupTrt = treatments.find((x) => {
+      if (editingTreatmentId && x.id === editingTreatmentId) return false;
+      if (x.patientId !== patient.id) return false;
+      if ((x.toothPalmer || '').trim() !== selectedTooth.trim()) return false;
+      if (x.dateKey !== targetDateKey) return false;
+      const sameTitle = normalizePersianSearch(x.title || '') === normTitle;
+      const sameService = Boolean(trtServiceId && x.serviceId && x.serviceId === trtServiceId);
+      return sameTitle || sameService;
+    });
+    if (dupTrt) {
+      const who = dupTrt.recordedByName || dupTrt.doctorName || 'یکی از پرسنل';
+      setFeedbackMsg(
+        `این درمان قبلاً توسط «${who}» در همین تاریخ برای همین دندان ثبت شده است (جلوگیری از ثبت و مبلغ تکراری).`
+      );
+      return;
+    }
     const addedUnpaid =
       trtStatus === 'planned' ? 0 : Math.max(0, finalPrice - safeInsurance - safePaid);
     const trtCoverage = evaluatePatientGuaranteeCoverage({
@@ -1482,6 +1524,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         otherCost: trtOtherCost || undefined,
         dateKey: trtDateKey || existingTrt?.dateKey || getTodayJalaliKey(),
         status: trtStatus,
+        paymentMethod: safePaid > 0 && trtPaymentMethod ? trtPaymentMethod : undefined,
         priceLocked: true,
         notes: trtNotes.trim(),
       });
@@ -3493,6 +3536,35 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             style={{ width: `${pct}%` }}
                           />
                         </div>
+                        {(t.recordedByName || (t.paidAmount > 0 && t.paymentMethod)) && (
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[10px] font-bold text-slate-500">
+                            {t.recordedByName && (
+                              <span>
+                                ثبت توسط: <strong className="text-slate-700">{t.recordedByName}</strong>
+                                {t.recordedByRole
+                                  ? ` (${
+                                      t.recordedByRole === 'admin'
+                                        ? 'مدیر'
+                                        : t.recordedByRole === 'doctor'
+                                        ? 'پزشک'
+                                        : t.recordedByRole === 'secretary'
+                                        ? 'منشی'
+                                        : 'حسابدار'
+                                    })`
+                                  : ''}
+                              </span>
+                            )}
+                            {t.paidAmount > 0 && t.paymentMethod && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-black">
+                                {t.paymentMethod === 'cash'
+                                  ? 'نقدی'
+                                  : t.paymentMethod === 'transfer'
+                                  ? 'موبایل / اینترنتی'
+                                  : 'کارتخوان (پوز)'}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Iranian Standard 1-Tap Plan-to-Performed Conversion + Status Switch */}
@@ -4578,7 +4650,19 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               !trtDoctorId ||
               !selectedTooth.trim() ||
               !trtTitle.trim() ||
-              trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost <= 0
+              trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost <= 0 ||
+              (trtPaidAmount > 0 && !trtPaymentMethod) ||
+              treatments.some((x) => {
+                if (editingTreatmentId && x.id === editingTreatmentId) return false;
+                if (x.patientId !== trtPatientId) return false;
+                if ((x.toothPalmer || '').trim() !== selectedTooth.trim()) return false;
+                if (x.dateKey !== (trtDateKey || getTodayJalaliKey())) return false;
+                const sameTitle =
+                  Boolean(trtTitle.trim()) &&
+                  normalizePersianSearch(x.title || '') === normalizePersianSearch(trtTitle.trim());
+                const sameService = Boolean(trtServiceId && x.serviceId && x.serviceId === trtServiceId);
+                return sameTitle || sameService;
+              })
             }
             className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm shadow-sm transition"
           >
@@ -4602,6 +4686,46 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               </button>
             </div>
           )}
+          {(() => {
+            if (!trtPatientId || !selectedTooth.trim() || (!trtTitle.trim() && !trtServiceId)) return null;
+            const normTitle = normalizePersianSearch(trtTitle.trim());
+            const targetDk = trtDateKey || getTodayJalaliKey();
+            const dup = treatments.find((x) => {
+              if (editingTreatmentId && x.id === editingTreatmentId) return false;
+              if (x.patientId !== trtPatientId) return false;
+              if ((x.toothPalmer || '').trim() !== selectedTooth.trim()) return false;
+              if (x.dateKey !== targetDk) return false;
+              const sameTitle = Boolean(normTitle) && normalizePersianSearch(x.title || '') === normTitle;
+              const sameService = Boolean(trtServiceId && x.serviceId && x.serviceId === trtServiceId);
+              return sameTitle || sameService;
+            });
+            if (!dup) return null;
+            const roleFa =
+              dup.recordedByRole === 'admin'
+                ? 'مدیر'
+                : dup.recordedByRole === 'doctor'
+                ? 'پزشک'
+                : dup.recordedByRole === 'secretary'
+                ? 'منشی'
+                : dup.recordedByRole === 'accountant'
+                ? 'حسابدار'
+                : '';
+            const who = dup.recordedByName || dup.doctorName || 'یکی از پرسنل';
+            return (
+              <div className="rounded-2xl bg-rose-50 border border-rose-300 px-3 py-2.5 text-[11px] font-bold text-rose-900 space-y-1">
+                <div className="flex items-center gap-1.5 font-black text-rose-800">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>این کار قبلاً ثبت شده است (جلوگیری از ثبت تکراری)</span>
+                </div>
+                <p className="leading-relaxed">
+                  ثبت‌شده توسط <strong>{who}</strong>
+                  {roleFa ? ` (${roleFa})` : ''} در تاریخ {formatJalaliDisplay(dup.dateKey)} · مبلغ{' '}
+                  {shortToman(dup.finalPrice)}
+                  {dup.paidAmount > 0 ? ` · پرداختی ${shortToman(dup.paidAmount)}` : ''}
+                </p>
+              </div>
+            );
+          })()}
           {/* Step 1: Patient, Clinical Medical Alerts & Treating Doctor */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
             <ClinicalStepHeader
@@ -4998,6 +5122,35 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 />
               </div>
             </div>
+
+            {trtPaidAmount > 0 && (
+              <div className="space-y-1">
+                <label className="block text-[10.5px] font-bold text-slate-600">
+                  روش پرداخت <span className="text-rose-600">*</span>
+                </label>
+                <RadioSelectField
+                  title="روش پرداخت"
+                  stackLevel={2}
+                  placeholder="— انتخاب روش پرداخت —"
+                  value={trtPaymentMethod}
+                  onChange={(val) => setTrtPaymentMethod(val as 'pos' | 'transfer' | 'cash' | '')}
+                  options={[
+                    { value: '', label: '— انتخاب روش پرداخت —' },
+                    { value: 'pos', label: 'کارتخوان (پوز)' },
+                    { value: 'transfer', label: 'موبایل / اینترنتی (کارت‌به‌کارت)' },
+                    { value: 'cash', label: 'نقدی' },
+                  ]}
+                  className={`w-full rounded-xl border bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 ${
+                    !trtPaymentMethod ? 'border-rose-400' : 'border-slate-200'
+                  }`}
+                />
+                {trtPaymentMethod === 'pos' && (
+                  <p className="text-[10.5px] font-bold text-sky-700 px-1">
+                    این مبلغ به‌صورت خودکار در بخش «پوز و جابجایی» ثبت می‌شود.
+                  </p>
+                )}
+              </div>
+            )}
 
             {(() => {
               const selectedPat = patients.find((p) => p.id === trtPatientId);

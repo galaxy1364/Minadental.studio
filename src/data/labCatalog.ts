@@ -1,4 +1,5 @@
 import { LabStage } from '../types/clinic';
+import { secureRandomDigits } from '../utils/secureId';
 
 export type LabPipelineId =
   | 'fixed_standard'
@@ -769,10 +770,9 @@ export function resolveSubStepIndex(
 }
 
 export function generateLabTrackingCode(): string {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `MD-${num}`;
+  return `MD-${secureRandomDigits(4)}`;
 }
 
 export function generateHandoverPin(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
+  return secureRandomDigits(4);
 }

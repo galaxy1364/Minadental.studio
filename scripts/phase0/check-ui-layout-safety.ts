@@ -87,12 +87,21 @@ const requiredMinaCardModules: Array<{ file: string; tokens: string[] }> = [
   {
     file: 'src/modules/FinanceAndRemindersModule.tsx',
     tokens: [
-      'moduleId="finance"',
+      'FinanceOverviewPanel',
+      'FinanceDebtorsPanel',
+      'DoctorSettlementPanel',
       'moduleId="installments"',
       'moduleId={f.kind}',
-      'moduleId="debtors"',
       'moduleId="reminders"',
     ],
+  },
+  {
+    file: 'src/modules/finance/FinanceOverviewPanel.tsx',
+    tokens: ['moduleId="finance"'],
+  },
+  {
+    file: 'src/modules/finance/FinanceDebtorsPanel.tsx',
+    tokens: ['moduleId="debtors"'],
   },
 ];
 for (const check of requiredMinaCardModules) {

@@ -1,5 +1,6 @@
 import { getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
+import { secureRandomToken } from './secureId';
 import { calibrateServerClock, getServerNowIso } from './serverClock';
 import type {
   AiAgentResponse,
@@ -382,7 +383,7 @@ export async function upsertSqlEntity(
 
   const autoKey =
     idempotencyKey ||
-    `${entityType}:${safeId}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`;
+    `${entityType}:${safeId}:${Date.now().toString(36)}:${secureRandomToken(8)}`;
   const res = await sqlFetch<{
     ok: boolean;
     revision: string;
@@ -516,7 +517,7 @@ export async function lockSqlDelete(): Promise<{ ok: boolean }> {
 }
 
 function makeClientIdemKey(prefix: string): string {
-  return `${prefix}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`;
+  return `${prefix}:${Date.now().toString(36)}:${secureRandomToken(8)}`;
 }
 
 export async function saveSqlBackup(

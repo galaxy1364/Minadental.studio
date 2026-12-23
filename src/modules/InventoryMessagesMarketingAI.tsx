@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useMemo, useState } from 'react';
+import { secureRandomDigits, secureRandomToken } from '../utils/secureId';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -580,7 +581,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const handleSaveAutoclaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
     const entry: AutoclaveLogEntry = {
-      id: `auto_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `auto_${Date.now()}_${secureRandomToken(8)}`,
       cycleNumber: autoCycleNumber.trim() || `C-${autoclaveLogs.length + 1}`,
       dateKey: autoDateKey,
       time: autoTime || '14:00',
@@ -3513,7 +3514,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       sortLotsByFefo([
                         ...prev,
                         {
-                          id: `lot-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                          id: `lot-${Date.now()}-${secureRandomToken(8)}`,
                           lotNumber: newLotCode.trim(),
                           expiryKey: newLotExp,
                           quantity: newLotQty,
@@ -3979,7 +3980,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <button
                 type="button"
                 onClick={() => {
-                  const code = `PKG-${autoCycleNumber || 'C01'}-${Math.floor(100 + Math.random() * 900)}`;
+                  const code = `PKG-${autoCycleNumber || 'C01'}-${secureRandomDigits(3)}`;
                   setAutoPackBarcodes((prev) => [...prev, code]);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[10.5px] font-black"

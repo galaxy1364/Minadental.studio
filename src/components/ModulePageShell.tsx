@@ -252,17 +252,29 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
   );
 
   // iOS 27 iPhone Gestures: Edge Swipe-Back & Horizontal Chip-Swipe
+  const hasOpenModalOverlay = (): boolean => {
+    if (typeof document === 'undefined') return false;
+    return Boolean(
+      document.querySelector(
+        '[role="dialog"][aria-modal="true"], [data-glass-sheet-id], [data-modal-open="true"]'
+      )
+    );
+  };
+
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1 || hasOpenModalOverlay()) {
+      touchStartRef.current = null;
+      return;
+    }
     const target = e.target as HTMLElement | null;
     const ignore = Boolean(
       target?.closest(
-        'input, textarea, select, canvas, [data-no-swipe="true"], .ios-momentum-scroll'
+        'input, textarea, select, canvas, button, [role="dialog"], [aria-modal="true"], [data-glass-sheet-id], [data-no-swipe="true"], .ios-momentum-scroll'
       )
     );
     const touch = e.touches[0];
     const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-    const isEdge = touch.clientX <= 26 || touch.clientX >= vw - 26;
+    const isEdge = touch.clientX <= 22 || touch.clientX >= vw - 22;
     touchStartRef.current = {
       x: touch.clientX,
       y: touch.clientY,
@@ -275,35 +287,31 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
-    if (!start || e.changedTouches.length !== 1) return;
+    if (!start || start.ignore || hasOpenModalOverlay() || e.changedTouches.length !== 1) return;
     const touch = e.changedTouches[0];
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
     const dt = Date.now() - start.time;
 
-    if (dt > 650 || Math.abs(dx) < 58 || Math.abs(dx) < Math.abs(dy) * 1.75) {
+    if (dt > 650 || Math.abs(dx) < 68 || Math.abs(dx) < Math.abs(dy) * 1.9) {
       return;
     }
 
-    // 1. iOS 27 Edge Swipe-Back to Dashboard
+    // 1. Deliberate edge swipe-back only when no modal/sheet/input is active
     if (start.isEdge && onBack) {
       triggerHaptic('light');
       onBack();
       return;
     }
 
-    // 2. iOS 27 Horizontal Swipe between Module Chips (RTL aware)
-    if (!start.ignore && resolvedChips.length > 1) {
+    // 2. Horizontal swipe strictly switches between Module Chips (never exits the module)
+    if (resolvedChips.length > 1) {
       const curIdx = resolvedChips.findIndex((c) => c.id === activeChip);
       if (curIdx === -1) return;
-      // In RTL, swiping right (dx > 0) moves to the next chip on the left, swiping left (dx < 0) moves to previous chip on the right
       const nextIdx = dx > 0 ? curIdx + 1 : curIdx - 1;
       if (nextIdx >= 0 && nextIdx < resolvedChips.length) {
         triggerHaptic('selection');
         onSelectChip(resolvedChips[nextIdx].id);
-      } else if (nextIdx < 0 && onBack) {
-        triggerHaptic('light');
-        onBack();
       }
     }
   };

@@ -1,5 +1,6 @@
 import { InventoryItem, InventoryLotBatch } from '../types/clinic';
 import { addDaysToJalaliKey, getTodayJalaliKey, toPersianDigits } from './jalali';
+import { securePrefixedId } from './secureId';
 
 export const DEFAULT_CLINIC_UNITS = [
   'انبار مرکزی',
@@ -176,7 +177,7 @@ export function addInventoryLot(
       ...newLot,
       unitName: targetUnit,
       unitLocation: targetUnit,
-      id: newLot.id || `lot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      id: newLot.id || securePrefixedId('lot', 8),
     });
   }
 

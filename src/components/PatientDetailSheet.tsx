@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { secureRandomToken } from '../utils/secureId';
 import { motion } from 'motion/react';
 import {
   Activity,
@@ -4772,7 +4773,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         setImpExtraUnits((prev) => [
                           ...prev,
                           {
-                            id: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            id: `ex-${Date.now()}-${secureRandomToken(8)}`,
                             toothPalmer: code,
                             brand: impBrand.trim() || 'ایمپلنت',
                             implantSize: impSize.trim(),

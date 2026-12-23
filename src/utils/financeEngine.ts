@@ -1097,18 +1097,21 @@ export function computeDailyCashRegister(params: {
     return 'pos';
   };
 
-  // 1. Direct treatment payments on dateKey
+  // 1. Direct treatment payments on dateKey (routed by explicit paymentMethod)
   activeTreatments
     .filter((t) => t.dateKey === dateKey && (t.paidAmount || 0) > 0)
     .forEach((t) => {
       const amt = Math.max(0, t.paidAmount || 0);
-      posTotal += amt;
+      const method = normalizeMethod(t.paymentMethod);
+      if (method === 'cash') cashTotal += amt;
+      else if (method === 'transfer') transferTotal += amt;
+      else posTotal += amt;
       entries.push({
         id: `reg-trt-${t.id}`,
         direction: 'in',
         title: t.title,
         partyName: t.patientName,
-        method: 'pos',
+        method,
         amount: amt,
         tag: 'درمان',
       });
@@ -2543,10 +2546,11 @@ export function computePosLedgerSummary(params: {
   const standaloneImplants = getStandaloneActiveImplants(implants, treatments);
   const linkedImplantFinIds = collectLinkedImplantFinancialIds(standaloneImplants);
 
-  // 1. Direct Treatment POS payments (matches computeDailyCashRegister)
+  // 1. Direct Treatment POS payments (only POS/card or legacy unspecified payments)
   activeTreatments.forEach((t) => {
     const amt = Math.max(0, Math.round(t.paidAmount || 0));
     if (amt <= 0) return;
+    if (t.paymentMethod && t.paymentMethod !== 'pos' && t.paymentMethod !== 'card') return;
     const bucket = resolvePosBucket();
     rawEvents.push({
       id: `pos-trt-${t.id}`,

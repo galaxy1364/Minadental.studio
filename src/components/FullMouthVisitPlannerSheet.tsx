@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { secureRandomToken } from '../utils/secureId';
 import {
   CheckCircle2,
   ClipboardList,
@@ -299,7 +300,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
   ) => {
     triggerHaptic('selection');
     const nextItem: VisitPlannedDraftItem = {
-      id: `vp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `vp-${Date.now().toString(36)}-${secureRandomToken(8)}`,
       toothPalmer: activeToothKey,
       title,
       categoryLabel,

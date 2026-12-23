@@ -18,11 +18,9 @@ import {
   CreditCard,
   Edit3,
   FileCheck2,
-  FlaskConical,
   Image as ImageIcon,
   Lock,
   MessageSquareText,
-  Package,
   Phone,
   Plus,
   Printer,
@@ -31,11 +29,7 @@ import {
   RotateCcw,
   ScrollText,
   Send,
-  ShieldCheck,
-  Stethoscope,
   Trash2,
-  TrendingDown,
-  TrendingUp,
   UserCheck,
   Wallet,
   X,
@@ -59,6 +53,9 @@ import {
   ReminderFollowupLogModal,
 } from '../components/RemindersComplianceAndTestPanel';
 import { ClinicAutoPilotPanel } from '../components/ClinicAutoPilotPanel';
+import { FinanceOverviewPanel } from './finance/FinanceOverviewPanel';
+import { FinanceDebtorsPanel } from './finance/FinanceDebtorsPanel';
+import { DoctorSettlementPanel } from './finance/DoctorSettlementPanel';
 import { compressImageFile } from '../utils/imageCompress';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
@@ -131,7 +128,6 @@ import {
   SAYADI_STATUS_LABELS,
 } from '../utils/financeEngine';
 import {
-  computeImplantCaseEconomics,
   ensureImplantSurgeryItems,
 } from '../utils/implantShareCalc';
 import { buildTelHref, isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
@@ -1034,6 +1030,37 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     if (finKind === 'promissory_note' && (!finCheckNo.trim() || !finGuarantorName.trim())) {
       return 'برای ثبت سفته، وارد کردن شماره سفته و نام ضامن الزامی است.';
     }
+    if (
+      (finKind === 'payment' || finKind === 'expense') &&
+      finSplitMode !== 'split' &&
+      !finPaymentMethod
+    ) {
+      return 'انتخاب روش پرداخت الزامی است.';
+    }
+    if (
+      finKind === 'payment' &&
+      finSplitMode !== 'split' &&
+      !replacingCheckId &&
+      finPatientId &&
+      finAmount > 0
+    ) {
+      const normTitle = normalizePersianSearch(finTitle.trim());
+      const dupPay = financials.find(
+        (f) =>
+          f.kind === 'payment' &&
+          f.status !== 'returned' &&
+          f.status !== 'bounced' &&
+          f.patientId === finPatientId &&
+          f.amount === finAmount &&
+          (f.dueDateKey || f.issueDateKey) === finDueDate &&
+          ((finPaymentMethod && f.paymentMethod === finPaymentMethod) ||
+            (Boolean(normTitle) && normalizePersianSearch(f.title || '') === normTitle))
+      );
+      if (dupPay) {
+        const who = dupPay.recordedByName || dupPay.doctorName || 'یکی از پرسنل';
+        return `این پرداخت قبلاً توسط «${who}» ثبت شده است (جلوگیری از ثبت تکراری).`;
+      }
+    }
     if (finKind === 'expense' || !selectedPatientCoverage) return '';
     if (finKind === 'guarantee_check') {
       if (finBackedTotal > 0) {
@@ -1071,6 +1098,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     netInstallmentPrincipal,
     finRequireGuaranteeCheck,
     finIsOnAccount,
+    finPaymentMethod,
+    finSplitMode,
+    finDueDate,
+    financials,
+    replacingCheckId,
   ]);
 
   const groupedInstallmentPlans = useMemo(() => {
@@ -1479,6 +1511,27 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     if (finKind === 'promissory_note' && (!finCheckNo.trim() || !finGuarantorName.trim())) {
       setFinFormError('برای ثبت سفته، وارد کردن شماره سفته و نام ضامن الزامی است.');
       return;
+    }
+    if (finKind === 'payment' && !replacingCheckId && pat && finAmount > 0) {
+      const normTitle = normalizePersianSearch(finTitle.trim());
+      const dupPay = financials.find(
+        (f) =>
+          f.kind === 'payment' &&
+          f.status !== 'returned' &&
+          f.status !== 'bounced' &&
+          f.patientId === pat.id &&
+          f.amount === finAmount &&
+          (f.dueDateKey || f.issueDateKey) === finDueDate &&
+          ((finPaymentMethod && f.paymentMethod === finPaymentMethod) ||
+            (Boolean(normTitle) && normalizePersianSearch(f.title || '') === normTitle))
+      );
+      if (dupPay) {
+        const who = dupPay.recordedByName || dupPay.doctorName || 'یکی از پرسنل';
+        setFinFormError(
+          `این پرداخت قبلاً توسط «${who}» در همین تاریخ ثبت شده است (جلوگیری از ثبت و مبلغ تکراری).`
+        );
+        return;
+      }
     }
     const fpKey = `${finKind}|${pat?.id || finPatientId || 'clinic'}|${finAmount}|${finDueDate}|${finTitle.trim()}`;
     if (!replacingCheckId && isDuplicateSubmission('financial', fpKey, 90_000)) {
@@ -2403,409 +2456,45 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           />
         )}
 
-      {/* ==================== FINANCE OVERVIEW (MATCHING 001508) ==================== */}
+      {/* ==================== FINANCE OVERVIEW ==================== */}
       {mode === 'finance' && activeChip === 'overview' && (
         <div className="space-y-3">
           <WorkflowProgressionRail
             workflowId="payments"
             compact
-            nextActionHint="برای ثبت دریافتی جدید دکمه + بالا را بزنید؛ مانده بدهی بیمار خودکار نمایش داده می‌شود."
+            nextActionHint="برای ثبت دریافتی جدید دکمه ثبت دریافتی را بزنید؛ مانده بدهی بیمار خودکار نمایش داده می‌شود."
           />
-          {/* Responsive Financial KPI Grid + 4-Week Jalali Chart */}
-          <div
-            className={`rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 border-t-4 p-4 sm:p-5 shadow-[0_4px_16px_rgba(15,23,42,0.05)] space-y-4 ${
-              netBalance >= 0 ? 'border-t-emerald-500' : 'border-t-rose-500'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-50">
-                  {currentMonthLabel}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
-                  نمای کلی مالی
-                </span>
-              </div>
-              <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 px-2.5 py-1 rounded-full">
-                <span className="text-[10.5px] font-bold text-emerald-800/80 dark:text-emerald-300/80">دریافتی ماه:</span>
-                <span dir="ltr">+{formatPersianNumber(monthlyWeeklyStats.monthTotal)}</span>
-                <span className="text-[10.5px]">ت</span>
-              </span>
-            </div>
-
-            {/* Primary KPI Cards (2x2 on mobile, 4-col on desktop — eliminates wide-screen dead space) */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 tabular-nums">
-              <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 p-3 space-y-1">
-                <span className="text-[11px] font-bold text-emerald-800/80 dark:text-emerald-300 flex items-center gap-1.5">
-                  <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>درآمد کل</span>
-                </span>
-                <strong className="block text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 truncate">
-                  {shortToman(totalCollected)}
-                </strong>
-              </div>
-
-              <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-800/60 p-3 space-y-1">
-                <span className="text-[11px] font-bold text-rose-800/80 dark:text-rose-300 flex items-center gap-1.5">
-                  <TrendingDown className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                  <span>هزینه کل</span>
-                </span>
-                <strong className="block text-sm sm:text-base font-black text-rose-700 dark:text-rose-300 truncate">
-                  {shortToman(totalExpenses)}
-                </strong>
-              </div>
-
-              <div
-                className={`rounded-2xl border p-3 space-y-1 ${
-                  netBalance >= 0
-                    ? 'bg-sky-50/70 dark:bg-sky-950/40 border-sky-200/70 dark:border-sky-800/60'
-                    : 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200/70 dark:border-rose-800/60'
-                }`}
-              >
-                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                  سود / زیان خالص
-                </span>
-                <strong
-                  className={`block text-sm sm:text-base font-black truncate ${
-                    netBalance >= 0 ? 'text-sky-700 dark:text-sky-300' : 'text-rose-700 dark:text-rose-300'
-                  }`}
-                >
-                  {shortToman(netBalance)}
-                </strong>
-              </div>
-
-              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 p-3 space-y-1">
-                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                  دریافتی امروز
-                </span>
-                <strong className="block text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 truncate">
-                  {shortToman(cashflow.todayCollected)}
-                </strong>
-              </div>
-            </div>
-
-            {/* Secondary Financial Snapshot Row */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] font-bold tabular-nums">
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2">
-                <span className="text-slate-500 dark:text-slate-400">طلب از بیماران</span>
-                <strong className="font-black text-rose-600 dark:text-rose-400">
-                  {shortToman(cashflow.totalPatientDebt)}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2">
-                <span className="text-slate-500 dark:text-slate-400">اسناد باز</span>
-                <strong className="font-black text-amber-600 dark:text-amber-400">
-                  {shortToman(cashflow.pendingCashInstrumentsTotal)}
-                </strong>
-              </div>
-              {cashflow.totalInsuranceReceivable > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-violet-50/70 dark:bg-violet-950/40 border border-violet-200/60 dark:border-violet-800/60 px-3 py-2">
-                  <span className="text-slate-600 dark:text-slate-300">مطالبات بیمه</span>
-                  <strong className="font-black text-violet-700 dark:text-violet-300">
-                    {shortToman(cashflow.totalInsuranceReceivable)}
-                  </strong>
-                </div>
-              )}
-            </div>
-
-            {/* 4-Week Jalali Chart with proper Empty State */}
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-black text-slate-700 dark:text-slate-200">روند دریافتی هفتگی ماه</span>
-                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  دریافتی (تومان)
-                </span>
-              </div>
-              {monthlyWeeklyStats.monthTotal <= 0 ? (
-                <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-dashed border-slate-200 dark:border-slate-700 py-5 px-4 text-center">
-                  <p className="text-xs font-black text-slate-600 dark:text-slate-300">
-                    هنوز دریافتی‌ای در {currentMonthLabel} ثبت نشده است
-                  </p>
-                  <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 mt-1">
-                    پس از ثبت اولین دریافتی، نمودار مقایسه هفتگی این ماه نمایش داده می‌شود.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-4 gap-2.5 items-end h-24 px-1">
-                  {monthlyWeeklyStats.bars.map((bar) => (
-                    <div key={bar.label} className="flex flex-col items-center gap-1 h-full justify-end">
-                      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-                        {bar.amount > 0 ? shortToman(bar.amount).replace(' تومان', '') : '۰'}
-                      </span>
-                      <div className="w-full flex-1 flex items-end justify-center">
-                        <div
-                          className={`w-7 sm:w-9 rounded-t-xl transition-all ${
-                            bar.amount > 0
-                              ? 'bg-emerald-500/90 dark:bg-emerald-400/90 shadow-xs'
-                              : 'bg-slate-200/80 dark:bg-slate-700/70'
-                          }`}
-                          style={{ height: `${Math.max(bar.amount > 0 ? 16 : 6, bar.pct)}%` }}
-                          title={shortToman(bar.amount)}
-                        />
-                      </div>
-                      <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {bar.label}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Transactions Filter & Add Card */}
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-black text-slate-900">تراکنش‌ها</h3>
-              {canManageFinance && (
-                <button
-                  type="button"
-                  onClick={() => openNewFinancialSheet('payment')}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-black flex items-center gap-1 transition"
-                  aria-label="ثبت دریافتی"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>ثبت دریافتی</span>
-                </button>
-              )}
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    { id: 'all', label: 'همه' },
-                    { id: 'income', label: 'درآمد' },
-                    { id: 'expense', label: 'هزینه' },
-                  ] as const
-                ).map((flt) => (
-                  <button
-                    key={flt.id}
-                    type="button"
-                    onClick={() => setOverviewFilter(flt.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-black transition ${
-                      overviewFilter === flt.id
-                        ? 'bg-green-600 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {flt.label}
-                  </button>
-                ))}
-              </div>
-              <ViewModeToggle mode={overviewViewMode} onChange={setOverviewViewMode} />
-            </div>
-          </div>
-
-          {/* Transaction List */}
-          {overviewViewMode === 'monthly' && filteredOverviewFinancials.length > 0 ? (
-            <div className="space-y-2">
-              {groupItemsByJalaliMonth(
-                filteredOverviewFinancials,
-                (f) => f.dueDateKey || f.issueDateKey,
-                (f) => f.amount
-              ).map((group) => {
-                const gKey = `ov-${group.ymKey}`;
-                const collapsed = Boolean(collapsedCheckMonths[gKey]);
-                return (
-                  <div key={gKey} className="space-y-1.5">
-                    <MonthlyGroupHeader
-                      label={group.label}
-                      count={group.items.length}
-                      countUnit="تراکنش"
-                      totalAmount={group.totalAmount}
-                      showTotal
-                      totalTone="emerald"
-                      collapsed={collapsed}
-                      onToggle={() =>
-                        setCollapsedCheckMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
-                      }
-                    />
-                    {!collapsed && (
-                      <div className="space-y-1.5">
-                        {group.items.map((f) => {
-                          const isExpKind = f.kind === 'expense';
-                          const tid = getRecordColorTag(f.id);
-                          const hex =
-                            tid !== 'none'
-                              ? RECORD_COLOR_TAGS.find((t) => t.id === tid)?.hex
-                              : undefined;
-                          const tone =
-                            f.status === 'bounced'
-                              ? 'rose'
-                              : isExpKind
-                              ? 'rose'
-                              : f.status === 'paid'
-                              ? 'emerald'
-                              : 'amber';
-                          return (
-                            <MonthlyCompactRow
-                              key={f.id}
-                              tone={tone}
-                              customDotHex={hex}
-                              title={f.patientName || f.title}
-                              subtitle={`${f.title} · ${formatJalaliDisplay(f.dueDateKey || f.issueDateKey || '')}`}
-                              metric={`${isExpKind ? '-' : ''}${shortToman(f.amount)}`}
-                              metricTone={tone}
-                              badgeText={FIN_STATUS_LABELS[f.status]}
-                              badgeTone={tone}
-                              onClick={() => {
-                                if (isAdminUser) setAdminEditTarget({ type: 'financial', record: f });
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-          <PaginatedCardList
-            items={filteredOverviewFinancials}
-            pageSize={30}
-            hasMoreCloudOverride={financialsHasMore}
+          <FinanceOverviewPanel
+            currentMonthLabel={currentMonthLabel}
+            monthlyWeeklyStats={monthlyWeeklyStats}
+            totalCollected={totalCollected}
+            totalExpenses={totalExpenses}
+            netBalance={netBalance}
+            cashflow={cashflow}
+            canManageFinance={canManageFinance}
+            isAdminUser={isAdminUser}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            overviewFilter={overviewFilter}
+            setOverviewFilter={setOverviewFilter}
+            overviewViewMode={overviewViewMode}
+            setOverviewViewMode={setOverviewViewMode}
+            filteredOverviewFinancials={filteredOverviewFinancials}
+            collapsedCheckMonths={collapsedCheckMonths}
+            setCollapsedCheckMonths={setCollapsedCheckMonths}
+            financialsHasMore={financialsHasMore}
+            loadingMoreFinancials={loadingMoreFinancials}
             onLoadMoreCloud={loadMoreFinancialsCloud}
-            loadingMoreCloud={loadingMoreFinancials}
-            emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-                  <Wallet className="w-6 h-6" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
-                    {searchQuery.trim() || overviewFilter !== 'all'
-                      ? 'تراکنشی با این فیلتر یافت نشد'
-                      : 'هنوز تراکنش مالی ثبت نشده است'}
-                  </p>
-                  <p className="text-xs font-bold text-slate-500">
-                    دریافتی‌ها، هزینه‌های مطب، چک‌ها و اقساط در این بخش گزارش می‌شوند.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  {(searchQuery.trim() || overviewFilter !== 'all') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setOverviewFilter('all');
-                      }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
-                    >
-                      نمایش همه تراکنش‌ها
-                    </button>
-                  )}
-                  {canManageFinance && (
-                    <button
-                      type="button"
-                      onClick={() => openNewFinancialSheet('payment')}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>ثبت سند مالی</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            }
-            renderItem={(f) => {
-              const isExpense = f.kind === 'expense' || f.subType === 'refund';
-              const displayName =
-                f.patientName && f.patientName !== 'هزینه مطب' ? f.patientName : f.title;
-              const statusLabelText =
-                f.status === 'paid'
-                  ? 'تسویه'
-                  : f.status === 'bounced'
-                  ? 'برگشتی'
-                  : f.status === 'returned'
-                  ? 'عودت‌شده'
-                  : 'در انتظار';
-              const statusBalanceTone: 'success' | 'danger' | 'info' | 'warning' =
-                f.status === 'paid'
-                  ? 'success'
-                  : f.status === 'bounced'
-                  ? 'danger'
-                  : f.status === 'returned'
-                  ? 'info'
-                  : 'warning';
-              return (
-                <MinaCard
-                  key={f.id}
-                  moduleId="finance"
-                  patientId={f.patientId}
-                  patientName={displayName}
-                  recordTitle={f.title}
-                  toothPalmer={f.toothPalmer}
-                  statusLabel={FIN_KIND_LABELS[f.kind]}
-                  statusTone={isExpense ? 'danger' : f.status === 'bounced' ? 'danger' : 'success'}
-                  doctorName={f.doctorName || 'مطب'}
-                  dateLabel="تاریخ"
-                  dateText={formatJalaliDisplay(f.dueDateKey)}
-                  amountLabel="مبلغ"
-                  amountText={`${isExpense ? '−' : '+'}${shortToman(f.amount)}`}
-                  amountTone={isExpense ? 'danger' : 'success'}
-                  balanceLabel="وضعیت"
-                  balanceText={statusLabelText}
-                  balanceTone={statusBalanceTone}
-                  accentHex="#10B981"
-                  smsContextHint="debt"
-                  onOpenSmartSms={(target) => setSmsTarget(target)}
-                  collapsible
-                  footerActions={
-                    <div className="flex items-center gap-2 w-full justify-end">
-                      {f.receiptPhotoDataUrl && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPhotoPreviewModal({
-                              title: `${f.title} (${f.patientName || 'مطب'})`,
-                              url: f.receiptPhotoDataUrl!,
-                            })
-                          }
-                          className="min-h-[36px] px-3 rounded-xl bg-sky-50 text-sky-800 hover:bg-sky-100 text-xs font-black flex items-center gap-1"
-                        >
-                          <ImageIcon className="w-3.5 h-3.5" />
-                          <span>عکس رسید</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openFinancialReceipt(f)}
-                        className="min-h-[36px] px-3 rounded-xl bg-slate-100 text-slate-800 hover:bg-slate-200 text-xs font-black flex items-center gap-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>چاپ قبض</span>
-                      </button>
-                      {isAdminUser && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
-                            className="min-h-[36px] px-3 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 text-xs font-black flex items-center gap-1"
-                            title="ویرایش کامل مدیر"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                            <span>ویرایش</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void deleteFinancial(f.id)}
-                            className="w-[36px] h-[36px] rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
-                            aria-label="حذف"
-                            title="حذف (قفل رمز مدیر)"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  }
-                />
-              );
-            }}
+            onOpenNewFinancialSheet={(kind) => openNewFinancialSheet(kind)}
+            onEditFinancial={(record) => setAdminEditTarget({ type: 'financial', record })}
+            onDeleteFinancial={(id) => deleteFinancial(id)}
+            onPrintReceipt={openFinancialReceipt}
+            onOpenPhotoPreview={(title, url) => setPhotoPreviewModal({ title, url })}
+            onOpenSmartSms={(target) => setSmsTarget(target)}
+            finKindLabels={FIN_KIND_LABELS}
+            finStatusLabels={FIN_STATUS_LABELS}
+            shortToman={shortToman}
           />
-          )}
         </div>
       )}
 
@@ -4041,225 +3730,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
       {/* ==================== DEBTORS ==================== */}
       {mode === 'finance' && activeChip === 'debtors' && (
-        <PaginatedCardList
-          items={debtors}
-          pageSize={30}
-          emptyState={
-            <div className="rounded-[24px] bg-emerald-50/70 border border-emerald-200/80 shadow-[0_3px_14px_rgba(16,185,129,0.06)] p-6 text-center space-y-2.5">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <p className="text-sm font-black text-emerald-950">
-                {searchQuery.trim()
-                  ? 'بدهکاری با این جستجو یافت نشد'
-                  : 'بیمار بدهکاری وجود ندارد — همه حساب‌ها تسویه هستند'}
-              </p>
-              <p className="text-xs font-bold text-emerald-700/90">
-                {searchQuery.trim()
-                  ? 'عبارت جستجو را پاک کنید تا فهرست کامل بدهکاران نمایش داده شود.'
-                  : 'در حال حاضر هیچ مانده پرداخت‌نشده‌ای در پرونده بیماران ثبت نشده است.'}
-              </p>
-              {searchQuery.trim() && (
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="px-3.5 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-xs font-black transition"
-                  >
-                    پاک کردن جستجو
-                  </button>
-                </div>
-              )}
-            </div>
+        <FinanceDebtorsPanel
+          debtors={debtors}
+          expandedDebtors={expandedDebtors}
+          setExpandedDebtors={setExpandedDebtors}
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          today={today}
+          staff={staff}
+          canManageFinance={canManageFinance}
+          onOpenNewFinancialSheet={(kind, patientId, defaultAmount) =>
+            openNewFinancialSheet(kind, patientId, defaultAmount)
           }
-          renderItem={(d) => {
-            const isOpen = expandedDebtors[d.patient.id] ?? false;
-            const latestWork = d.treatments[0];
-            const latestImplant = d.implants[0];
-            const summaryTitle = latestWork
-              ? `${latestWork.title}${d.treatments.length > 1 ? ` (+${toPersianDigits(d.treatments.length - 1)})` : ''}`
-              : latestImplant
-              ? `ایمپلنت ${latestImplant.brand}`
-              : 'مانده حساب بیمار';
-            const latestDoctor = latestWork?.doctorName || latestImplant?.doctorName || 'مطب';
-            const latestDateKey = latestWork?.dateKey || latestImplant?.surgeryDateKey || today;
-            const latestTooth = latestWork?.toothPalmer || latestImplant?.toothPalmer;
-
-            return (
-              <MinaCard
-                key={d.patient.id}
-                moduleId="debtors"
-                patientId={d.patient.id}
-                patientName={d.patient.fullName}
-                patientPhone={d.patient.phone}
-                fileNumber={d.patient.fileNumber}
-                recordTitle={summaryTitle}
-                toothPalmer={latestTooth}
-                statusLabel={d.coverage.isExceeded ? 'کسری ضمانت' : 'بدهکار'}
-                statusTone="danger"
-                doctorName={latestDoctor}
-                dateLabel="آخرین کار"
-                dateText={formatJalaliDisplay(latestDateKey)}
-                amountLabel="پرداختی"
-                amountText={d.paid > 0 ? shortToman(d.paid) : '۰ تومان'}
-                amountTone={d.paid > 0 ? 'success' : 'neutral'}
-                balanceLabel="مانده بدهی"
-                balanceText={shortToman(d.remaining)}
-                balanceTone="danger"
-                accentHex="#E11D48"
-                smsContextHint="debt"
-                onOpenSmartSms={(target) => setSmsTarget(target)}
-                collapsible
-                expanded={isOpen}
-                onToggleExpand={() =>
-                  setExpandedDebtors((p) => ({ ...p, [d.patient.id]: !isOpen }))
-                }
-                footerActions={
-                  <div className="flex flex-wrap items-center gap-1.5 w-full">
-                    {canManageFinance && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('selection');
-                            openNewFinancialSheet('payment', d.patient.id, d.remaining);
-                          }}
-                          className="flex-1 min-w-[130px] py-2 px-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center justify-center gap-1 shadow-2xs"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>ثبت دریافتی / تسویه</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('selection');
-                            openNewFinancialSheet('installment', d.patient.id, d.remaining);
-                          }}
-                          className="py-2 px-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-black"
-                        >
-                          تقسیط / چک
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSmsTarget({
-                          patientId: d.patient.id,
-                          patientName: d.patient.fullName,
-                          patientPhone: d.patient.phone,
-                          preferredContext: 'installment',
-                          customTitle: 'یادآوری تسویه مانده حساب',
-                          customMessage: `سلام ${d.patient.fullName} عزیز، یادآوری کلینیک مینادنتال جهت تسویه مانده حساب درمانی به مبلغ ${formatToman(
-                            d.remaining
-                          )}. با سپاس از همراهی شما.`,
-                        })
-                      }
-                      className="py-2 px-2.5 rounded-xl bg-cyan-50 text-cyan-800 border border-cyan-200 text-[11px] font-black flex items-center gap-1"
-                    >
-                      <MessageSquareText className="w-3.5 h-3.5" />
-                      <span>پیامک</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sessionStorage.setItem(
-                          'minadental_focus_patient_module',
-                          JSON.stringify({
-                            patientId: d.patient.id,
-                            patientName: d.patient.fullName,
-                            targetModule: 'patients',
-                            openDossier: true,
-                            initialTab: 'payments',
-                          })
-                        );
-                        onNavigate('patients');
-                      }}
-                      className="py-2 px-2.5 rounded-xl bg-slate-200/80 text-slate-700 text-[11px] font-black"
-                    >
-                      پرونده بیمار
-                    </button>
-                  </div>
-                }
-              >
-                <div className="space-y-2.5">
-                  {/* Unified Ledger Summary */}
-                  <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">هزینه کل</span>
-                      <strong className="font-black text-slate-900">{shortToman(d.total)}</strong>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">دریافتی قطعی</span>
-                      <strong className="font-black text-emerald-700">{shortToman(d.paid)}</strong>
-                    </div>
-                    {d.debtInfo.financialDebt > 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">چک / اقساط در جریان</span>
-                        <strong className="font-black text-amber-700">{shortToman(d.debtInfo.financialDebt)}</strong>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
-                      <span className="text-slate-700">مانده بدهی به مطب</span>
-                      <strong className="font-black text-rose-600">{shortToman(d.remaining)}</strong>
-                    </div>
-                  </div>
-
-                  {d.treatments.map((t) => {
-                    const insShare = Math.min(t.finalPrice, Math.max(0, t.insuranceShare || 0));
-                    const patientFee = Math.max(0, t.finalPrice - insShare);
-                    const tRem = Math.max(0, patientFee - t.paidAmount);
-                    return (
-                      <div
-                        key={t.id}
-                        className="rounded-xl bg-white p-2.5 border border-slate-200/70 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs"
-                      >
-                        <div className="flex items-start gap-2 min-w-0">
-                          <PalmerBadge code={t.toothPalmer} accentHex="#E11D48" size="xs" />
-                          <div className="min-w-0 flex-1">
-                            <p className="font-black text-slate-800 leading-snug truncate">{t.title}</p>
-                            <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 leading-snug truncate">
-                              {formatJalaliDisplay(t.dateKey)} · {t.doctorName}
-                              {insShare > 0 ? ` · سهم بیمه: ${shortToman(insShare)}` : ''}
-                            </p>
-                          </div>
-                        </div>
-                        <span className={`font-black tabular-nums shrink-0 ${tRem > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                          {tRem > 0 ? shortToman(tRem) : 'تسویه'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                  {d.implants.map((im) => {
-                    const econ = computeImplantCaseEconomics(im, staff);
-                    const imRem = econ.remainingPatientBalance;
-                    return (
-                      <div
-                        key={im.id}
-                        className="rounded-xl bg-cyan-50/50 p-2.5 border border-cyan-200/80 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs"
-                      >
-                        <div className="flex items-start gap-2 min-w-0">
-                          <PalmerBadge code={im.toothPalmer} accentHex="#06B6D4" size="xs" />
-                          <div className="min-w-0 flex-1">
-                            <p className="font-black text-slate-800 leading-snug truncate">
-                              پرونده ایمپلنت {im.brand} ({im.implantSize || 'استاندارد'})
-                            </p>
-                            <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 leading-snug truncate">
-                              {formatJalaliDisplay(im.surgeryDateKey)} · {im.doctorName} · دریافتی:{' '}
-                              {shortToman(econ.totalPaidByPatient)}
-                            </p>
-                          </div>
-                        </div>
-                        <span className={`font-black tabular-nums shrink-0 ${imRem > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                          {imRem > 0 ? shortToman(imRem) : 'تسویه'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </MinaCard>
-            );
-          }}
+          onOpenSmartSms={(target) => setSmsTarget(target)}
+          onNavigate={onNavigate}
+          shortToman={shortToman}
         />
       )}
 
@@ -4282,738 +3767,48 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 : 'برای تسویه دقیق سر هر ماه، حالت «ماهانه شمسی» را انتخاب کنید.'
             }
           />
-          {/* Month-End Settlement Banner */}
-          {(() => {
-            const associateUnsettled = doctorShares.filter(
-              (r) =>
-                (selectedDoctorId === 'all' || r.doc.id === selectedDoctorId) &&
-                r.remainingPayableToDoctor > 0 &&
-                r.doc.shareModel !== 'owner_full'
-            );
-            const associateDueSum = associateUnsettled.reduce(
-              (s, r) => s + r.remainingPayableToDoctor,
-              0
-            );
-            return (
-              <div className="rounded-[22px] bg-violet-50/90 border border-violet-200 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-xs font-black text-violet-950">
-                    تسویه ماهانه سر هر ماه ({perfScope === 'month' ? perfMonthLabel : 'کل دوره'})
-                  </h3>
-                  <p className="text-[11px] font-bold text-violet-700 mt-0.5 tabular-nums">
-                    {associateUnsettled.length > 0
-                      ? `${toPersianDigits(associateUnsettled.length)} پزشک همکار دارای مانده تسویه‌نشده (${formatToman(associateDueSum)})`
-                      : 'همه پزشکان همکار در این دوره تسویه کامل شده‌اند.'}
-                  </p>
-                </div>
-                {canManageFinance && associateUnsettled.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={batchSettlingDocs}
-                    onClick={() => void handleBatchMonthEndDoctorSettlement(associateUnsettled)}
-                    className="min-h-[42px] px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1.5 shadow-sm whitespace-nowrap transition"
-                  >
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      {batchSettlingDocs
-                        ? 'در حال تسویه...'
-                        : `تسویه پایان ماه (${toPersianDigits(associateUnsettled.length)} پزشک)`}
-                    </span>
-                  </button>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* Jalali Period Scope + Month Picker & Doctor Filter */}
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl bg-slate-100 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setPerfScope('all')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition ${
-                    perfScope === 'all' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  کل دوره
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPerfScope('month')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition ${
-                    perfScope === 'month' ? 'bg-violet-600 text-white shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  ماهانه شمسی
-                </button>
-              </div>
-              {perfScope === 'month' && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => shiftPerfMonth(-1)}
-                    className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center"
-                    aria-label="ماه قبل"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <span className="text-xs sm:text-sm font-black text-slate-900 min-w-[92px] text-center tabular-nums">
-                    {perfMonthLabel}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => shiftPerfMonth(1)}
-                    className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center"
-                    aria-label="ماه بعد"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <span className="text-[10.5px] font-bold text-slate-500 tabular-nums whitespace-nowrap">
-                    ({perfRangeText})
-                  </span>
-                </div>
-              )}
-            </div>
-            <RadioSelectField
-              title="فیلتر پزشک"
-              stackLevel={1}
-              value={selectedDoctorId}
-              onChange={setSelectedDoctorId}
-              options={[
-                { value: 'all', label: 'همه پزشکان' },
-                ...doctorShares.map(({ doc }) => ({ value: doc.id, label: doc.name })),
-              ]}
-              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-800 dark:text-slate-100"
-            />
-          </div>
-
-          {/* Purple Gradient Doctor Earnings Hero Card */}
-          <div className="rounded-[24px] bg-gradient-to-br from-violet-600 via-purple-600 to-indigo-700 p-4 text-white shadow-md space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <span className="text-[11px] font-bold text-violet-100 block">
-                  سهم کارکرد انجام‌شده پزشکان · {perfScope === 'month' ? perfMonthLabel : 'کل دوره'}
-                </span>
-                <p className="text-2xl font-black tabular-nums mt-0.5">
-                  {formatPersianNumber(activePerfSummary.totalShare)}
-                </p>
-                <span className="text-[11px] font-bold text-violet-200 tabular-nums block">
-                  تومان · مانده تسویه: {shortToman(activePerfSummary.totalRemainingPayable)} · مستقل از بدهی بیماران
-                </span>
-              </div>
-              <div className="w-11 h-11 rounded-2xl bg-white/15 flex items-center justify-center">
-                <Stethoscope className="w-5.5 h-5.5 text-white" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-center tabular-nums">
-              <div>
-                <span className="text-[10.5px] text-violet-200 block">تعداد درمان</span>
-                <strong className="text-sm font-black">{toPersianDigits(activePerfSummary.count)}</strong>
-              </div>
-              <div>
-                <span className="text-[10.5px] text-emerald-200 block">تکمیل‌شده</span>
-                <strong className="text-sm font-black text-emerald-100">
-                  {toPersianDigits(activePerfSummary.completedCount)}
-                </strong>
-              </div>
-              <div>
-                <span className="text-[10.5px] text-violet-200 block">در حال انجام</span>
-                <strong className="text-sm font-black">{toPersianDigits(activePerfSummary.inProgressCount)}</strong>
-              </div>
-            </div>
-          </div>
-
-          {/* Itemized Monthly Breakdown Card (Matching Clean Reference) */}
-          <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-4 space-y-2.5 text-xs">
-            <span className="block font-black text-slate-800">تفکیک هزینه‌های دوره</span>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-violet-700">
-                <Stethoscope className="w-3.5 h-3.5" />
-                دستمزد پزشک
-              </span>
-              <span className="font-black text-violet-700 tabular-nums">{shortToman(activePerfSummary.totalShare)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-pink-600">
-                <FlaskConical className="w-3.5 h-3.5" />
-                لابراتوار
-              </span>
-              <span className="font-black text-pink-600 tabular-nums">{shortToman(activePerfSummary.totalLab)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-amber-700">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                فیکسچر مطب
-              </span>
-              <span className="font-black text-amber-700 tabular-nums">{shortToman(activePerfSummary.totalFixtureOwner)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-orange-600">
-                <Package className="w-3.5 h-3.5" />
-                مواد مصرفی
-              </span>
-              <span className="font-black text-orange-600 tabular-nums">{shortToman(activePerfSummary.totalMaterials)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-slate-600">
-                <Wallet className="w-3.5 h-3.5" />
-                سایر
-              </span>
-              <span className="font-black text-slate-700 tabular-nums">{shortToman(activePerfSummary.totalOther)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold text-emerald-600">
-                <TrendingUp className="w-3.5 h-3.5" />
-                تخفیف
-              </span>
-              <span className="font-black text-emerald-600 tabular-nums">−{shortToman(activePerfSummary.totalDiscount)}</span>
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100 font-black">
-              <span className="text-slate-900">درآمد کل درمان‌ها</span>
-              <span className="text-slate-900 tabular-nums">{shortToman(activePerfSummary.totalGross)}</span>
-            </div>
-            {activePerfSummary.totalPatientDebtToClinic > 0 && (
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 tabular-nums">
-                <span>بدهی بیماران به مطب (مختص مطب · بی‌اثر بر سهم پزشک)</span>
-                <span className="font-black text-rose-600">{shortToman(activePerfSummary.totalPatientDebtToClinic)}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Per-Doctor Share Cards (With Expandable Per-Doctor Lab Cost Ledger & Implant Stage Shares + 1-Tap Payout) */}
-          {doctorShares
-            .filter((x) => selectedDoctorId === 'all' || x.doc.id === selectedDoctorId)
-            .map((row) => {
-              const {
-                doc,
-                completedCount,
-                inProgressCount,
-                gross,
-                pendingGross,
-                patientDebtToClinicOnDocWorks,
-                lab,
-                net,
-                doctorShare,
-                doctorPaidOut,
-                remainingPayableToDoctor,
-                implantDoctorShare,
-                ownerFixtureCostBorne,
-                ownerShareFromAssociateImplants,
-                docImplantItems,
-                docLabRow,
-              } = row;
-              const isDocLabOpen = expandedDocLabInShares[doc.id] ?? false;
-              const labRowCount =
-                (docLabRow?.orders.length || 0) + (docLabRow?.implantLabItems.length || 0);
-
-              return (
-                <div
-                  key={doc.id}
-                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.035)]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h4 className="text-sm font-black text-slate-900 truncate">{doc.name}</h4>
-                        <span
-                          className={`px-2 py-0.5 rounded-md border text-[10px] font-black whitespace-nowrap ${
-                            remainingPayableToDoctor === 0
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                              : doctorPaidOut > 0
-                              ? 'bg-amber-50 border-amber-200 text-amber-800'
-                              : 'bg-rose-50 border-rose-200 text-rose-700'
-                          }`}
-                        >
-                          {remainingPayableToDoctor === 0
-                            ? 'تسویه کامل'
-                            : doctorPaidOut > 0
-                            ? 'تسویه جزئی'
-                            : 'تسویه‌نشده'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] font-bold text-slate-500">
-                        {SHARE_MODEL_LABELS[doc.shareModel]} · {toPersianDigits(completedCount)} کار
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {canManageFinance && remainingPayableToDoctor > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic('selection');
-                            setSettlingDocRow(row);
-                            setSettleAmount(remainingPayableToDoctor);
-                            setSettleMethod('');
-                            setSettleDateKey(today);
-                            setSettleBankAccountId('');
-                            setSettleNote('');
-                          }}
-                          className="min-h-[38px] px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
-                        >
-                          <Wallet className="w-3.5 h-3.5" />
-                          <span>ثبت واریز</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => openDoctorSettlementSlip(row)}
-                        className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
-                        title="چاپ صورت‌حساب پزشک"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>چاپ</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Fixed Vertical Colored Prices */}
-                  <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-2.5 space-y-1 text-[11.5px] font-bold tabular-nums">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">کارکرد انجام‌شده</span>
-                      <span className="font-black text-cyan-700">{shortToman(gross)}</span>
-                    </div>
-                    {lab > 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">لابراتوار</span>
-                        <span className="font-black text-pink-600">{shortToman(lab)}</span>
-                      </div>
-                    )}
-                    {ownerFixtureCostBorne > 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">فیکسچر</span>
-                        <span className="font-black text-amber-600">{shortToman(ownerFixtureCostBorne)}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
-                      <span className="text-slate-700">سهم قطعی پزشک (کار انجام‌شده)</span>
-                      <span className="font-black text-emerald-700">{shortToman(doctorShare)}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">پرداخت‌شده به پزشک</span>
-                      <span className="font-black text-sky-700">{shortToman(doctorPaidOut)}</span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">مانده تسویه پزشک</span>
-                      <span className={`font-black ${remainingPayableToDoctor > 0 ? 'text-violet-700' : 'text-emerald-700'}`}>
-                        {remainingPayableToDoctor > 0 ? shortToman(remainingPayableToDoctor) : 'تسویه'}
-                      </span>
-                    </div>
-                    {patientDebtToClinicOnDocWorks > 0 && (
-                      <div className="flex items-center justify-between pt-1 border-t border-dashed border-slate-200 text-[10.5px]">
-                        <span className="text-slate-500">بدهی بیماران به مطب (مختص مطب · بدون کسر از پزشک)</span>
-                        <span className="font-black text-rose-600">{shortToman(patientDebtToClinicOnDocWorks)}</span>
-                      </div>
-                    )}
-                    {pendingGross > 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">کارهای آتی</span>
-                        <span className="font-black text-slate-600">{shortToman(pendingGross)}</span>
-                      </div>
-                    )}
-                    {implantDoctorShare > 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">سهم ایمپلنت</span>
-                        <span className="font-black text-teal-600">{shortToman(implantDoctorShare)}</span>
-                      </div>
-                    )}
-                    {ownerShareFromAssociateImplants > 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">سهم مطب از ایمپلنت</span>
-                        <span className="font-black text-indigo-600">{shortToman(ownerShareFromAssociateImplants)}</span>
-                      </div>
-                    )}
-                    {net !== gross && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">خالص مبنا</span>
-                        <span className="font-black text-slate-700">{shortToman(net)}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Dated Doctor Payout History for Selected Period (matched by payrollMonthKey) */}
-                  {(() => {
-                    const docPayouts = [...row.docPayouts].reverse();
-                    if (docPayouts.length === 0) return null;
-                    return (
-                      <div className="rounded-xl bg-sky-50/75 border border-sky-200/70 p-2.5 space-y-1.5">
-                        <span className="text-[11px] font-black text-sky-900 block">
-                          تاریخچه پرداخت‌ها به {doc.name} ({toPersianDigits(docPayouts.length)} مورد)
-                        </span>
-                        {docPayouts.map((po) => (
-                          <div
-                            key={po.id}
-                            className="rounded-lg bg-white border border-sky-100 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <span className="font-black text-slate-800 block">
-                                {formatJalaliDisplay(po.dueDateKey || po.issueDateKey || '')} ·{' '}
-                                {PAYMENT_METHOD_LABELS[po.paymentMethod || 'transfer']}
-                                {po.bankAccountName ? ` (${po.bankAccountName})` : ''}
-                              </span>
-                              {po.notes && (
-                                <span className="text-[10px] font-bold text-slate-500 block truncate">
-                                  {po.notes}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <strong className="font-black text-sky-700">
-                                {shortToman(po.amount)}
-                              </strong>
-                              {isAdminUser && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => setAdminEditTarget({ type: 'financial', record: po })}
-                                    className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center"
-                                    aria-label="ویرایش تسویه"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void deleteFinancial(po.id)}
-                                    className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center"
-                                    aria-label="حذف تسویه"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Expandable Detail Ledger Button */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedDocLabInShares((p) => ({ ...p, [doc.id]: !isDocLabOpen }))
-                    }
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-[11px] font-black text-slate-700 flex items-center justify-between transition"
-                  >
-                    <span>
-                      جزئیات و فرمول ({toPersianDigits(row.docCompletedTreatments.length)} درمان · {toPersianDigits(docImplantItems.length)} ایمپلنت · {toPersianDigits(labRowCount)} لابراتوار)
-                    </span>
-                    {isDocLabOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-
-                  {isDocLabOpen && (
-                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2.5 text-[11px]">
-                      <div className="rounded-xl bg-violet-50 border border-violet-200/80 p-2.5 space-y-0.5 tabular-nums">
-                        <span className="block text-[10px] font-black text-violet-700">
-                          طریقه محاسبه سهم ({perfRangeText}):
-                        </span>
-                        <span className="block font-bold text-violet-950 leading-relaxed">
-                          {row.calculationFormula}
-                        </span>
-                      </div>
-
-                      {row.docCompletedTreatments.length > 0 && (
-                        <div className="space-y-1.5">
-                          <span className="block font-black text-emerald-800">
-                            درمان‌های انجام‌شده ({toPersianDigits(row.docCompletedTreatments.length)} مورد)
-                          </span>
-                          {row.docCompletedTreatments.map((t) => {
-                            const formatted = formatTreatmentInvoiceDetail(t);
-                            const docRowShare = computeTreatmentDoctorShare(doc, t);
-                            return (
-                              <div
-                                key={t.id}
-                                className="rounded-xl bg-white border border-slate-200/80 p-2.5 space-y-1 tabular-nums"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    {t.toothPalmer && (
-                                      <PalmerBadge code={t.toothPalmer} accentHex="#059669" size="xs" />
-                                    )}
-                                    <span className="font-black text-slate-900 truncate">
-                                      {t.patientName}
-                                    </span>
-                                  </div>
-                                  <span className="text-[10px] font-bold text-slate-500 shrink-0">
-                                    {formatJalaliDisplay(t.dateKey)}
-                                  </span>
-                                </div>
-                                <p className="text-[10.5px] font-bold text-slate-700">
-                                  {formatted.fullTitle}
-                                </p>
-                                <div className="pt-1 border-t border-slate-100 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10.5px] font-bold">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500">مبلغ کل</span>
-                                    <span className="font-black text-slate-800">{shortToman(t.finalPrice || 0)}</span>
-                                  </div>
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500">پرداختی بیمار</span>
-                                    <span className="font-black text-sky-700">{shortToman(t.paidAmount || 0)}</span>
-                                  </div>
-                                  {(t.labCost || 0) > 0 && (
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-slate-500">لابراتوار</span>
-                                      <span className="font-black text-pink-600">{shortToman(t.labCost || 0)}</span>
-                                    </div>
-                                  )}
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500">سهم پزشک</span>
-                                    <span className="font-black text-emerald-700">{shortToman(docRowShare)}</span>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {docLabRow && (docLabRow.orders.length > 0 || docLabRow.implantLabItems.length > 0) && (
-                        <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
-                          <span className="block font-black text-pink-700">لابراتوار</span>
-                          {docLabRow.orders.map((ord) => (
-                            <div
-                              key={ord.id}
-                              className="rounded-xl bg-white border border-slate-200/80 p-2.5 space-y-1 tabular-nums"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <PalmerBadge code={ord.toothPalmer} accentHex="#EC4899" size="xs" />
-                                  <span className="font-black text-slate-900 truncate">{ord.patientName}</span>
-                                </div>
-                                <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                                  {ord.labName} · {formatJalaliDisplay(ord.sendDateKey)}
-                                </span>
-                              </div>
-                              <div className="pt-1 border-t border-slate-100 space-y-0.5 text-[10.5px] font-bold">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-slate-500">هزینه لابراتوار</span>
-                                  <span className="font-black text-pink-600">{shortToman(ord.cost)}</span>
-                                </div>
-                                {ord.patientCharge ? (
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500">تعرفه بیمار</span>
-                                    <span className="font-black text-cyan-700">{shortToman(ord.patientCharge)}</span>
-                                  </div>
-                                ) : null}
-                              </div>
-                            </div>
-                          ))}
-                          {docLabRow.implantLabItems.map((il, idx) => (
-                            <div
-                              key={`${il.caseId}-${idx}`}
-                              className="rounded-xl bg-white border border-cyan-200/80 p-2.5 space-y-1 tabular-nums"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <PalmerBadge code={il.toothPalmer} accentHex="#0891B2" size="xs" />
-                                <span className="font-black text-slate-900">{il.patientName}</span>
-                                <span className="font-bold text-slate-500">· {il.title}</span>
-                              </div>
-                              <div className="pt-1 border-t border-slate-100 space-y-0.5 text-[10.5px] font-bold">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-slate-500">هزینه لابراتوار</span>
-                                  <span className="font-black text-pink-600">{shortToman(il.labCost)}</span>
-                                </div>
-                                {il.patientFee > 0 && (
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500">تعرفه بیمار</span>
-                                    <span className="font-black text-cyan-700">{shortToman(il.patientFee)}</span>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {docImplantItems.length > 0 && (
-                        <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
-                          <span className="block font-black text-cyan-700">ایمپلنت</span>
-                          {docImplantItems.map((impItem) => (
-                            <div
-                              key={impItem.row.item.id}
-                              className="rounded-xl bg-white border border-slate-200/80 p-2.5 space-y-1 tabular-nums"
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <PalmerBadge code={impItem.toothPalmer} accentHex="#06B6D4" size="xs" />
-                                  <span className="font-black text-slate-900 truncate">
-                                    {impItem.patientName} · {impItem.row.item.title}
-                                  </span>
-                                </div>
-                                <span className="text-[10px] font-bold text-slate-400 shrink-0">
-                                  {formatJalaliDisplay(impItem.row.item.dateKey)}
-                                </span>
-                              </div>
-                              <div className="pt-1 border-t border-slate-100 space-y-0.5 text-[10.5px] font-bold">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-slate-500">تعرفه</span>
-                                  <span className="font-black text-cyan-700">{shortToman(impItem.row.patientFee)}</span>
-                                </div>
-                                {impItem.row.fixtureOwnerCost > 0 && (
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-slate-500">فیکسچر</span>
-                                    <span className="font-black text-amber-600">{shortToman(impItem.row.fixtureOwnerCost)}</span>
-                                  </div>
-                                )}
-                                <div className="flex items-center justify-between">
-                                  <span className="text-slate-500">سهم پزشک</span>
-                                  <span className="font-black text-emerald-600">{shortToman(impItem.row.doctorShare)}</span>
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                    {(isAdminUser || canEditLockedPrices) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <RadioSelectField
-                          title={`مدل محاسبه سهم ${doc.name}`}
-                          stackLevel={1}
-                          value={doc.shareModel}
-                          onChange={(val) =>
-                            void upsertStaff({ ...doc, shareModel: val as ShareModel })
-                          }
-                          options={[
-                            { value: 'net_half', label: 'تقسیم به دو (کارکرد − لابراتوار) ÷ ۲' },
-                            { value: 'fixed', label: 'دستمزد ثابت هر درمان' },
-                            { value: 'percent', label: 'درصدی اختصاصی' },
-                            { value: 'owner_full', label: 'مدیر کل مطب' },
-                          ]}
-                          className="rounded-xl border border-slate-200 dark:border-white/10 px-3 py-2 text-xs font-bold bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100"
-                        />
-                        {doc.shareModel === 'percent' && (
-                          <input
-                            key={`pct-${doc.id}-${doc.sharePercent}`}
-                            type="text"
-                            inputMode="numeric"
-                            defaultValue={toPersianDigits(doc.sharePercent)}
-                            onBlur={(e) => {
-                              const digits = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-                              const v = digits ? Math.max(0, Math.min(100, Number(digits))) : 0;
-                              e.target.value = toPersianDigits(v);
-                              if (!Number.isNaN(v) && v !== doc.sharePercent) {
-                                void upsertStaff({ ...doc, sharePercent: v });
-                              }
-                            }}
-                            placeholder="درصد سهم"
-                            className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold tabular-nums bg-white"
-                          />
-                        )}
-                        {doc.shareModel === 'fixed' && (
-                          <TomanAmountInput
-                            value={fixedFeeDrafts[doc.id] ?? doc.fixedSurgeryFee}
-                            onChange={(amount) =>
-                              setFixedFeeDrafts((prev) => ({ ...prev, [doc.id]: amount }))
-                            }
-                            onBlur={(amount) => {
-                              if (amount !== doc.fixedSurgeryFee) {
-                                void upsertStaff({ ...doc, fixedSurgeryFee: amount });
-                              }
-                            }}
-                            placeholder="مبلغ ثابت"
-                            inputClassName="rounded-xl py-2 text-xs"
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-            )}
-
-          {/* Printable & Settleable Monthly Lab Statement Card */}
-          {uniqueLabNames.length > 0 && (() => {
-            const activeLabName = statementLabName || uniqueLabNames[0] || '';
-            const stats = getLabPeriodStats(activeLabName);
-            const isLabSettled = stats.unpaidCost === 0;
-            return (
-              <div className="rounded-[22px] bg-white/95 border border-pink-200/80 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center shrink-0">
-                      <FlaskConical className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-xs font-black text-slate-900 block truncate">
-                        صورت‌حساب و تسویه ماهانه لابراتوار ({perfScope === 'month' ? perfMonthLabel : 'کل دوره'})
-                      </span>
-                      <span className="text-[10.5px] font-bold text-slate-500 block tabular-nums">
-                        {perfRangeText} · {toPersianDigits(stats.orders.length)} سفارش
-                      </span>
-                    </div>
-                  </div>
-                  <span
-                    className={`px-2 py-0.5 rounded-md border text-[10px] font-black whitespace-nowrap shrink-0 ${
-                      isLabSettled
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                        : 'bg-rose-50 border-rose-200 text-rose-700'
-                    }`}
-                  >
-                    {isLabSettled ? 'تسویه کامل' : 'دارای مانده'}
-                  </span>
-                </div>
-
-                <div className="rounded-xl bg-pink-50/60 border border-pink-100 p-2.5 grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
-                  <div>
-                    <span className="block text-[10px] font-bold text-slate-500">جمع کل</span>
-                    <strong className="font-black text-slate-900">{shortToman(stats.totalCost)}</strong>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-bold text-slate-500">پرداخت‌شده</span>
-                    <strong className="font-black text-emerald-700">{shortToman(stats.paidCost)}</strong>
-                  </div>
-                  <div>
-                    <span className="block text-[10px] font-bold text-slate-500">مانده بدهی</span>
-                    <strong className={`font-black ${stats.unpaidCost > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                      {stats.unpaidCost > 0 ? shortToman(stats.unpaidCost) : 'تسویه'}
-                    </strong>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <RadioSelectField
-                    title="انتخاب لابراتوار"
-                    stackLevel={1}
-                    value={activeLabName}
-                    onChange={setStatementLabName}
-                    options={uniqueLabNames.map((ln) => ({
-                      value: ln,
-                      label: `لابراتوار ${ln}`,
-                    }))}
-                    className="flex-1 min-w-[140px] rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
-                  />
-                  {canManageFinance && stats.unpaidOrders.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={settlingLabMonth}
-                      onClick={() => void handleSettleLabMonth(activeLabName)}
-                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{settlingLabMonth ? 'در حال ثبت...' : 'تسویه ماهانه'}</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => openLabMonthlyStatement(activeLabName)}
-                    className="px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>چاپ صورت‌حساب</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
+          <DoctorSettlementPanel
+            doctorShares={doctorShares}
+            activePerfSummary={activePerfSummary}
+            selectedDoctorId={selectedDoctorId}
+            setSelectedDoctorId={setSelectedDoctorId}
+            perfScope={perfScope}
+            setPerfScope={setPerfScope}
+            perfMonthLabel={perfMonthLabel}
+            perfRangeText={perfRangeText}
+            shiftPerfMonth={shiftPerfMonth}
+            batchSettlingDocs={batchSettlingDocs}
+            onBatchMonthEndSettlement={handleBatchMonthEndDoctorSettlement}
+            canManageFinance={canManageFinance}
+            isAdminUser={isAdminUser}
+            canEditLockedPrices={canEditLockedPrices}
+            expandedDocLabInShares={expandedDocLabInShares}
+            setExpandedDocLabInShares={setExpandedDocLabInShares}
+            fixedFeeDrafts={fixedFeeDrafts}
+            setFixedFeeDrafts={setFixedFeeDrafts}
+            shareModelLabels={SHARE_MODEL_LABELS}
+            onOpenSettleModal={(row) => {
+              setSettlingDocRow(row);
+              setSettleAmount(row.remainingPayableToDoctor);
+              setSettleMethod('');
+              setSettleDateKey(today);
+              setSettleBankAccountId('');
+              setSettleNote('');
+            }}
+            onPrintDoctorSlip={openDoctorSettlementSlip}
+            onEditFinancial={(record) => setAdminEditTarget({ type: 'financial', record })}
+            onDeleteFinancial={(id) => deleteFinancial(id)}
+            onUpsertStaff={upsertStaff}
+            computeTreatmentDoctorShare={computeTreatmentDoctorShare}
+            uniqueLabNames={uniqueLabNames}
+            statementLabName={statementLabName}
+            setStatementLabName={setStatementLabName}
+            getLabPeriodStats={getLabPeriodStats}
+            settlingLabMonth={settlingLabMonth}
+            onSettleLabMonth={handleSettleLabMonth}
+            onOpenLabMonthlyStatement={openLabMonthlyStatement}
+            shortToman={shortToman}
+          />
         </div>
       )}
 
@@ -6191,8 +4986,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       }}
                       options={[
                         { value: '', label: '— انتخاب روش پرداخت —' },
-                        { value: 'pos', label: 'کارتخوان' },
-                        { value: 'transfer', label: 'کارت‌به‌کارت' },
+                        { value: 'pos', label: 'کارتخوان (پوز)' },
+                        { value: 'transfer', label: 'موبایل / اینترنتی (کارت‌به‌کارت)' },
                         { value: 'cash', label: 'نقدی' },
                       ]}
                       className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
@@ -6222,6 +5017,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   )}
                   {finPaymentMethod === 'pos' && finAmount > 0 && (
                     <div className="col-span-full space-y-1.5">
+                      <p className="text-[10.5px] font-bold text-sky-700 bg-sky-50/80 border border-sky-200/80 rounded-xl px-2.5 py-1.5">
+                        این مبلغ به‌صورت خودکار در بخش «پوز و جابجایی» ثبت می‌شود.
+                      </p>
                       <button
                         type="button"
                         disabled={posSending}
@@ -6907,9 +5705,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
           )}
           {!finFormError && liveFinValidationError && (
-            <p className="text-[11px] font-bold text-slate-500 text-center">
-              برای ثبت سند: {liveFinValidationError}
-            </p>
+            liveFinValidationError.includes('تکراری') ? (
+              <div className="rounded-2xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-black text-rose-800 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{liveFinValidationError}</span>
+              </div>
+            ) : (
+              <p className="text-[11px] font-bold text-slate-500 text-center">
+                برای ثبت سند: {liveFinValidationError}
+              </p>
+            )
           )}
 
         </form>

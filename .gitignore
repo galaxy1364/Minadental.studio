@@ -21,3 +21,10 @@ MUTATION_EVIDENCE/
 playwright-report/
 test-results/
 *.tar.gz
+*.trace.zip
+*.har
+coverage-final.json
+coverage-summary.json
+lcov.info
+uat_video.mp4
+

@@ -603,6 +603,9 @@ export interface Appointment {
     | 'waitlist';
   reminderDaysBefore: number;
   notes: string;
+  recordedById?: string;
+  recordedByName?: string;
+  recordedByRole?: string;
 }
 
 export interface TreatmentServiceLine {
@@ -653,8 +656,13 @@ export interface Treatment {
   endoSnapshot?: ToothEndoRecord;
   dateKey: string;
   status: 'planned' | 'in_progress' | 'completed';
+  paymentMethod?: 'pos' | 'transfer' | 'cash' | 'card';
   priceLocked: boolean;
   notes: string;
+  recordedById?: string;
+  recordedByName?: string;
+  recordedByRole?: string;
+  recordedAtIso?: string;
 }
 
 export type LabStage = 'impression' | 'sent' | 'try_in' | 'received' | 'delivered';
@@ -1000,6 +1008,9 @@ export interface FinancialItem {
   receiptPhotoDataUrl?: string;
   reminderDaysBefore: number;
   notes: string;
+  recordedById?: string;
+  recordedByName?: string;
+  recordedByRole?: string;
 }
 
 export interface InventoryLotBatch {

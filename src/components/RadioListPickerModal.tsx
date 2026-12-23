@@ -133,6 +133,9 @@ export const RadioListPickerModal: React.FC<RadioListPickerModalProps> = ({
                 }
               : undefined
           }
+          data-no-swipe="true"
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchEnd={(e) => e.stopPropagation()}
           role="dialog"
           aria-modal="true"
           aria-label={title}

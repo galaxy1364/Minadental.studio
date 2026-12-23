@@ -137,7 +137,7 @@ export function useLiveBuildVersion() {
   const compiledCode =
     typeof __APP_VERSION_CODE__ !== 'undefined' ? Number(__APP_VERSION_CODE__) : 10218;
   const compiledVersion =
-    typeof __APP_VERSION__ !== 'undefined' ? String(__APP_VERSION__) : '1.2.0';
+    typeof __APP_VERSION__ !== 'undefined' ? String(__APP_VERSION__) : '1.3.0';
 
   const [buildInfo, setBuildInfo] = useState<{
     version: string;
@@ -256,6 +256,7 @@ export const PWAInstallAutoModal: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const { buildInfo, clearUpdateNotice } = useLiveBuildVersion();
   const [open, setOpen] = useState(false);
+  const [bannerVisible, setBannerVisible] = useState(false);
   const [phoneSetupOpen, setPhoneSetupOpen] = useState(false);
   const [phoneStatus, setPhoneStatus] = useState<PhoneCapabilitiesStatus | null>(null);
   const [activatingPhone, setActivatingPhone] = useState(false);
@@ -352,18 +353,20 @@ export const PWAInstallAutoModal: React.FC = () => {
 
     if (forceInstallParam) {
       setOpen(true);
+      setBannerVisible(false);
       return;
     }
 
-    // Automatically open whenever opened directly as a top-level link on mobile/desktop if not yet installed
+    // Show a clean non-blocking install banner instead of locking the dashboard on startup
     if (isTopLevelWindow && !dismissedOnce) {
-      setOpen(true);
+      setBannerVisible(true);
     }
   }, [isInstalled, isInstallable, isIOS]);
 
   const handleDismissInstall = () => {
     sessionStorage.setItem('minadental_install_modal_dismissed', '1');
     setOpen(false);
+    setBannerVisible(false);
     // If on non-iOS browser and phone notifications haven't been connected yet, offer 1-tap connect right away
     if (
       !isIOS &&
@@ -488,7 +491,62 @@ export const PWAInstallAutoModal: React.FC = () => {
         </div>
       )}
 
-      {/* Pre-Install Modal */}
+      {/* Non-Blocking Compact Install Banner (does not lock the workspace on startup) */}
+      {!isInstalled && bannerVisible && !open && !phoneSetupOpen && (
+        <div
+          dir="rtl"
+          className="fixed bottom-24 inset-x-3 z-[65] mx-auto max-w-md rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-violet-200 dark:border-violet-800/80 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <ExpressiveToothMascot
+              mood={liveMood}
+              size={34}
+              showSparkles={false}
+              className="shrink-0"
+              label="مینادنتال"
+            />
+            <div className="min-w-0">
+              <p className="text-xs font-black text-slate-900 dark:text-slate-50 truncate">
+                نصب نسخه سریع مینادنتال
+              </p>
+              <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 truncate">
+                دسترسی مستقیم از صفحه اصلی و یادآورهای مطب
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                if (isInstallable) {
+                  const ok = await install();
+                  if (ok) {
+                    setBannerVisible(false);
+                    await refreshPhoneStatus();
+                    setPhoneSetupOpen(true);
+                  }
+                } else {
+                  setBannerVisible(false);
+                  setOpen(true);
+                }
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black whitespace-nowrap"
+            >
+              {isInstallable ? 'نصب' : 'راهنما'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissInstall}
+              aria-label="بستن پیشنهاد نصب"
+              className="min-w-[36px] min-h-[36px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 flex items-center justify-center shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pre-Install Modal (explicit ?install=1 or banner guide click) */}
       {!isInstalled && open && !phoneSetupOpen && (
         <div
           role="dialog"
@@ -909,13 +967,15 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
               <div className="rounded-2xl bg-violet-50/70 p-3.5 border border-violet-100 space-y-2">
                 <div className="flex items-center justify-between">
                   <p className="font-bold text-violet-900 flex items-center gap-1.5">
-                    <Share className="w-4 h-4" />
-                    آیفون و آیپد (Safari):
+                    <Share className="w-4 h-4 shrink-0" />
+                    <span>
+                      آیفون و آیپد <span dir="ltr" className="inline-block">(Safari)</span>:
+                    </span>
                   </p>
                   <a
                     href={`${import.meta.env.BASE_URL || './'}MinaDental-iOS-Signed.mobileconfig`}
                     download="MinaDental-iOS-Signed.mobileconfig"
-                    className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-xs font-bold"
+                    className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-xs font-bold whitespace-nowrap shrink-0"
                   >
                     پروفایل مستقیم iOS
                   </a>
@@ -930,7 +990,9 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
               </div>
 
               <div className="rounded-2xl bg-sky-50/70 p-3.5 border border-sky-100">
-                <p className="font-bold text-sky-900 mb-1">اندروید (Chrome / Edge):</p>
+                <p className="font-bold text-sky-900 mb-1">
+                  اندروید <span dir="ltr" className="inline-block">(Chrome / Edge)</span>:
+                </p>
                 <p className="text-xs text-slate-700">
                   منوی سه نقطه بالای مرورگر را باز کرده و <strong>Install app</strong> یا{' '}
                   <strong>Add to Home screen</strong> را انتخاب کنید.
