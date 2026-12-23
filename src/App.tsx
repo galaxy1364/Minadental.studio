@@ -9,6 +9,7 @@ import { ClinicProvider, useClinic } from './context/ClinicContext';
 import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
 import { ModuleId } from './types/clinic';
 import type { CallerLifecycleEvent } from './utils/callerIdBridge';
+import { FirstTimeOnboardingModal } from './components/FirstTimeOnboardingModal';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
   importer: () => Promise<{ default: T }>,
@@ -227,6 +228,7 @@ const MinaDentalShell: React.FC = () => {
   const [incomingCallEvent, setIncomingCallEvent] = useState<CallerLifecycleEvent | null>(null);
   const [appointmentPrefill, setAppointmentPrefill] = useState<CallerBookPrefill | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  const navigateRef = useRef<(mod: ModuleId) => void>(() => {});
 
   // Initialize global Caller ID bridge & Capacitor native bridge after mount
   useEffect(() => {
@@ -316,8 +318,16 @@ const MinaDentalShell: React.FC = () => {
       }
       setActiveModule(next);
     };
+    const handleCustomNavigate = (ev: Event) => {
+      const mod = (ev as CustomEvent<ModuleId>).detail;
+      if (mod) navigateRef.current(mod);
+    };
     window.addEventListener('popstate', syncFromUrl);
-    return () => window.removeEventListener('popstate', syncFromUrl);
+    window.addEventListener('minadental:navigate', handleCustomNavigate);
+    return () => {
+      window.removeEventListener('popstate', syncFromUrl);
+      window.removeEventListener('minadental:navigate', handleCustomNavigate);
+    };
   }, []);
 
   // Warm up primary module chunks during idle time AFTER authentication so switching tabs is instant
@@ -385,6 +395,7 @@ const MinaDentalShell: React.FC = () => {
     syncModuleUrl(mod, mod === activeModule ? 'replace' : 'push');
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
   };
+  navigateRef.current = navigate;
 
   const closeCurrentModule = () => {
     setAppointmentPrefill(null);
@@ -406,6 +417,7 @@ const MinaDentalShell: React.FC = () => {
 
   return (
     <div className="h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col minadental-canvas text-slate-900 dark:text-slate-100">
+      <FirstTimeOnboardingModal activeModule={activeModule} />
       <TopAndBottomDock
         activeModule={activeModule}
         onNavigate={navigate}

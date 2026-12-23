@@ -36,6 +36,30 @@ export interface PrintSlipLedgerRow {
 
 import { PrescriptionLine } from '../types/clinic';
 
+export interface PrintSlipWorkRow {
+  rowNum: number;
+  dateLabel: string;
+  patientName: string;
+  toothPalmer?: string;
+  workTitle: string;
+  detail?: string;
+  doctorName?: string;
+  feeAmount: number;
+  paidAmount: number;
+  labCost: number;
+  doctorShare?: number;
+  statusLabel?: string;
+  isPaid?: boolean;
+}
+
+export interface PrintSlipPayoutRow {
+  rowNum: number;
+  dateLabel: string;
+  methodLabel: string;
+  reference?: string;
+  amount: number;
+}
+
 export interface PrintSlipData {
   kind:
     | 'receipt'
@@ -44,11 +68,16 @@ export interface PrintSlipData {
     | 'official_invoice'
     | 'prescription'
     | 'consent'
-    | 'implant_passport';
+    | 'implant_passport'
+    | 'doctor_statement'
+    | 'lab_statement';
   title: string;
   slipNumber: string;
   trackingCode?: string;
   dateKey?: string;
+  periodRangeText?: string;
+  settlementStatus?: 'settled' | 'partial' | 'unsettled';
+  calculationFormula?: string;
   patientName: string;
   patientPhone?: string;
   secondaryPhone?: string;
@@ -58,6 +87,8 @@ export interface PrintSlipData {
   doctorName?: string;
   rows: PrintSlipRow[];
   ledgerRows?: PrintSlipLedgerRow[];
+  workRows?: PrintSlipWorkRow[];
+  payoutRows?: PrintSlipPayoutRow[];
   rxLines?: PrescriptionLine[];
   radiographyOrders?: string[];
   legalClauses?: string[];
@@ -82,6 +113,8 @@ export interface PrintSlipData {
     signerIpHash?: string;
   };
   totalAmount?: number;
+  labCostTotal?: number;
+  netBaseTotal?: number;
   discountTotal?: number;
   insuranceShareTotal?: number;
   patientShareTotal?: number;
@@ -178,10 +211,18 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
   const lh = reminderPrefs?.letterhead;
   const officialTitle =
     lh?.clinicTitle?.trim() || clinicName?.trim() || ctxClinicName?.trim() || 'کلینیک دندانپزشکی مینادنتال';
+  const isDoctorStmt = slip.kind === 'doctor_statement';
+  const isLabStmt = slip.kind === 'lab_statement';
+  const isMonthlyStatement = isDoctorStmt || isLabStmt;
+
   const officialSubtitle =
     lh?.subtitle?.trim() ||
     (slip.kind === 'lab_order'
       ? 'حواله رسمی سفارش لابراتوار دندانسازی'
+      : isDoctorStmt
+      ? 'صورت‌حساب کارکرد، سهم و تسویه ماهانه پزشک'
+      : isLabStmt
+      ? 'صورت‌حساب سفارش‌ها و تسویه ماهانه لابراتوار'
       : slip.kind === 'implant_passport'
       ? 'شناسنامه بین‌المللی و کارت گارانتی مادام‌العمر ایمپلنت دندانی (Implant Passport)'
       : slip.kind === 'prescription'
@@ -204,8 +245,12 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
     slip.trackingCode ||
     `MD-${slip.slipNumber}-${(slip.dateKey || getTodayJalaliKey()).replace(/-/g, '')}`;
   const hasLedger = Boolean(slip.ledgerRows && slip.ledgerRows.length > 0);
+  const hasWorkRows = Boolean(slip.workRows && slip.workRows.length > 0);
+  const hasPayoutRows = Boolean(slip.payoutRows && slip.payoutRows.length > 0);
   const hasRichDoc = Boolean(
     hasLedger ||
+      hasWorkRows ||
+      isMonthlyStatement ||
       slip.kind === 'implant_passport' ||
       slip.kind === 'official_invoice' ||
       (slip.rxLines && slip.rxLines.length > 0) ||
@@ -226,6 +271,10 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
   const slipAccentClass =
     slip.kind === 'receipt' || slip.kind === 'official_invoice'
       ? 'bg-emerald-600'
+      : isDoctorStmt
+      ? 'bg-violet-600'
+      : isLabStmt
+      ? 'bg-pink-600'
       : slip.kind === 'pre_invoice'
       ? 'bg-amber-500'
       : slip.kind === 'lab_order' || slip.kind === 'implant_passport'
@@ -359,12 +408,40 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
             </p>
           )}
 
-          {/* Patient & Attending Doctor Block (Corrected Formal Wording) */}
+          {/* Patient / Doctor / Lab Block */}
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
             <div>
-              <span className="text-[10px] text-slate-500 font-bold block">نام و نام خانوادگی بیمار</span>
+              <span className="text-[10px] text-slate-500 font-bold block">
+                {isDoctorStmt ? 'نام پزشک' : isLabStmt ? 'نام لابراتوار' : 'نام و نام خانوادگی بیمار'}
+              </span>
               <span className="font-black text-slate-950">{slip.patientName}</span>
             </div>
+            {slip.periodRangeText && (
+              <div>
+                <span className="text-[10px] text-slate-500 font-bold block">بازه محاسبه</span>
+                <span className="font-black text-slate-950 tabular-nums">{slip.periodRangeText}</span>
+              </div>
+            )}
+            {slip.settlementStatus && (
+              <div>
+                <span className="text-[10px] text-slate-500 font-bold block">وضعیت تسویه</span>
+                <span
+                  className={`inline-block mt-0.5 px-2 py-0.5 rounded-md border text-[10.5px] font-black ${
+                    slip.settlementStatus === 'settled'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : slip.settlementStatus === 'partial'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-700'
+                  }`}
+                >
+                  {slip.settlementStatus === 'settled'
+                    ? 'تسویه کامل'
+                    : slip.settlementStatus === 'partial'
+                    ? 'تسویه جزئی'
+                    : 'تسویه‌نشده'}
+                </span>
+              </div>
+            )}
             {slip.fileNumber && (
               <div>
                 <span className="text-[10px] text-slate-500 font-bold block">شماره پرونده</span>
@@ -397,7 +474,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                 </span>
               </div>
             )}
-            {slip.doctorName && (
+            {slip.doctorName && !isDoctorStmt && (
               <div>
                 <span className="text-[10px] text-slate-500 font-bold block">پزشک معالج</span>
                 <span className="font-black text-slate-950">{slip.doctorName}</span>
@@ -405,8 +482,161 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
             )}
           </div>
 
+          {slip.calculationFormula && isDoctorStmt && (
+            <div className="rounded-xl bg-violet-50/80 border border-violet-200 px-3 py-2 text-[11px] font-bold text-violet-950 space-y-0.5 tabular-nums">
+              <span className="block text-[10px] font-black text-violet-700">طریقه محاسبه سهم پزشک:</span>
+              <span className="block leading-relaxed">{slip.calculationFormula}</span>
+            </div>
+          )}
+
+          {/* Printable Monthly Doctor / Lab Work Detail Table */}
+          {isMonthlyStatement && hasWorkRows && slip.workRows ? (
+            <div className="rounded-2xl border border-slate-300 overflow-x-auto">
+              <table className="w-full text-[10.5px] border-collapse">
+                <thead>
+                  <tr className="bg-slate-900 text-white print:bg-slate-100 print:text-slate-950 print:border-b-2 print:border-slate-900 text-right">
+                    <th className="py-2 px-1.5 font-black whitespace-nowrap">ردیف</th>
+                    <th className="py-2 px-1.5 font-black whitespace-nowrap">تاریخ</th>
+                    <th className="py-2 px-1.5 font-black whitespace-nowrap">نام بیمار</th>
+                    <th className="py-2 px-1.5 font-black whitespace-nowrap text-center">دندان</th>
+                    <th className="py-2 px-1.5 font-black">کار انجام‌شده</th>
+                    {isLabStmt && (
+                      <th className="py-2 px-1.5 font-black whitespace-nowrap">پزشک</th>
+                    )}
+                    <th className="py-2 px-1.5 font-black whitespace-nowrap text-left">
+                      {isLabStmt ? 'هزینه لابراتوار' : 'مبلغ کل'}
+                    </th>
+                    {isDoctorStmt && (
+                      <>
+                        <th className="py-2 px-1.5 font-black whitespace-nowrap text-left">پرداختی بیمار</th>
+                        <th className="py-2 px-1.5 font-black whitespace-nowrap text-left">لابراتوار</th>
+                        <th className="py-2 px-1.5 font-black whitespace-nowrap text-left">سهم پزشک</th>
+                      </>
+                    )}
+                    {isLabStmt && (
+                      <th className="py-2 px-1.5 font-black whitespace-nowrap text-center">وضعیت</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 tabular-nums">
+                  {slip.workRows.map((row) => (
+                    <tr key={`${row.rowNum}-${row.dateLabel}-${row.patientName}`} className="odd:bg-white even:bg-slate-50/70">
+                      <td className="py-1.5 px-1.5 font-black text-slate-600">{toPersianDigits(row.rowNum)}</td>
+                      <td className="py-1.5 px-1.5 font-bold text-slate-700 whitespace-nowrap">{row.dateLabel}</td>
+                      <td className="py-1.5 px-1.5 font-black text-slate-900 whitespace-nowrap">{row.patientName}</td>
+                      <td className="py-1.5 px-1.5 font-black text-slate-800 whitespace-nowrap text-center">
+                        {row.toothPalmer ? <PalmerInline code={row.toothPalmer} /> : '—'}
+                      </td>
+                      <td className="py-1.5 px-1.5 font-bold text-slate-900">
+                        <div>{row.workTitle}</div>
+                        {row.detail && (
+                          <div className="text-[10px] font-semibold text-slate-500 mt-0.5">{row.detail}</div>
+                        )}
+                      </td>
+                      {isLabStmt && (
+                        <td className="py-1.5 px-1.5 font-bold text-slate-600 whitespace-nowrap">
+                          {row.doctorName || '—'}
+                        </td>
+                      )}
+                      <td className="py-1.5 px-1.5 font-black text-slate-900 text-left whitespace-nowrap">
+                        {row.feeAmount > 0 ? formatNumToman(row.feeAmount) : '—'}
+                      </td>
+                      {isDoctorStmt && (
+                        <>
+                          <td className="py-1.5 px-1.5 font-bold text-sky-700 text-left whitespace-nowrap">
+                            {row.paidAmount > 0 ? formatNumToman(row.paidAmount) : '۰'}
+                          </td>
+                          <td className="py-1.5 px-1.5 font-bold text-pink-700 text-left whitespace-nowrap">
+                            {row.labCost > 0 ? formatNumToman(row.labCost) : '—'}
+                          </td>
+                          <td className="py-1.5 px-1.5 font-black text-emerald-700 text-left whitespace-nowrap">
+                            {typeof row.doctorShare === 'number' ? formatNumToman(row.doctorShare) : '—'}
+                          </td>
+                        </>
+                      )}
+                      {isLabStmt && (
+                        <td className="py-1.5 px-1.5 text-center whitespace-nowrap">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-black ${
+                              row.isPaid ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                            }`}
+                          >
+                            {row.statusLabel || (row.isPaid ? 'تسویه شد' : 'پرداخت‌نشده')}
+                          </span>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100 border-t-2 border-slate-900 font-black tabular-nums text-slate-950">
+                    <td colSpan={isLabStmt ? 6 : 5} className="py-2 px-2 text-right">
+                      جمع کل ({toPersianDigits(slip.workRows.length)} مورد)
+                    </td>
+                    <td className="py-2 px-1.5 text-left whitespace-nowrap">
+                      {formatNumToman(slip.workRows.reduce((s, r) => s + r.feeAmount, 0))}
+                    </td>
+                    {isDoctorStmt && (
+                      <>
+                        <td className="py-2 px-1.5 text-left whitespace-nowrap text-sky-800">
+                          {formatNumToman(slip.workRows.reduce((s, r) => s + r.paidAmount, 0))}
+                        </td>
+                        <td className="py-2 px-1.5 text-left whitespace-nowrap text-pink-800">
+                          {formatNumToman(slip.workRows.reduce((s, r) => s + r.labCost, 0))}
+                        </td>
+                        <td className="py-2 px-1.5 text-left whitespace-nowrap text-emerald-800">
+                          {formatNumToman(slip.totalAmount ?? 0)}
+                        </td>
+                      </>
+                    )}
+                    {isLabStmt && (
+                      <td className="py-2 px-1.5 text-center whitespace-nowrap">
+                        {netBalance === 0 ? 'تسویه کامل' : `مانده ${formatNumToman(netBalance)}`}
+                      </td>
+                    )}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          ) : null}
+
+          {/* Dated Doctor Payouts Table */}
+          {isDoctorStmt && hasPayoutRows && slip.payoutRows ? (
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-black text-slate-800">
+                واریزی‌ها و پرداخت‌های ثبت‌شده به پزشک در این ماه ({toPersianDigits(slip.payoutRows.length)} مورد)
+              </p>
+              <div className="rounded-2xl border border-sky-200 overflow-x-auto">
+                <table className="w-full text-[10.5px] border-collapse">
+                  <thead>
+                    <tr className="bg-sky-50 text-sky-950 border-b border-sky-200 text-right">
+                      <th className="py-1.5 px-2 font-black whitespace-nowrap">ردیف</th>
+                      <th className="py-1.5 px-2 font-black whitespace-nowrap">تاریخ واریز</th>
+                      <th className="py-1.5 px-2 font-black whitespace-nowrap">روش پرداخت</th>
+                      <th className="py-1.5 px-2 font-black">حساب / شماره پیگیری / توضیح</th>
+                      <th className="py-1.5 px-2 font-black whitespace-nowrap text-left">مبلغ واریزی (تومان)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-sky-100 tabular-nums">
+                    {slip.payoutRows.map((p) => (
+                      <tr key={`${p.rowNum}-${p.dateLabel}-${p.amount}`}>
+                        <td className="py-1.5 px-2 font-bold text-slate-600">{toPersianDigits(p.rowNum)}</td>
+                        <td className="py-1.5 px-2 font-bold text-slate-800 whitespace-nowrap">{p.dateLabel}</td>
+                        <td className="py-1.5 px-2 font-black text-sky-900 whitespace-nowrap">{p.methodLabel}</td>
+                        <td className="py-1.5 px-2 font-bold text-slate-600">{p.reference || '—'}</td>
+                        <td className="py-1.5 px-2 font-black text-sky-800 text-left whitespace-nowrap">
+                          {formatNumToman(p.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
           {/* Complete Chronological Ledger Table (when ledgerRows provided) */}
-          {hasLedger && slip.ledgerRows ? (
+          {!isMonthlyStatement && hasLedger && slip.ledgerRows ? (
             <div className="rounded-2xl border border-slate-300 overflow-x-auto">
               <table className="w-full text-[11px] border-collapse">
                 <thead>
@@ -474,7 +704,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                 </tbody>
               </table>
             </div>
-          ) : slip.rows.length > 0 ? (
+          ) : !isMonthlyStatement && slip.rows.length > 0 ? (
             /* Structured Key-Value Rows (single receipt, prescription metadata, or lab work order) */
             <div className="rounded-2xl border border-slate-200 divide-y divide-slate-200/80 text-xs">
               {slip.rows.map((r, idx) => (
@@ -659,61 +889,121 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
           {/* Financial Summary Box */}
           {typeof slip.totalAmount === 'number' && (
             <div className="md-print-avoid-break rounded-2xl bg-slate-900 text-white print:bg-slate-50 print:text-slate-950 print:border-2 print:border-slate-900 p-3.5 space-y-1.5 text-xs tabular-nums">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-300 print:text-slate-700 font-bold">جمع کل هزینه خدمات درمانی</span>
-                <span className="font-black">{formatToman(slip.totalAmount)}</span>
-              </div>
-              {typeof slip.discountTotal === 'number' && slip.discountTotal > 0 && (
-                <div className="flex items-center justify-between">
-                  <span className="text-amber-300 print:text-slate-700 font-bold">تخفیف اعمال‌شده</span>
-                  <span className="font-black text-amber-300 print:text-slate-950">{formatToman(slip.discountTotal)}</span>
-                </div>
-              )}
-              {typeof slip.insuranceShareTotal === 'number' && slip.insuranceShareTotal > 0 && (
-                <div className="flex items-center justify-between">
-                  <span className="text-cyan-300 print:text-slate-700 font-bold">
-                    سهم بیمه ({slip.insuranceName || 'پایه / تکمیلی'})
-                  </span>
-                  <span className="font-black text-cyan-300 print:text-slate-950">
-                    {formatToman(slip.insuranceShareTotal)}
-                  </span>
-                </div>
-              )}
-              {typeof slip.patientShareTotal === 'number' && (
-                <div className="flex items-center justify-between">
-                  <span className="text-white print:text-slate-950 font-bold">سهم قابل پرداخت بیمار</span>
-                  <span className="font-black text-white print:text-slate-950">{formatToman(slip.patientShareTotal)}</span>
-                </div>
-              )}
-              {typeof slip.paidAmount === 'number' && (
-                <div className="flex items-center justify-between">
-                  <span className="text-emerald-300 print:text-slate-700 font-bold">جمع کل مبالغ پرداخت‌شده و چک‌های وصولی</span>
-                  <span className="font-black text-emerald-300 print:text-slate-950">
-                    {formatToman(slip.paidAmount)}
-                  </span>
-                </div>
-              )}
-              {typeof slip.balanceAmount === 'number' && (
-                <div className="flex items-center justify-between pt-1.5 border-t border-white/15 print:border-slate-300">
-                  <span className="font-black">
-                    {netBalance < 0 ? 'مانده بستانکاری بیمار' : 'مانده بدهی قابل پرداخت'}
-                  </span>
-                  <span
-                    className={`font-black ${
-                      netBalance > 0
-                        ? 'text-rose-300 print:text-slate-950'
-                        : netBalance < 0
-                        ? 'text-sky-300 print:text-slate-950'
-                        : 'text-emerald-300 print:text-slate-950'
-                    }`}
-                  >
-                    {netBalance > 0
-                      ? formatToman(netBalance)
-                      : netBalance < 0
-                      ? `${formatToman(Math.abs(netBalance))} (بستانکار)`
-                      : 'تسویه کامل'}
-                  </span>
-                </div>
+              {isDoctorStmt ? (
+                <>
+                  {slip.rows.map((r, idx) => (
+                    <div key={`${r.label}-${idx}`} className="flex items-center justify-between gap-2">
+                      <span className="text-slate-300 print:text-slate-700 font-bold">{r.label}</span>
+                      <span
+                        className={`font-black ${
+                          r.highlight === 'success'
+                            ? 'text-emerald-300 print:text-slate-950'
+                            : r.highlight === 'danger'
+                            ? 'text-rose-300 print:text-slate-950'
+                            : ''
+                        }`}
+                      >
+                        {r.value}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between pt-1.5 border-t border-white/15 print:border-slate-300">
+                    <span className="font-black">وضعیت نهایی تسویه پزشک</span>
+                    <span
+                      className={`font-black ${
+                        netBalance > 0
+                          ? 'text-rose-300 print:text-slate-950'
+                          : 'text-emerald-300 print:text-slate-950'
+                      }`}
+                    >
+                      {netBalance > 0 ? `مانده قابل پرداخت: ${formatToman(netBalance)}` : 'تسویه کامل'}
+                    </span>
+                  </div>
+                </>
+              ) : isLabStmt ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-300 print:text-slate-700 font-bold">جمع کل هزینه سفارش‌های لابراتوار</span>
+                    <span className="font-black">{formatToman(slip.totalAmount)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-emerald-300 print:text-slate-700 font-bold">جمع پرداخت‌شده و تسویه‌شده</span>
+                    <span className="font-black text-emerald-300 print:text-slate-950">
+                      {formatToman(slip.paidAmount ?? 0)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between pt-1.5 border-t border-white/15 print:border-slate-300">
+                    <span className="font-black">مانده قابل پرداخت به لابراتوار</span>
+                    <span
+                      className={`font-black ${
+                        netBalance > 0
+                          ? 'text-rose-300 print:text-slate-950'
+                          : 'text-emerald-300 print:text-slate-950'
+                      }`}
+                    >
+                      {netBalance > 0 ? formatToman(netBalance) : 'تسویه کامل'}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-300 print:text-slate-700 font-bold">جمع کل هزینه خدمات درمانی</span>
+                    <span className="font-black">{formatToman(slip.totalAmount)}</span>
+                  </div>
+                  {typeof slip.discountTotal === 'number' && slip.discountTotal > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-amber-300 print:text-slate-700 font-bold">تخفیف اعمال‌شده</span>
+                      <span className="font-black text-amber-300 print:text-slate-950">{formatToman(slip.discountTotal)}</span>
+                    </div>
+                  )}
+                  {typeof slip.insuranceShareTotal === 'number' && slip.insuranceShareTotal > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-cyan-300 print:text-slate-700 font-bold">
+                        سهم بیمه ({slip.insuranceName || 'پایه / تکمیلی'})
+                      </span>
+                      <span className="font-black text-cyan-300 print:text-slate-950">
+                        {formatToman(slip.insuranceShareTotal)}
+                      </span>
+                    </div>
+                  )}
+                  {typeof slip.patientShareTotal === 'number' && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-white print:text-slate-950 font-bold">سهم قابل پرداخت بیمار</span>
+                      <span className="font-black text-white print:text-slate-950">{formatToman(slip.patientShareTotal)}</span>
+                    </div>
+                  )}
+                  {typeof slip.paidAmount === 'number' && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-emerald-300 print:text-slate-700 font-bold">جمع کل مبالغ پرداخت‌شده و چک‌های وصولی</span>
+                      <span className="font-black text-emerald-300 print:text-slate-950">
+                        {formatToman(slip.paidAmount)}
+                      </span>
+                    </div>
+                  )}
+                  {typeof slip.balanceAmount === 'number' && (
+                    <div className="flex items-center justify-between pt-1.5 border-t border-white/15 print:border-slate-300">
+                      <span className="font-black">
+                        {netBalance < 0 ? 'مانده بستانکاری بیمار' : 'مانده بدهی قابل پرداخت'}
+                      </span>
+                      <span
+                        className={`font-black ${
+                          netBalance > 0
+                            ? 'text-rose-300 print:text-slate-950'
+                            : netBalance < 0
+                            ? 'text-sky-300 print:text-slate-950'
+                            : 'text-emerald-300 print:text-slate-950'
+                        }`}
+                      >
+                        {netBalance > 0
+                          ? formatToman(netBalance)
+                          : netBalance < 0
+                          ? `${formatToman(Math.abs(netBalance))} (بستانکار)`
+                          : 'تسویه کامل'}
+                      </span>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -776,7 +1066,12 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                 )}
               </div>
               <span className="block">
-                امضای {slip.kind === 'lab_order' ? 'مسئول لابراتوار' : 'بیمار / ولی قانونی'}
+                امضای{' '}
+                {slip.kind === 'lab_order' || isLabStmt
+                  ? 'مسئول لابراتوار'
+                  : isDoctorStmt
+                  ? 'پزشک معالج'
+                  : 'بیمار / ولی قانونی'}
               </span>
             </div>
           </div>

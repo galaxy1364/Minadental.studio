@@ -18,7 +18,7 @@ import {
   ImplantItemShareRow,
 } from './implantShareCalc';
 import { getInstallmentRemainingAmount } from './guaranteeValidation';
-import { diffJalaliDays, parseJalaliKey, toPersianDigits } from './jalali';
+import { diffJalaliDays, formatPersianNumber, parseJalaliKey, toPersianDigits } from './jalali';
 
 export const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseCategory, string> = {
   rent: 'اجاره و شارژ',
@@ -602,6 +602,9 @@ export interface DoctorShareReportRow {
   ownerFixtureCostBorne: number;
   ownerShareFromAssociateImplants: number;
   docImplantItems: DoctorImplantStageEntry[];
+  docCompletedTreatments: Treatment[];
+  docPayouts: FinancialItem[];
+  calculationFormula: string;
   docLabRow?: DoctorLabLedgerSummary;
 }
 
@@ -617,6 +620,92 @@ export function isDoctorPayoutExpense(f: FinancialItem, docName: string): boolea
     f.title.includes('پرداخت سهم پزشک') ||
     f.title.includes('حق‌الزحمه پزشک')
   );
+}
+
+/**
+ * Matches a doctor payout (or monthly payroll expense) to a Jalali month:
+ * Prefers explicit `payrollMonthKey` (e.g. "1405-09") so paying a doctor in early next month
+ * for last month's work settles last month accurately.
+ */
+export function isPayoutInJalaliMonth(
+  f: FinancialItem,
+  perfYear: number,
+  perfMonth: number
+): boolean {
+  const targetKey = `${perfYear}-${String(perfMonth).padStart(2, '0')}`;
+  if (f.payrollMonthKey && /^\d{4}-\d{2}$/.test(f.payrollMonthKey.trim())) {
+    return f.payrollMonthKey.trim() === targetKey;
+  }
+  const dk = f.dueDateKey || f.issueDateKey;
+  if (!dk) return false;
+  const p = parseJalaliKey(dk);
+  return p.jy === perfYear && p.jm === perfMonth;
+}
+
+export function buildDoctorShareFormulaText(params: {
+  shareModel: StaffMember['shareModel'];
+  sharePercent?: number;
+  fixedSurgeryFee?: number;
+  trtGross: number;
+  trtLab: number;
+  materials: number;
+  other: number;
+  trtNet: number;
+  completedTrtCount: number;
+  trtDoctorShare: number;
+  implantDoctorShare?: number;
+  ownerShareFromAssociateImplants?: number;
+}): string {
+  const {
+    shareModel,
+    sharePercent = 0,
+    fixedSurgeryFee = 0,
+    trtGross,
+    trtLab,
+    materials,
+    other,
+    trtNet,
+    completedTrtCount,
+    trtDoctorShare,
+    implantDoctorShare = 0,
+    ownerShareFromAssociateImplants = 0,
+  } = params;
+  const fmt = (n: number) => formatPersianNumber(Math.round(Math.max(0, n)));
+  const parts: string[] = [];
+
+  if (trtGross > 0 || completedTrtCount > 0) {
+    const deducts: string[] = [];
+    if (trtLab > 0) deducts.push(`لابراتوار ${fmt(trtLab)}`);
+    if (materials > 0) deducts.push(`مواد ${fmt(materials)}`);
+    if (other > 0) deducts.push(`سایر ${fmt(other)}`);
+    const baseExpr =
+      deducts.length > 0
+        ? `(${fmt(trtGross)} − ${deducts.join(' − ')}) = ${fmt(trtNet)}`
+        : `${fmt(trtGross)}`;
+
+    if (shareModel === 'net_half') {
+      parts.push(`درمان‌ها: [${baseExpr}] ÷ ۲ = ${fmt(trtDoctorShare)} ت`);
+    } else if (shareModel === 'percent') {
+      const pct = Math.min(100, Math.max(0, Number(sharePercent) || 0));
+      parts.push(`درمان‌ها: [${baseExpr}] × ${toPersianDigits(pct)}٪ = ${fmt(trtDoctorShare)} ت`);
+    } else if (shareModel === 'fixed') {
+      const safeFixed = Math.max(0, Math.round(Number(fixedSurgeryFee) || 0));
+      parts.push(
+        `درمان‌ها: ${toPersianDigits(completedTrtCount)} کار × ${fmt(safeFixed)} = ${fmt(trtDoctorShare)} ت`
+      );
+    } else {
+      parts.push(`درمان‌ها (سهم کامل مدیر): ${baseExpr} = ${fmt(trtDoctorShare)} ت`);
+    }
+  }
+
+  if (implantDoctorShare > 0) {
+    parts.push(`سهم مراحل ایمپلنت انجام‌شده: ${fmt(implantDoctorShare)} ت`);
+  }
+  if (ownerShareFromAssociateImplants > 0) {
+    parts.push(`سهم مطب از ایمپلنت همکاران: ${fmt(ownerShareFromAssociateImplants)} ت`);
+  }
+
+  return parts.length > 0 ? parts.join(' + ') : 'بدون کار انجام‌شده در این بازه';
 }
 
 /**
@@ -747,10 +836,13 @@ export function computeDoctorSharesReport(params: {
     arr.push(l);
   }
 
-  // Pre-sum payouts by period once
+  // Pre-sum payouts by period once (prefers payrollMonthKey over payout dateKey)
   const periodPayouts: FinancialItem[] = [];
   for (const f of financials) {
-    if (f.kind === 'expense' && inPeriod(f.dueDateKey || f.issueDateKey)) {
+    if (
+      f.kind === 'expense' &&
+      (scope === 'all' ? true : isPayoutInJalaliMonth(f, perfYear, perfMonth))
+    ) {
       periodPayouts.push(f);
     }
   }
@@ -888,11 +980,35 @@ export function computeDoctorSharesReport(params: {
     );
 
     let doctorPaidOut = 0;
+    const docPayouts: FinancialItem[] = [];
     for (const f of periodPayouts) {
       if (isDoctorPayoutExpense(f, docNameTrim)) {
         doctorPaidOut += Math.max(0, f.amount || 0);
+        docPayouts.push(f);
       }
     }
+    docPayouts.sort((a, b) =>
+      (a.dueDateKey || a.issueDateKey || '').localeCompare(b.dueDateKey || b.issueDateKey || '')
+    );
+
+    const sortedCompletedTrts = [...completedTrts].sort((a, b) =>
+      (a.dateKey || '').localeCompare(b.dateKey || '')
+    );
+
+    const calculationFormula = buildDoctorShareFormulaText({
+      shareModel: doc.shareModel,
+      sharePercent: doc.sharePercent,
+      fixedSurgeryFee: doc.fixedSurgeryFee,
+      trtGross,
+      trtLab: trtLabTotal,
+      materials,
+      other,
+      trtNet,
+      completedTrtCount: completedTrts.length,
+      trtDoctorShare,
+      implantDoctorShare,
+      ownerShareFromAssociateImplants,
+    });
 
     const remainingPayableToDoctor = Math.max(0, doctorShare - doctorPaidOut);
 
@@ -917,6 +1033,9 @@ export function computeDoctorSharesReport(params: {
       ownerFixtureCostBorne,
       ownerShareFromAssociateImplants,
       docImplantItems,
+      docCompletedTreatments: sortedCompletedTrts,
+      docPayouts,
+      calculationFormula,
       docLabRow,
     };
   });

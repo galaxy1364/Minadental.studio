@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CreditCard,
   FlaskConical,
+  MessageSquareText,
   Package,
   Play,
   Send,
@@ -18,6 +19,8 @@ import {
 } from 'lucide-react';
 import { PalmerInline, PalmerToothPicker } from '../components/PalmerBadge';
 import { RadioSelectField } from '../components/RadioListPickerModal';
+import { SmartSmsModal, SmartSmsTarget } from '../components/SmartSmsModal';
+import { StepConfirmPopup } from '../components/StepConfirmPopup';
 import { TomanAmountInput } from '../components/TomanAmountInput';
 import { buildSmartPatientOptions } from '../utils/smartWorkflowTracker';
 import { useClinic } from '../context/ClinicContext';
@@ -142,6 +145,16 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
   const [finAmount, setFinAmount] = useState<number>(0);
   const [finMethod, setFinMethod] = useState<'pos' | 'cash' | 'transfer' | ''>('');
   const [finBankId, setFinBankId] = useState<string>('');
+  const [debtAlarmPopup, setDebtAlarmPopup] = useState<{
+    patientId: string;
+    patientName: string;
+    patientPhone: string;
+    debtAmount: number;
+    time: string;
+    unitName: string;
+    reason: string;
+  } | null>(null);
+  const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
 
   useEffect(() => {
     if (initialUnitName) setAptUnitName(initialUnitName);
@@ -459,7 +472,15 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
         });
       }
 
-      triggerHaptic('success');
+      const bookedTime = aptTime;
+      const bookedUnit = aptUnitName;
+      const bookedReason = aptReason.trim();
+      const patDebtInfo = getPatientDebtInfo(
+        targetPatient.id,
+        targetPatient.fullName,
+        targetPatient.phone
+      );
+
       setActiveChip('pulse');
       setAptPatientId('');
       setAptNewName('');
@@ -468,9 +489,29 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
       setAptTime('');
       setAptReason('');
       if (!isDoctorLockedAccount) setAptDoctorName('');
-      showTempBanner(
-        `نوبت امروز «${targetPatient.fullName}» ساعت ${toPersianDigits(aptTime)} در ${aptUnitName} ثبت شد.`
-      );
+
+      if (patDebtInfo.totalDebt > 0) {
+        triggerHaptic('warning');
+        showTempBanner(
+          `نوبت ثبت شد — هشدار بدهی: «${targetPatient.fullName}» مبلغ ${formatToman(
+            patDebtInfo.totalDebt
+          )} بدهی پرداخت‌نشده دارد!`
+        );
+        setDebtAlarmPopup({
+          patientId: targetPatient.id,
+          patientName: targetPatient.fullName,
+          patientPhone: targetPatient.phone || '',
+          debtAmount: patDebtInfo.totalDebt,
+          time: bookedTime,
+          unitName: bookedUnit,
+          reason: bookedReason,
+        });
+      } else {
+        triggerHaptic('success');
+        showTempBanner(
+          `نوبت امروز «${targetPatient.fullName}» ساعت ${toPersianDigits(bookedTime)} در ${bookedUnit} ثبت شد.`
+        );
+      }
     } catch {
       // Cancelled by user in 2-step confirmation
     } finally {
@@ -2233,6 +2274,79 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           </div>,
           document.body
         )}
+
+      <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />
+      <StepConfirmPopup
+        open={Boolean(debtAlarmPopup)}
+        title="هشدار: بیمار دارای بدهی پرداخت‌نشده است"
+        description={
+          debtAlarmPopup
+            ? `نوبت برای «${debtAlarmPopup.patientName}» ثبت شد، اما این بیمار مبلغ ${formatToman(
+                debtAlarmPopup.debtAmount
+              )} بدهی تسویه‌نشده دارد.`
+            : undefined
+        }
+        tone="destructive"
+        details={
+          debtAlarmPopup
+            ? [
+                { label: 'بیمار', value: debtAlarmPopup.patientName },
+                {
+                  label: 'نوبت امروز',
+                  value: `ساعت ${toPersianDigits(debtAlarmPopup.time)} · ${debtAlarmPopup.unitName}`,
+                },
+                { label: 'مبلغ بدهی پرداخت‌نشده', value: formatToman(debtAlarmPopup.debtAmount) },
+              ]
+            : []
+        }
+        actions={
+          debtAlarmPopup
+            ? [
+                {
+                  label: 'دریافت بدهی در صندوق',
+                  tone: 'primary',
+                  icon: <Wallet className="w-4 h-4" />,
+                  onClick: () => {
+                    sessionStorage.setItem(
+                      'minadental_focus_patient_module',
+                      JSON.stringify({
+                        targetModule: 'finance',
+                        autoOpenNew: true,
+                        patientId: debtAlarmPopup.patientId,
+                        patientName: debtAlarmPopup.patientName,
+                        patientPhone: debtAlarmPopup.patientPhone,
+                        remainingAmount: debtAlarmPopup.debtAmount,
+                        treatmentTitle: debtAlarmPopup.reason,
+                      })
+                    );
+                    setDebtAlarmPopup(null);
+                    onNavigate('finance');
+                  },
+                },
+                ...(debtAlarmPopup.patientPhone
+                  ? [
+                      {
+                        label: 'ارسال پیامک یادآوری بدهی',
+                        tone: 'neutral' as const,
+                        icon: <MessageSquareText className="w-4 h-4" />,
+                        onClick: () => {
+                          setSmsTarget({
+                            patientId: debtAlarmPopup.patientId,
+                            patientName: debtAlarmPopup.patientName,
+                            patientPhone: debtAlarmPopup.patientPhone,
+                            preferredContext: 'debt',
+                          });
+                          setDebtAlarmPopup(null);
+                        },
+                      },
+                    ]
+                  : []),
+              ]
+            : []
+        }
+        dismissLabel="ثبت شد، متوجه شدم"
+        onClose={() => setDebtAlarmPopup(null)}
+      />
     </>
   );
 };

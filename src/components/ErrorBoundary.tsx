@@ -44,6 +44,28 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('MinaDental ErrorBoundary:', error, errorInfo);
+    const msg = String(error?.message || '');
+    const isStaleReactInstanceError =
+      /Invalid hook call|Cannot read properties of null \(reading '(?:useState|useEffect|useMemo|useCallback|useRef|useContext|useLayoutEffect|useId|useReducer)'\)/i.test(
+        msg
+      );
+    if (
+      isStaleReactInstanceError &&
+      typeof window !== 'undefined' &&
+      typeof sessionStorage !== 'undefined' &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false)
+    ) {
+      try {
+        const key = 'minadental_react_mismatch_reload_at';
+        const last = Number(sessionStorage.getItem(key) || '0');
+        if (!Number.isFinite(last) || Date.now() - last > 20_000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // ignore restricted storage contexts
+      }
+    }
   }
 
   private handleReturnToDashboard = () => {

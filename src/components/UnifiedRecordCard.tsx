@@ -1,5 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, MessageSquareText, Phone } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronUp,
+  CreditCard,
+  FlaskConical,
+  MessageSquareText,
+  Phone,
+  ScrollText,
+  Stethoscope,
+} from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import {
   cleanCompactRecordTitle,
@@ -7,9 +16,19 @@ import {
 } from '../utils/clinicalProcedures';
 import { triggerHaptic } from '../utils/haptics';
 import { buildTelHref } from '../utils/iranValidation';
-import { toPersianDigits } from '../utils/jalali';
+import { toEnglishDigits, toPersianDigits } from '../utils/jalali';
+import { ModuleId } from '../types/clinic';
 import { PalmerBadge } from './PalmerBadge';
 import { SmartSmsContextHint, SmartSmsModal, SmartSmsTarget } from './SmartSmsModal';
+
+export type QuickModuleSlotKey = 'checks' | 'installments' | 'implant' | 'lab';
+
+export interface QuickModuleSlotItem {
+  key: QuickModuleSlotKey;
+  label: string;
+  count: number;
+  onClick: () => void;
+}
 
 export interface UnifiedRecordCardProps {
   /** Module identifier for deterministic cross-module geometry verification */
@@ -67,7 +86,57 @@ export interface UnifiedRecordCardProps {
   children?: React.ReactNode;
   /** Footer controls rendered inside expanded drawer */
   footerActions?: React.ReactNode;
+  /** Fixed-slot quick navigation icons (checks, installments, implant, lab) */
+  quickModuleSlots?: QuickModuleSlotItem[];
 }
+
+const FIXED_QUICK_MODULE_ORDER: Array<{
+  key: QuickModuleSlotKey;
+  defaultLabel: string;
+  targetModule: ModuleId;
+  chip?: string;
+  activeCls: string;
+  offCls: string;
+}> = [
+  {
+    key: 'checks',
+    defaultLabel: 'چک',
+    targetModule: 'finance',
+    chip: 'checks',
+    activeCls:
+      'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-950 dark:bg-amber-950/60 dark:border-amber-700 dark:text-amber-100 shadow-2xs',
+    offCls:
+      'bg-slate-50/75 border-slate-200/60 text-slate-400 dark:bg-slate-800/35 dark:border-slate-700/50 dark:text-slate-500',
+  },
+  {
+    key: 'installments',
+    defaultLabel: 'اقساط',
+    targetModule: 'finance',
+    chip: 'installments',
+    activeCls:
+      'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950 dark:bg-emerald-950/60 dark:border-emerald-700 dark:text-emerald-100 shadow-2xs',
+    offCls:
+      'bg-slate-50/75 border-slate-200/60 text-slate-400 dark:bg-slate-800/35 dark:border-slate-700/50 dark:text-slate-500',
+  },
+  {
+    key: 'implant',
+    defaultLabel: 'ایمپلنت',
+    targetModule: 'implant',
+    activeCls:
+      'bg-cyan-50 hover:bg-cyan-100 border-cyan-300 text-cyan-950 dark:bg-cyan-950/60 dark:border-cyan-700 dark:text-cyan-100 shadow-2xs',
+    offCls:
+      'bg-slate-50/75 border-slate-200/60 text-slate-400 dark:bg-slate-800/35 dark:border-slate-700/50 dark:text-slate-500',
+  },
+  {
+    key: 'lab',
+    defaultLabel: 'لابراتوار',
+    targetModule: 'lab',
+    activeCls:
+      'bg-pink-50 hover:bg-pink-100 border-pink-300 text-pink-950 dark:bg-pink-950/60 dark:border-pink-700 dark:text-pink-100 shadow-2xs',
+    offCls:
+      'bg-slate-50/75 border-slate-200/60 text-slate-400 dark:bg-slate-800/35 dark:border-slate-700/50 dark:text-slate-500',
+  },
+];
 
 const STATUS_BADGE_COLORS: Record<NonNullable<UnifiedRecordCardProps['statusTone']>, string> = {
   neutral: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-100',
@@ -120,8 +189,9 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   onClick,
   children,
   footerActions,
+  quickModuleSlots,
 }) => {
-  const { patients } = useClinic();
+  const { patients, financials, implants, labOrders } = useClinic();
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const [localSmsTarget, setLocalSmsTarget] = useState<SmartSmsTarget | null>(null);
 
@@ -138,6 +208,31 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
   const resolvedPhone = (patientPhone || matchedPatient?.phone || '').trim();
   const resolvedFileNumber = (fileNumber || matchedPatient?.fileNumber || '').trim();
   const resolvedPatientId = patientId || matchedPatient?.id;
+
+  const autoModuleCounts = useMemo(() => {
+    const cleanName = patientName?.trim() || '';
+    const normPhone = toEnglishDigits(resolvedPhone).replace(/\D/g, '');
+    const belongs = (rec: { patientId?: string; patientName?: string; patientPhone?: string }) => {
+      if (resolvedPatientId && rec.patientId && rec.patientId === resolvedPatientId) return true;
+      if (cleanName && rec.patientName && rec.patientName.trim() === cleanName) return true;
+      const rPhone = toEnglishDigits(rec.patientPhone || '').replace(/\D/g, '');
+      if (normPhone.length >= 10 && rPhone === normPhone) return true;
+      return false;
+    };
+    const checks = financials.filter(
+      (f) =>
+        belongs(f) &&
+        (f.kind === 'check' || f.kind === 'guarantee_check') &&
+        f.status !== 'paid' &&
+        f.status !== 'returned'
+    ).length;
+    const installments = financials.filter(
+      (f) => belongs(f) && f.kind === 'installment' && f.status !== 'paid'
+    ).length;
+    const imp = implants.filter((i) => belongs(i)).length;
+    const lab = labOrders.filter((l) => belongs(l)).length;
+    return { checks, installments, implant: imp, lab };
+  }, [financials, implants, labOrders, resolvedPatientId, patientName, resolvedPhone]);
 
   const cleanTitle = useMemo(() => cleanCompactRecordTitle(recordTitle), [recordTitle]);
   const procedureBadge = useMemo(
@@ -215,35 +310,50 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
       >
         {/* FIXED 9-SLOT GEOMETRIC HEADER (Exact locked height & zero overlap across all modules) */}
         <div className="px-3.5 pt-2.5 pb-2 space-y-2">
-          {/* ROW 1: Slot 1 (Patient Name & File#) | Slot 2 (Fixed 92px Action Controls) */}
-          <div className="grid grid-cols-[minmax(0,1fr)_92px] items-center gap-2 h-[44px]">
+          {/* ROW 1: Fixed Layout — Patient Name (right, flex-1), File Number badge + Action Lamps (left) */}
+          <div className="flex items-center justify-between gap-2 h-[44px]">
             <button
               type="button"
               data-mina-slot="1"
               onClick={handlePrimaryClick}
               title={safeName}
-              className="min-w-0 h-[44px] flex flex-col justify-center gap-0.5 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-xl"
+              className="min-w-0 flex-1 h-[44px] flex items-center text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 rounded-xl px-1"
             >
-              <h3 className="text-[13.5px] font-black text-slate-900 dark:text-slate-50 leading-[20px] h-[20px] truncate">
+              <h3 className="text-[13.5px] font-black text-slate-900 dark:text-slate-50 leading-[20px] h-[20px] truncate min-w-0">
                 {safeName}
               </h3>
-              <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 leading-[15px] h-[15px] truncate tabular-nums">
-                {resolvedFileNumber ? (
-                  <bdi dir="ltr" className="inline-block">
-                    {toPersianDigits(resolvedFileNumber)}
-                  </bdi>
-                ) : balanceTone === 'danger' ? (
-                  'دارای مانده حساب'
-                ) : (
-                  'پرونده فعال'
-                )}
-              </span>
             </button>
 
-            <div
-              data-mina-slot="2"
-              className="w-[92px] h-[44px] flex items-center justify-end gap-1 shrink-0"
-            >
+            <div className="flex items-center gap-2 shrink-0">
+              <div
+                data-mina-slot="file-number-badge"
+                className={`w-[74px] shrink-0 px-1.5 py-1 rounded-xl border text-[10.5px] font-extrabold tabular-nums whitespace-nowrap flex items-center justify-center gap-1 ${
+                  balanceTone === 'danger' ||
+                  statusTone === 'danger' ||
+                  safeBalance.includes('-') ||
+                  safeBalance.includes('−') ||
+                  safeBalance.includes('بدهکار') ||
+                  statusLabel?.includes('بدهکار')
+                    ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 text-rose-800 dark:text-rose-200 shadow-2xs'
+                    : 'bg-slate-100/90 dark:bg-slate-800/90 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300'
+                }`}
+                title="شماره پرونده"
+              >
+                {resolvedFileNumber ? (
+                  <bdi dir="ltr" className="inline-flex items-center justify-center truncate">
+                    <span className="truncate">{toPersianDigits(resolvedFileNumber)}</span>
+                  </bdi>
+                ) : balanceTone === 'danger' ? (
+                  'مانده'
+                ) : (
+                  '—'
+                )}
+              </div>
+
+              <div
+                data-mina-slot="2"
+                className="w-[136px] h-[44px] grid grid-cols-3 gap-0.5 shrink-0"
+              >
               {resolvedPhone ? (
                 <a
                   href={buildTelHref(resolvedPhone)}
@@ -253,37 +363,50 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                   }}
                   title={`تماس با ${safeName}`}
                   aria-label={`تماس با ${safeName}`}
-                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-emerald-50/90 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-emerald-50/90 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 active:scale-95 flex items-center justify-center transition"
                 >
                   <Phone className="w-4 h-4" />
                 </a>
               ) : (
-                <button
-                  type="button"
-                  onClick={handleOpenSms}
-                  title={`پیامک هوشمند به ${safeName}`}
-                  aria-label={`پیامک هوشمند به ${safeName}`}
-                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-violet-50/90 dark:bg-violet-950/60 border border-violet-200/60 dark:border-violet-800/60 text-violet-800 dark:text-violet-200 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition shrink-0"
+                <div
+                  aria-hidden="true"
+                  className="w-[44px] h-[44px] rounded-[13px] bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-700/50 text-slate-300 dark:text-slate-600 flex items-center justify-center"
                 >
-                  <MessageSquareText className="w-4 h-4" />
-                </button>
+                  <Phone className="w-4 h-4" />
+                </div>
               )}
 
               <button
                 type="button"
-                onClick={isCollapsible ? handleToggle : handleOpenSms}
-                aria-label={isCollapsible ? `جزئیات ${safeName}` : `پیامک هوشمند به ${safeName}`}
-                aria-expanded={isCollapsible ? isExpanded : undefined}
-                className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-slate-100/90 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-slate-200/90 active:scale-95 flex items-center justify-center transition shrink-0"
+                onClick={handleOpenSms}
+                title={`پیام به ${safeName} (پنل یا خط مستقیم)`}
+                aria-label={`پیام به ${safeName}`}
+                className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-violet-50/90 dark:bg-violet-950/60 border border-violet-200/60 dark:border-violet-800/60 text-violet-800 dark:text-violet-200 hover:bg-violet-100 active:scale-95 flex items-center justify-center transition"
               >
-                {isCollapsible ? (
-                  isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />
-                ) : (
-                  <MessageSquareText className="w-4 h-4" />
-                )}
+                <MessageSquareText className="w-4 h-4" />
               </button>
+
+              {isCollapsible ? (
+                <button
+                  type="button"
+                  onClick={handleToggle}
+                  aria-label={`جزئیات ${safeName}`}
+                  aria-expanded={isExpanded}
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-[13px] bg-slate-100/90 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/70 text-slate-700 dark:text-slate-200 hover:bg-slate-200/90 active:scale-95 flex items-center justify-center transition"
+                >
+                  {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+              ) : (
+                <div
+                  aria-hidden="true"
+                  className="w-[44px] h-[44px] rounded-[13px] bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/50 dark:border-slate-700/50 text-slate-300 dark:text-slate-600 flex items-center justify-center"
+                >
+                  <ChevronDown className="w-4 h-4" />
+                </div>
+              )}
             </div>
           </div>
+        </div>
 
           {/* ROW 2: Slot 3 (Procedure/Work Title) | Slot 4 (Fixed 64px Palmer Tooth) | Slot 5 (Fixed 80px Status) */}
           <div className="grid grid-cols-[minmax(0,1fr)_64px_80px] items-center gap-1.5 h-[24px]">
@@ -381,6 +504,85 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             </p>
           </div>
         </div>
+
+        {/* GLOBAL UNIFIED FIXED 4-SLOT ON/OFF INDICATOR LAMPS (چک | اقساط | ایمپلنت | لابراتوار) */}
+        {(resolvedPatientId || safeName !== '—') && (
+          <div className="px-3 pb-2.5 grid grid-cols-4 gap-1">
+            {FIXED_QUICK_MODULE_ORDER.map((meta) => {
+              const overrideSlot = quickModuleSlots?.find((s) => s.key === meta.key);
+              const count = overrideSlot
+                ? overrideSlot.count
+                : autoModuleCounts[meta.key];
+              const isLit = count > 0;
+              const label = overrideSlot?.label || meta.defaultLabel;
+              const IconComp =
+                meta.key === 'checks'
+                  ? ScrollText
+                  : meta.key === 'installments'
+                  ? CreditCard
+                  : meta.key === 'implant'
+                  ? Stethoscope
+                  : FlaskConical;
+
+              if (!isLit) {
+                return (
+                  <div
+                    key={meta.key}
+                    data-mina-quick-slot={meta.key}
+                    data-slot-active="false"
+                    aria-hidden="true"
+                    className={`min-h-[30px] px-1 py-1 rounded-xl border text-[10px] font-bold flex items-center justify-center gap-1 whitespace-nowrap select-none ${meta.offCls}`}
+                  >
+                    <IconComp className="w-3 h-3 shrink-0 opacity-60" />
+                    <span className="truncate">{label}</span>
+                  </div>
+                );
+              }
+
+              const handleSlotClick = (e: React.MouseEvent) => {
+                e.stopPropagation();
+                triggerHaptic('selection');
+                if (overrideSlot?.onClick) {
+                  overrideSlot.onClick();
+                  return;
+                }
+                if (typeof window !== 'undefined') {
+                  sessionStorage.setItem(
+                    'minadental_focus_patient_module',
+                    JSON.stringify({
+                      patientId: resolvedPatientId,
+                      patientName: safeName,
+                      patientPhone: resolvedPhone,
+                      targetModule: meta.targetModule,
+                      chip: meta.chip,
+                    })
+                  );
+                  window.dispatchEvent(
+                    new CustomEvent<ModuleId>('minadental:navigate', {
+                      detail: meta.targetModule,
+                    })
+                  );
+                }
+              };
+
+              return (
+                <button
+                  key={meta.key}
+                  type="button"
+                  data-mina-quick-slot={meta.key}
+                  data-slot-active="true"
+                  onClick={handleSlotClick}
+                  title={`ورود به بخش ${label} (${toPersianDigits(count)})`}
+                  className={`min-h-[30px] px-1 py-1 rounded-xl border text-[10px] font-black flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap ${meta.activeCls}`}
+                >
+                  <IconComp className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{label}</span>
+                  <span className="tabular-nums">({toPersianDigits(count)})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* EXPANDED DETAILS & ACTIONS DRAWER */}
         {isExpanded && (children || footerActions) && (

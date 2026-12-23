@@ -88,6 +88,10 @@ import {
   useColorTagsVersion,
 } from '../utils/smartWorkflowTracker';
 import {
+  getActiveClinicalContextForPatient,
+  getLatestActiveClinicalContext,
+} from '../utils/clinicalContextMemory';
+import {
   groupItemsByJalaliMonth,
   MonthlyCompactRow,
   MonthlyGroupHeader,
@@ -123,7 +127,6 @@ import {
   computeRealMonthlyWeeklyStats,
   DoctorShareReportRow,
   EXPENSE_CATEGORY_LABELS,
-  isDoctorPayoutExpense,
   PAYMENT_METHOD_LABELS,
   SAYADI_STATUS_LABELS,
 } from '../utils/financeEngine';
@@ -158,6 +161,7 @@ import {
   addJalaliMonths,
   formatJalaliDisplay,
   formatToman,
+  getJalaliMonthDays,
   getTodayJalaliKey,
   parseJalaliKey,
   formatPersianNumber,
@@ -306,11 +310,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   // Doctor Payout Settlement Sheet State
   const [settlingDocRow, setSettlingDocRow] = useState<DoctorShareReportRow | null>(null);
   const [settleAmount, setSettleAmount] = useState<number>(0);
-  const [settleMethod, setSettleMethod] = useState<'transfer' | 'pos' | 'cash'>('transfer');
+  const [settleMethod, setSettleMethod] = useState<'transfer' | 'pos' | 'cash' | ''>('');
   const [settleDateKey, setSettleDateKey] = useState<string>(today);
   const [settleBankAccountId, setSettleBankAccountId] = useState<string>('');
   const [settleNote, setSettleNote] = useState<string>('');
   const [batchSettlingDocs, setBatchSettlingDocs] = useState<boolean>(false);
+  const [settlingLabMonth, setSettlingLabMonth] = useState<boolean>(false);
 
   // New Financial Entry Sheet State (All selectors start unselected by default to prevent accidental submission)
   const [finModalOpen, setFinModalOpen] = useState(false);
@@ -682,6 +687,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
   const currentMonthLabel = `${PERSIAN_MONTHS[(todayJalali.jm - 1) % 12] ?? 'مهر'} ${toPersianDigits(todayJalali.jy)}`;
   const perfMonthLabel = `${PERSIAN_MONTHS[(perfMonth - 1) % 12] ?? 'اسفند'} ${toPersianDigits(perfYear)}`;
+  const perfMonthDays = getJalaliMonthDays(perfYear, perfMonth);
+  const perfRangeText =
+    perfScope === 'month'
+      ? `از ۱ تا ${toPersianDigits(perfMonthDays)} ${perfMonthLabel}`
+      : 'کل دوره';
 
   const shiftPerfMonth = (delta: number) => {
     let m = perfMonth + delta;
@@ -1177,16 +1187,33 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         : activeChip === 'promissory'
         ? 'promissory_note'
         : 'payment');
-    const resolvedPatientId = presetPatientId || '';
+    const latestCtx = !presetPatientId && k !== 'expense' ? getLatestActiveClinicalContext() : null;
+    const validLatestPatient =
+      latestCtx?.patientId &&
+      (latestCtx.dateKey === today || (latestCtx.remainingAmount ?? 0) > 0)
+        ? patients.find((p) => p.id === latestCtx.patientId)
+        : undefined;
+    const resolvedPatientId = presetPatientId || validLatestPatient?.id || '';
+    const pat = resolvedPatientId ? patients.find((p) => p.id === resolvedPatientId) : undefined;
+    const patCtx = pat ? getActiveClinicalContextForPatient(pat.id, pat.fullName) : null;
+
     setFinPatientId(resolvedPatientId);
-    setFinDoctorName(isDoctorRole ? defaultDoctorNameForStaff : '');
+    setFinDoctorName(
+      patCtx?.doctorName || (isDoctorRole ? defaultDoctorNameForStaff : '')
+    );
     setFinKind(k);
-    setFinTitle(presetPatientId && k === 'payment' ? 'تسویه / پرداخت بدهی بیمار' : '');
+    setFinTitle(
+      patCtx?.treatmentTitle && k === 'payment'
+        ? `پرداخت بابت ${patCtx.treatmentTitle}`
+        : presetPatientId && k === 'payment'
+        ? 'تسویه / پرداخت بدهی بیمار'
+        : ''
+    );
     setFinAmount(typeof presetAmount === 'number' && presetAmount > 0 ? presetAmount : 0);
     setFinBackedTotal(0);
     setFinBank('');
     setFinCheckNo('');
-    setFinTooth('');
+    setFinTooth(patCtx?.toothPalmer || '');
     setFinFormError('');
     setFinDownPayment(0);
     setFinIsOnAccount(false);
@@ -1204,7 +1231,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setSplitCheckBank('');
     setSplitCheckNo('');
     setReplacingCheckId(null);
-    const pat = resolvedPatientId ? patients.find((p) => p.id === resolvedPatientId) : undefined;
     if (pat) {
       const cov = evaluatePatientGuaranteeCoverage({
         patientId: pat.id,
@@ -1227,6 +1253,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       } else if ((k === 'installment' || k === 'payment') && cov.unpaidTreatmentDebt > 0) {
         setFinAmount(cov.unpaidTreatmentDebt);
         if (k === 'installment') setFinRequireGuaranteeCheck(cov.heldGuaranteeTotal > 0);
+      } else if (k === 'payment' && patCtx?.remainingAmount && patCtx.remainingAmount > 0) {
+        setFinAmount(patCtx.remainingAmount);
       }
     }
     setFinModalOpen(true);
@@ -1839,92 +1867,124 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setEndorseLabOrderId('');
   };
 
+  const computeTreatmentDoctorShare = (
+    doc: DoctorShareReportRow['doc'],
+    t: Treatment
+  ): number => {
+    const netBase = Math.max(
+      0,
+      Math.round(
+        (t.finalPrice || 0) -
+          (t.labCost || 0) -
+          (t.materialCost || 0) -
+          (t.otherCost || 0)
+      )
+    );
+    if (doc.shareModel === 'owner_full') return netBase;
+    if (doc.shareModel === 'net_half') return Math.round(netBase / 2);
+    if (doc.shareModel === 'percent') {
+      const pct = Math.min(100, Math.max(0, Number(doc.sharePercent) || 0));
+      return Math.round((netBase * pct) / 100);
+    }
+    return Math.max(0, Math.round(Number(doc.fixedSurgeryFee) || 0));
+  };
+
   const openDoctorSettlementSlip = (row: DoctorShareReportRow) => {
-    const docNameTrim = row.doc.name.trim();
-    const docTrts = treatments
-      .filter((t) => {
-        if (t.status !== 'completed') return false;
-        if (t.doctorId !== row.doc.id && t.doctorName.trim() !== docNameTrim) return false;
-        if (perfScope === 'all') return true;
-        const p = parseJalaliKey(t.dateKey);
-        return p.jy === perfYear && p.jm === perfMonth;
-      })
-      .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+    const docTrts = row.docCompletedTreatments;
+    const performedImplants = row.docImplantItems.filter((x) => x.row.isPerformed);
+    const docPayouts = row.docPayouts;
 
-    const docPayouts = financials
-      .filter((f) => {
-        if (!isDoctorPayoutExpense(f, docNameTrim)) return false;
-        if (perfScope === 'all') return true;
-        const p = parseJalaliKey(f.dueDateKey || f.issueDateKey || '');
-        return p.jy === perfYear && p.jm === perfMonth;
-      })
-      .sort((a, b) => (a.dueDateKey || '').localeCompare(b.dueDateKey || ''));
-
-    let running = 0;
-    const ledgerRows = [
+    const workRows = [
       ...docTrts.map((t, idx) => {
-        running += Math.max(0, t.finalPrice || 0);
         const formatted = formatTreatmentInvoiceDetail(t);
+        const fp = Math.max(0, t.finalPrice || 0);
+        const paid = Math.max(0, t.paidAmount || 0);
+        const lc = Math.max(0, t.labCost || 0);
         return {
           rowNum: idx + 1,
           dateLabel: formatJalaliDisplay(t.dateKey),
+          patientName: t.patientName,
           toothPalmer: t.toothPalmer || undefined,
-          title: `${t.patientName} — ${formatted.fullTitle}`,
+          workTitle: formatted.fullTitle,
           detail: formatted.detailSubtitle,
-          doctorName: row.doc.name,
-          debit: Math.max(0, t.finalPrice || 0),
-          credit: Math.max(0, t.labCost || 0),
-          runningBalance: running,
+          feeAmount: fp,
+          paidAmount: paid,
+          labCost: lc,
+          doctorShare: computeTreatmentDoctorShare(row.doc, t),
         };
       }),
-      ...docPayouts.map((po, idx) => ({
+      ...performedImplants.map((im, idx) => ({
         rowNum: docTrts.length + idx + 1,
-        dateLabel: formatJalaliDisplay(po.dueDateKey || po.issueDateKey || ''),
-        title: `پرداخت تسویه پزشک: ${po.title}`,
-        detail: `${PAYMENT_METHOD_LABELS[po.paymentMethod || 'transfer']}${po.notes ? ` · ${po.notes}` : ''}`,
-        doctorName: row.doc.name,
-        debit: 0,
-        credit: Math.max(0, po.amount || 0),
-        runningBalance: Math.max(0, row.remainingPayableToDoctor),
+        dateLabel: formatJalaliDisplay(im.row.dateKey || ''),
+        patientName: im.patientName,
+        toothPalmer: im.toothPalmer || undefined,
+        workTitle: `ایمپلنت ${im.brand} — ${im.row.item.title}`,
+        detail:
+          im.row.fixtureOwnerCost > 0
+            ? `هزینه فیکسچر (با مطب): ${formatToman(im.row.fixtureOwnerCost)}`
+            : undefined,
+        feeAmount: Math.max(0, im.row.patientFee || 0),
+        paidAmount: Math.max(0, im.row.patientFee || 0),
+        labCost: Math.max(0, im.row.labCost || 0),
+        doctorShare: Math.max(0, im.row.doctorShare || 0),
       })),
     ];
 
+    const payoutRows = docPayouts.map((po, idx) => ({
+      rowNum: idx + 1,
+      dateLabel: formatJalaliDisplay(po.dueDateKey || po.issueDateKey || ''),
+      methodLabel: PAYMENT_METHOD_LABELS[po.paymentMethod || 'transfer'],
+      reference: [po.bankAccountName, po.notes].filter(Boolean).join(' · ') || po.title,
+      amount: Math.max(0, po.amount || 0),
+    }));
+
+    const settlementStatus: 'settled' | 'partial' | 'unsettled' =
+      row.doctorShare > 0 && row.remainingPayableToDoctor === 0
+        ? 'settled'
+        : row.doctorPaidOut > 0
+        ? 'partial'
+        : row.doctorShare === 0
+        ? 'settled'
+        : 'unsettled';
+
     setPrintSlip({
-      kind: 'official_invoice',
-      title: `فیش تسویه ماهانه پزشک (${perfScope === 'month' ? perfMonthLabel : 'کل دوره'})`,
+      kind: 'doctor_statement',
+      title: `صورت‌حساب کارکرد و تسویه پزشک (${perfScope === 'month' ? perfMonthLabel : 'کل دوره'})`,
       slipNumber: `DR-${row.doc.id.slice(-4).toUpperCase()}-${today.replace(/\//g, '')}`,
       dateKey: today,
+      periodRangeText: perfRangeText,
+      settlementStatus,
+      calculationFormula: row.calculationFormula,
       patientName: row.doc.name,
       doctorName: row.doc.name,
-      ledgerRows: ledgerRows.length > 0 ? ledgerRows : undefined,
+      workRows,
+      payoutRows,
       rows: [
-        { label: 'مدل سهم‌بندی', value: SHARE_MODEL_LABELS[row.doc.shareModel], highlight: 'primary' },
+        { label: 'مدل سهم‌بندی', value: SHARE_MODEL_LABELS[row.doc.shareModel] },
         { label: 'تعداد کار انجام‌شده', value: `${toPersianDigits(row.completedCount)} مورد` },
-        { label: 'جمع کارکرد انجام‌شده', value: formatToman(row.gross) },
+        { label: 'جمع کل کارکرد انجام‌شده', value: formatToman(row.gross) },
         { label: 'کسر هزینه لابراتوار', value: formatToman(row.lab) },
-        ...(row.ownerFixtureCostBorne > 0
-          ? [{ label: 'هزینه فیکسچر ایمپلنت (با مطب)', value: formatToman(row.ownerFixtureCostBorne) }]
+        ...(row.materials > 0
+          ? [{ label: 'کسر مواد مصرفی', value: formatToman(row.materials) }]
           : []),
-        ...(row.implantDoctorShare > 0
-          ? [{ label: 'سهم از مراحل ایمپلنت انجام‌شده', value: formatToman(row.implantDoctorShare) }]
+        ...(row.other > 0 ? [{ label: 'کسر سایر هزینه‌ها', value: formatToman(row.other) }] : []),
+        ...(row.ownerFixtureCostBorne > 0
+          ? [{ label: 'هزینه فیکسچر ایمپلنت (۱۰۰٪ با مطب)', value: formatToman(row.ownerFixtureCostBorne) }]
           : []),
         {
-          label: 'سهم قطعی پزشک (مستقل از بدهی/چک بیمار)',
+          label: 'سهم نهایی پزشک (مستقل از بدهی/چک بیمار)',
           value: formatToman(row.doctorShare),
           highlight: 'success',
         },
-        { label: 'پرداخت‌شده تا کنون', value: formatToman(row.doctorPaidOut) },
-        {
-          label: 'مانده قابل پرداخت به پزشک',
-          value: formatToman(row.remainingPayableToDoctor),
-          highlight: row.remainingPayableToDoctor > 0 ? 'danger' : 'success',
-        },
+        { label: 'جمع مبالغ واریزشده در این ماه', value: formatToman(row.doctorPaidOut) },
       ],
       totalAmount: row.doctorShare,
+      labCostTotal: row.lab,
+      netBaseTotal: row.net,
       paidAmount: row.doctorPaidOut,
       balanceAmount: row.remainingPayableToDoctor,
       notes:
-        'سهم پزشک منحصراً بر اساس کارهای انجام‌شده محاسبه شده و مستقل از چک، اقساط و بدهی بیماران به مطب است.',
+        'سهم پزشک منحصراً بر اساس کارهای انجام‌شده از اول تا پایان ماه محاسبه شده و مستقل از بدهی، چک یا اقساط بیماران است.',
     });
   };
 
@@ -1936,12 +1996,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     [labOrders]
   );
 
-  const openLabMonthlyStatement = (labNameInput: string) => {
+  const getLabPeriodStats = (labNameInput: string) => {
     const targetLab = labNameInput || uniqueLabNames[0] || '';
-    if (!targetLab) {
-      setFeedback('سفارش لابراتواری برای صدور صورت‌حساب ثبت نشده است.');
-      return;
-    }
     const orders = labOrders
       .filter((l) => {
         if ((l.labName || '').trim() !== targetLab) return false;
@@ -1950,57 +2006,142 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         return p.jy === perfYear && p.jm === perfMonth;
       })
       .sort((a, b) => (a.sendDateKey || '').localeCompare(b.sendDateKey || ''));
-
-    let running = 0;
-    const ledgerRows = orders.map((l, idx) => {
-      const cost = Math.max(0, l.cost || 0);
-      const paid = l.paymentStatus === 'paid' ? cost : 0;
-      running += cost - paid;
-      return {
-        rowNum: idx + 1,
-        dateLabel: formatJalaliDisplay(l.sendDateKey || l.dueDateKey),
-        toothPalmer: l.toothPalmer || undefined,
-        title: `${l.patientName} — ${l.workType} (${l.shade || '—'})`,
-        doctorName: l.doctorName,
-        debit: cost,
-        credit: paid,
-        runningBalance: running,
-      };
-    });
-
     const totalCost = orders.reduce((s, l) => s + Math.max(0, l.cost || 0), 0);
-    const totalPaid = orders
+    const paidCost = orders
       .filter((l) => l.paymentStatus === 'paid')
       .reduce((s, l) => s + Math.max(0, l.cost || 0), 0);
-    const remaining = Math.max(0, totalCost - totalPaid);
+    const unpaidOrders = orders.filter((l) => l.paymentStatus !== 'paid' && (l.cost || 0) > 0);
+    const unpaidCost = unpaidOrders.reduce((s, l) => s + Math.max(0, l.cost || 0), 0);
+    return { targetLab, orders, totalCost, paidCost, unpaidOrders, unpaidCost };
+  };
+
+  const handleSettleLabMonth = async (labNameInput: string) => {
+    const stats = getLabPeriodStats(labNameInput);
+    if (!stats.targetLab || stats.unpaidOrders.length === 0 || settlingLabMonth) return;
+    const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
+    const monthKey =
+      perfScope === 'month'
+        ? `${perfYear}-${String(perfMonth).padStart(2, '0')}`
+        : undefined;
+    setSettlingLabMonth(true);
+    try {
+      await requestTwoStepConfirmation({
+        kind: 'create',
+        moduleLabel: 'تسویه ماهانه لابراتوار',
+        actionTitle: `تسویه «${stats.targetLab}» (${periodLabel})`,
+        summaryText: `${toPersianDigits(stats.unpaidOrders.length)} سفارش پرداخت‌نشده · جمع قابل پرداخت: ${formatToman(stats.unpaidCost)}`,
+        fields: stats.unpaidOrders.slice(0, 8).map((o) => ({
+          label: `${o.patientName} — ${o.workType}`,
+          afterValue: formatToman(o.cost || 0),
+          isChanged: true,
+        })),
+      });
+      await upsertFinancial(
+        {
+          patientId: '',
+          patientName: `لابراتوار ${stats.targetLab}`,
+          doctorName: '',
+          toothPalmer: 'لابراتوار',
+          kind: 'expense',
+          subType: 'lab_payment',
+          expenseCategory: 'lab',
+          payrollMonthKey: monthKey,
+          title: `تسویه ماهانه لابراتوار ${stats.targetLab} (${periodLabel})`,
+          amount: stats.unpaidCost,
+          issueDateKey: today,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: 'transfer',
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: `تسویه ${toPersianDigits(stats.unpaidOrders.length)} سفارش (${perfRangeText})`,
+        },
+        { skipConfirmation: true }
+      );
+      for (const ord of stats.unpaidOrders) {
+        await upsertLabOrder(
+          {
+            ...ord,
+            paymentStatus: 'paid',
+            paidDateKey: today,
+          },
+          { skipConfirmation: true }
+        );
+      }
+      triggerHaptic('success');
+      setFeedback(
+        `حساب لابراتوار «${stats.targetLab}» (${periodLabel}) به مبلغ ${shortToman(stats.unpaidCost)} تسویه کامل شد.`
+      );
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setFeedback('تسویه ماهانه لابراتوار تکمیل نشد.');
+      }
+    } finally {
+      setSettlingLabMonth(false);
+    }
+  };
+
+  const openLabMonthlyStatement = (labNameInput: string) => {
+    const { targetLab, orders, totalCost, paidCost, unpaidCost } = getLabPeriodStats(labNameInput);
+    if (!targetLab) {
+      setFeedback('سفارش لابراتواری برای صدور صورت‌حساب ثبت نشده است.');
+      return;
+    }
+
+    const workRows = orders.map((l, idx) => ({
+      rowNum: idx + 1,
+      dateLabel: formatJalaliDisplay(l.sendDateKey || l.dueDateKey),
+      patientName: l.patientName,
+      toothPalmer: l.toothPalmer || undefined,
+      workTitle: `${l.workType}${l.shade ? ` (${l.shade})` : ''}`,
+      doctorName: l.doctorName,
+      feeAmount: Math.max(0, l.cost || 0),
+      paidAmount: l.paymentStatus === 'paid' ? Math.max(0, l.cost || 0) : 0,
+      labCost: Math.max(0, l.cost || 0),
+      isPaid: l.paymentStatus === 'paid',
+      statusLabel: l.paymentStatus === 'paid' ? 'تسویه شد' : 'پرداخت‌نشده',
+    }));
+
+    const settlementStatus: 'settled' | 'partial' | 'unsettled' =
+      totalCost === 0 || unpaidCost === 0
+        ? 'settled'
+        : paidCost > 0
+        ? 'partial'
+        : 'unsettled';
 
     setPrintSlip({
-      kind: 'official_invoice',
+      kind: 'lab_statement',
       title: `صورت‌حساب تسویه لابراتوار (${perfScope === 'month' ? perfMonthLabel : 'کل دوره'})`,
       slipNumber: `LAB-${today.replace(/\//g, '')}`,
       dateKey: today,
+      periodRangeText: perfRangeText,
+      settlementStatus,
       patientName: `لابراتوار ${targetLab}`,
-      ledgerRows: ledgerRows.length > 0 ? ledgerRows : undefined,
+      workRows,
       rows: [
-        { label: 'نام لابراتوار', value: targetLab, highlight: 'primary' },
+        { label: 'نام لابراتوار', value: targetLab },
         { label: 'تعداد سفارش‌ها', value: `${toPersianDigits(orders.length)} سفارش` },
         { label: 'جمع کل هزینه لابراتوار', value: formatToman(totalCost) },
-        { label: 'تسویه‌شده', value: formatToman(totalPaid), highlight: 'success' },
+        { label: 'تسویه‌شده', value: formatToman(paidCost), highlight: 'success' },
         {
           label: 'مانده قابل پرداخت به لابراتوار',
-          value: formatToman(remaining),
-          highlight: remaining > 0 ? 'danger' : 'success',
+          value: formatToman(unpaidCost),
+          highlight: unpaidCost > 0 ? 'danger' : 'success',
         },
       ],
       totalAmount: totalCost,
-      paidAmount: totalPaid,
-      balanceAmount: remaining,
+      paidAmount: paidCost,
+      balanceAmount: unpaidCost,
     });
   };
 
   const handleConfirmDoctorPayout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!settlingDocRow || settleAmount <= 0) return;
+    if (!settlingDocRow || settleAmount <= 0 || !settleMethod) {
+      if (!settleMethod) setFeedback('لطفاً روش پرداخت تسویه پزشک را انتخاب کنید.');
+      return;
+    }
     const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
     const monthKey =
       perfScope === 'month'
@@ -2037,6 +2178,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     );
     setSettlingDocRow(null);
     setSettleAmount(0);
+    setSettleMethod('');
     setSettleNote('');
     setSettleBankAccountId('');
   };
@@ -4227,6 +4369,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
+                  <span className="text-[10.5px] font-bold text-slate-500 tabular-nums whitespace-nowrap">
+                    ({perfRangeText})
+                  </span>
                 </div>
               )}
             </div>
@@ -4370,7 +4515,24 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h4 className="text-sm font-black text-slate-900 truncate">{doc.name}</h4>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4 className="text-sm font-black text-slate-900 truncate">{doc.name}</h4>
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-black whitespace-nowrap ${
+                            remainingPayableToDoctor === 0
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              : doctorPaidOut > 0
+                              ? 'bg-amber-50 border-amber-200 text-amber-800'
+                              : 'bg-rose-50 border-rose-200 text-rose-700'
+                          }`}
+                        >
+                          {remainingPayableToDoctor === 0
+                            ? 'تسویه کامل'
+                            : doctorPaidOut > 0
+                            ? 'تسویه جزئی'
+                            : 'تسویه‌نشده'}
+                        </span>
+                      </div>
                       <p className="text-[11px] font-bold text-slate-500">
                         {SHARE_MODEL_LABELS[doc.shareModel]} · {toPersianDigits(completedCount)} کار
                       </p>
@@ -4383,7 +4545,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             triggerHaptic('selection');
                             setSettlingDocRow(row);
                             setSettleAmount(remainingPayableToDoctor);
-                            setSettleMethod('transfer');
+                            setSettleMethod('');
                             setSettleDateKey(today);
                             setSettleBankAccountId('');
                             setSettleNote('');
@@ -4391,16 +4553,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           className="min-h-[38px] px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
                         >
                           <Wallet className="w-3.5 h-3.5" />
-                          <span>تسویه پایان ماه</span>
+                          <span>ثبت واریز</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => openDoctorSettlementSlip(row)}
-                        className="w-[38px] h-[38px] rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0"
-                        title="فیش"
+                        className="min-h-[38px] px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
+                        title="چاپ صورت‌حساب پزشک"
                       >
                         <Printer className="w-3.5 h-3.5" />
+                        <span>چاپ</span>
                       </button>
                     </div>
                   </div>
@@ -4469,17 +4632,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     )}
                   </div>
 
-                  {/* Dated Doctor Payout History for Selected Period */}
+                  {/* Dated Doctor Payout History for Selected Period (matched by payrollMonthKey) */}
                   {(() => {
-                    const docNameTrim = doc.name.trim();
-                    const docPayouts = financials
-                      .filter((f) => {
-                        if (!isDoctorPayoutExpense(f, docNameTrim)) return false;
-                        if (perfScope === 'all') return true;
-                        const p = parseJalaliKey(f.dueDateKey || f.issueDateKey || '');
-                        return p.jy === perfYear && p.jm === perfMonth;
-                      })
-                      .sort((a, b) => (b.dueDateKey || '').localeCompare(a.dueDateKey || ''));
+                    const docPayouts = [...row.docPayouts].reverse();
                     if (docPayouts.length === 0) return null;
                     return (
                       <div className="rounded-xl bg-sky-50/75 border border-sky-200/70 p-2.5 space-y-1.5">
@@ -4543,7 +4698,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 text-[11px] font-black text-slate-700 flex items-center justify-between transition"
                   >
                     <span>
-                      جزئیات ({toPersianDigits(labRowCount)} لابراتوار · {toPersianDigits(docImplantItems.length)} ایمپلنت)
+                      جزئیات و فرمول ({toPersianDigits(row.docCompletedTreatments.length)} درمان · {toPersianDigits(docImplantItems.length)} ایمپلنت · {toPersianDigits(labRowCount)} لابراتوار)
                     </span>
                     {isDocLabOpen ? (
                       <ChevronUp className="w-3.5 h-3.5" />
@@ -4553,9 +4708,73 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   </button>
 
                   {isDocLabOpen && (
-                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2 text-[11px]">
-                      {docLabRow && (docLabRow.orders.length > 0 || docLabRow.implantLabItems.length > 0) && (
+                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2.5 text-[11px]">
+                      <div className="rounded-xl bg-violet-50 border border-violet-200/80 p-2.5 space-y-0.5 tabular-nums">
+                        <span className="block text-[10px] font-black text-violet-700">
+                          طریقه محاسبه سهم ({perfRangeText}):
+                        </span>
+                        <span className="block font-bold text-violet-950 leading-relaxed">
+                          {row.calculationFormula}
+                        </span>
+                      </div>
+
+                      {row.docCompletedTreatments.length > 0 && (
                         <div className="space-y-1.5">
+                          <span className="block font-black text-emerald-800">
+                            درمان‌های انجام‌شده ({toPersianDigits(row.docCompletedTreatments.length)} مورد)
+                          </span>
+                          {row.docCompletedTreatments.map((t) => {
+                            const formatted = formatTreatmentInvoiceDetail(t);
+                            const docRowShare = computeTreatmentDoctorShare(doc, t);
+                            return (
+                              <div
+                                key={t.id}
+                                className="rounded-xl bg-white border border-slate-200/80 p-2.5 space-y-1 tabular-nums"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    {t.toothPalmer && (
+                                      <PalmerBadge code={t.toothPalmer} accentHex="#059669" size="xs" />
+                                    )}
+                                    <span className="font-black text-slate-900 truncate">
+                                      {t.patientName}
+                                    </span>
+                                  </div>
+                                  <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                                    {formatJalaliDisplay(t.dateKey)}
+                                  </span>
+                                </div>
+                                <p className="text-[10.5px] font-bold text-slate-700">
+                                  {formatted.fullTitle}
+                                </p>
+                                <div className="pt-1 border-t border-slate-100 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10.5px] font-bold">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-slate-500">مبلغ کل</span>
+                                    <span className="font-black text-slate-800">{shortToman(t.finalPrice || 0)}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-slate-500">پرداختی بیمار</span>
+                                    <span className="font-black text-sky-700">{shortToman(t.paidAmount || 0)}</span>
+                                  </div>
+                                  {(t.labCost || 0) > 0 && (
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-slate-500">لابراتوار</span>
+                                      <span className="font-black text-pink-600">{shortToman(t.labCost || 0)}</span>
+                                    </div>
+                                  )}
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-slate-500">سهم پزشک</span>
+                                    <span className="font-black text-emerald-700">{shortToman(docRowShare)}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {docLabRow && (docLabRow.orders.length > 0 || docLabRow.implantLabItems.length > 0) && (
+                        <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
                           <span className="block font-black text-pink-700">لابراتوار</span>
                           {docLabRow.orders.map((ord) => (
                             <div
@@ -4711,40 +4930,90 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               }
             )}
 
-          {/* Printable Monthly Lab Statement Card */}
-          {uniqueLabNames.length > 0 && (
-            <div className="rounded-[22px] bg-white/95 border border-pink-200/80 p-3.5 space-y-2.5">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center">
-                  <FlaskConical className="w-4 h-4" />
+          {/* Printable & Settleable Monthly Lab Statement Card */}
+          {uniqueLabNames.length > 0 && (() => {
+            const activeLabName = statementLabName || uniqueLabNames[0] || '';
+            const stats = getLabPeriodStats(activeLabName);
+            const isLabSettled = stats.unpaidCost === 0;
+            return (
+              <div className="rounded-[22px] bg-white/95 border border-pink-200/80 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center shrink-0">
+                      <FlaskConical className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs font-black text-slate-900 block truncate">
+                        صورت‌حساب و تسویه ماهانه لابراتوار ({perfScope === 'month' ? perfMonthLabel : 'کل دوره'})
+                      </span>
+                      <span className="text-[10.5px] font-bold text-slate-500 block tabular-nums">
+                        {perfRangeText} · {toPersianDigits(stats.orders.length)} سفارش
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border text-[10px] font-black whitespace-nowrap shrink-0 ${
+                      isLabSettled
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    {isLabSettled ? 'تسویه کامل' : 'دارای مانده'}
+                  </span>
                 </div>
-                <span className="text-xs font-black text-slate-900">
-                  صورت‌حساب تسویه لابراتوار ({perfScope === 'month' ? perfMonthLabel : 'کل دوره'})
-                </span>
+
+                <div className="rounded-xl bg-pink-50/60 border border-pink-100 p-2.5 grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500">جمع کل</span>
+                    <strong className="font-black text-slate-900">{shortToman(stats.totalCost)}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500">پرداخت‌شده</span>
+                    <strong className="font-black text-emerald-700">{shortToman(stats.paidCost)}</strong>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold text-slate-500">مانده بدهی</span>
+                    <strong className={`font-black ${stats.unpaidCost > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                      {stats.unpaidCost > 0 ? shortToman(stats.unpaidCost) : 'تسویه'}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <RadioSelectField
+                    title="انتخاب لابراتوار"
+                    stackLevel={1}
+                    value={activeLabName}
+                    onChange={setStatementLabName}
+                    options={uniqueLabNames.map((ln) => ({
+                      value: ln,
+                      label: `لابراتوار ${ln}`,
+                    }))}
+                    className="flex-1 min-w-[140px] rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+                  />
+                  {canManageFinance && stats.unpaidOrders.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={settlingLabMonth}
+                      onClick={() => void handleSettleLabMonth(activeLabName)}
+                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{settlingLabMonth ? 'در حال ثبت...' : 'تسویه ماهانه'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openLabMonthlyStatement(activeLabName)}
+                    className="px-3 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>چاپ صورت‌حساب</span>
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <RadioSelectField
-                  title="انتخاب لابراتوار"
-                  stackLevel={1}
-                  value={statementLabName || uniqueLabNames[0] || ''}
-                  onChange={setStatementLabName}
-                  options={uniqueLabNames.map((ln) => ({
-                    value: ln,
-                    label: `لابراتوار ${ln}`,
-                  }))}
-                  className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
-                />
-                <button
-                  type="button"
-                  onClick={() => openLabMonthlyStatement(statementLabName || uniqueLabNames[0] || '')}
-                  className="px-3.5 py-2 rounded-xl bg-pink-600 text-white text-xs font-black flex items-center gap-1 shrink-0"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  چاپ صورت‌حساب
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -5685,6 +5954,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       } else if (cov.unpaidTreatmentDebt > 0) {
                         setFinAmount(cov.unpaidTreatmentDebt);
                       }
+                      const patCtx = getActiveClinicalContextForPatient(nextPat.id, nextPat.fullName);
                       const patTrts = treatments
                         .filter(
                           (t) =>
@@ -5693,15 +5963,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         )
                         .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
                       const latestTrt = patTrts[0];
-                      if (latestTrt) {
-                        if (latestTrt.toothPalmer) setFinTooth(latestTrt.toothPalmer);
-                        if (!finTitle.trim()) {
+                      const nextTooth = patCtx?.toothPalmer || latestTrt?.toothPalmer;
+                      if (nextTooth) setFinTooth(nextTooth);
+                      if (!finTitle.trim()) {
+                        if (latestTrt) {
                           const det = formatTreatmentInvoiceDetail(latestTrt);
                           setFinTitle(`پرداخت بابت ${det.fullTitle}`);
+                        } else if (patCtx?.treatmentTitle) {
+                          setFinTitle(`پرداخت بابت ${patCtx.treatmentTitle}`);
                         }
-                        if (!finDoctorName.trim() && latestTrt.doctorName) {
-                          setFinDoctorName(latestTrt.doctorName);
-                        }
+                      }
+                      if (!finDoctorName.trim() && (patCtx?.doctorName || latestTrt?.doctorName)) {
+                        setFinDoctorName(patCtx?.doctorName || latestTrt?.doctorName || '');
+                      }
+                      if (cov.unpaidTreatmentDebt <= 0 && patCtx?.remainingAmount && patCtx.remainingAmount > 0) {
+                        setFinAmount(patCtx.remainingAmount);
                       }
                     }
                   }}
@@ -6911,7 +7187,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <button
               type="submit"
               form="fin-doc-settle-form"
-              disabled={settleAmount <= 0}
+              disabled={settleAmount <= 0 || !settleMethod}
               className="w-full min-h-[44px] py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
             >
               ثبت تسویه ماهانه پزشک
@@ -6997,9 +7273,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <RadioSelectField
                 title="روش پرداخت تسویه پزشک"
                 stackLevel={2}
+                placeholder="— انتخاب روش پرداخت —"
                 value={settleMethod}
-                onChange={(val) => setSettleMethod(val as 'transfer' | 'pos' | 'cash')}
+                onChange={(val) => setSettleMethod(val as 'transfer' | 'pos' | 'cash' | '')}
                 options={[
+                  { value: '', label: '— انتخاب روش پرداخت —' },
                   { value: 'transfer', label: 'کارت‌به‌کارت / پایا' },
                   { value: 'pos', label: 'کارتخوان / پوز' },
                   { value: 'cash', label: 'نقدی از صندوق' },

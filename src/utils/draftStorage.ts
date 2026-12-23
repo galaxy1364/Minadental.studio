@@ -56,3 +56,4 @@ export function clearWorkflowDraft(storageKey: string): void {
 
 export const IMPLANT_DRAFT_STORAGE_KEY = 'minadental_draft_implant_v1';
 export const FULL_MOUTH_VISIT_DRAFT_STORAGE_KEY = 'minadental_draft_full_mouth_visit_v1';
+export const TREATMENT_DRAFT_STORAGE_KEY = 'minadental_draft_treatment_entry_v1';

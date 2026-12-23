@@ -534,11 +534,18 @@ export default defineConfig(({ command }) => {
       },
     },
     resolve: {
+      dedupe: [
+        'react',
+        'react-dom',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+      ],
       alias: {
         '@': path.resolve(CONFIG_DIR, '.'),
       },
     },
     optimizeDeps: {
+      holdUntilCrawlEnd: true,
       include: [
         'react',
         'react-dom',
@@ -557,6 +564,7 @@ export default defineConfig(({ command }) => {
         'three/examples/jsm/environments/RoomEnvironment.js',
         '@zxing/browser',
         '@zxing/library',
+        'barcode-detector/ponyfill',
       ],
     },
     server: {

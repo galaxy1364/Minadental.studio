@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   PhoneCall,
   Send,
+  Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -341,7 +342,7 @@ export const SmartSmsModal: React.FC<{
 
   const [selectedId, setSelectedId] = useState<string>('');
   const [messageBody, setMessageBody] = useState<string>('');
-  const [sentNotice, setSentNotice] = useState<string | null>(null);
+  const [sentNotice, setSentNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
   const [sendingSms, setSendingSms] = useState(false);
 
   const templatesRef = useRef(templates);
@@ -364,20 +365,26 @@ export const SmartSmsModal: React.FC<{
 
   const selectedTemplate = templates.find((t) => t.id === selectedId) ?? templates[0];
 
-  const handleSendSms = async () => {
-    setSendingSms(true);
-    triggerHaptic('success');
+  const recordSmsHistory = async (channelLabel: string) => {
     await upsertMessage({
       targetName: patientName,
       targetPhone: phone,
       category:
         selectedId === 'financial_due' || selectedId === 'treatment_debt' ? 'reminder' : 'sms',
-      title: selectedTemplate?.title || `پیامک به ${patientName}`,
+      title: `${channelLabel}: ${selectedTemplate?.title || patientName}`,
       body: messageBody,
       sentDateKey: todayKey,
       status: 'sent',
     });
+  };
 
+  const handleSendPanelSms = async () => {
+    if (!phone) {
+      setSentNotice({ text: 'شماره موبایل برای این بیمار ثبت نشده است.', tone: 'warning' });
+      return;
+    }
+    setSendingSms(true);
+    triggerHaptic('selection');
     try {
       const token = await getFirebaseIdToken();
       const resp = await fetch('/api/sms/send', {
@@ -394,16 +401,37 @@ export const SmartSmsModal: React.FC<{
         fallbackToDevice?: boolean;
       };
       if (resp.ok && data.ok) {
-        setSentNotice('پیامک از طریق پنل پیامکی مطب با موفقیت ارسال شد ✓');
+        await recordSmsHistory('پنل پیامکی');
+        triggerHaptic('success');
+        setSentNotice({
+          text: 'پیامک از طریق پنل پیامکی مطب با موفقیت ارسال و در سوابق ثبت شد ✓',
+          tone: 'success',
+        });
         setSendingSms(false);
         return;
       }
     } catch {
-      // Fallback to native device SMS app
+      // Panel unreachable or unconfigured
     }
-
-    setSentNotice('پیامک در سوابق ثبت شد و برنامه پیامک گوشی باز گردید.');
+    triggerHaptic('warning');
+    setSentNotice({
+      text: 'پنل پیامکی مطب متصل نیست یا در حال حاضر پاسخ نداد؛ می‌توانید از دکمه «خط مستقیم گوشی» استفاده کنید.',
+      tone: 'warning',
+    });
     setSendingSms(false);
+  };
+
+  const handleSendDirectLineSms = async () => {
+    if (!phone) {
+      setSentNotice({ text: 'شماره موبایل برای این بیمار ثبت نشده است.', tone: 'warning' });
+      return;
+    }
+    triggerHaptic('success');
+    await recordSmsHistory('خط مستقیم گوشی');
+    setSentNotice({
+      text: 'پیام در سوابق ثبت و برنامه پیامک خط مستقیم گوشی باز شد ✓',
+      tone: 'success',
+    });
     window.location.href = buildSmsHref(phone, messageBody);
   };
 
@@ -517,54 +545,76 @@ export const SmartSmsModal: React.FC<{
           </div>
 
           {sentNotice && (
-            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-bold text-emerald-800 flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-              <span>{sentNotice}</span>
+            <div
+              className={`rounded-2xl border px-3.5 py-2.5 text-xs font-bold flex items-center gap-1.5 ${
+                sentNotice.tone === 'warning'
+                  ? 'bg-amber-50 border-amber-200 text-amber-900'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              {sentNotice.tone === 'warning' ? (
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+              )}
+              <span>{sentNotice.text}</span>
             </div>
           )}
 
           {(() => {
             const waHref = buildWhatsAppHref(phone, messageBody);
             return (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  disabled={sendingSms}
-                  onClick={handleSendSms}
-                  className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>{sendingSms ? 'در حال ارسال...' : 'ارسال پیامک (SMS)'}</span>
-                </button>
-                <a
-                  href={waHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => {
-                    triggerHaptic('success');
-                    void upsertMessage({
-                      targetName: patientName,
-                      targetPhone: phone,
-                      category: 'sms',
-                      title: `واتساپ: ${selectedTemplate?.title || patientName}`,
-                      body: messageBody,
-                      sentDateKey: todayKey,
-                      status: 'sent',
-                    });
-                    setSentNotice('پیام در سوابق ثبت و واتساپ باز شد.');
-                  }}
-                  className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition"
-                >
-                  <MessageSquareText className="w-4 h-4" />
-                  <span>ارسال واتساپ</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
-                >
-                  بستن
-                </button>
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={sendingSms}
+                    onClick={handleSendPanelSms}
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98 whitespace-nowrap"
+                  >
+                    <Send className="w-4 h-4 shrink-0" />
+                    <span>{sendingSms ? 'در حال ارسال...' : 'ارسال با پنل پیامکی'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendDirectLineSms}
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98 whitespace-nowrap"
+                  >
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <span>ارسال با خط مستقیم گوشی</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      triggerHaptic('success');
+                      void upsertMessage({
+                        targetName: patientName,
+                        targetPhone: phone,
+                        category: 'sms',
+                        title: `واتساپ: ${selectedTemplate?.title || patientName}`,
+                        body: messageBody,
+                        sentDateKey: todayKey,
+                        status: 'sent',
+                      });
+                      setSentNotice({ text: 'پیام در سوابق ثبت و واتساپ باز شد.', tone: 'success' });
+                    }}
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition whitespace-nowrap"
+                  >
+                    <MessageSquareText className="w-4 h-4 shrink-0" />
+                    <span>ارسال واتساپ</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition whitespace-nowrap"
+                  >
+                    بستن
+                  </button>
+                </div>
               </div>
             );
           })()}

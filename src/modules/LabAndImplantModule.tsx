@@ -69,6 +69,12 @@ import {
   loadWorkflowDraft,
   saveWorkflowDraft,
 } from '../utils/draftStorage';
+import {
+  detectTreatmentLabRequirement,
+  getActiveClinicalContextForPatient,
+  getLatestActiveClinicalContext,
+  saveActiveClinicalContext,
+} from '../utils/clinicalContextMemory';
 import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import {
   computeImplantTimelineDates,
@@ -557,11 +563,30 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             if (resolvedTooth) setLabTooth(resolvedTooth);
             if (resolvedDoctor) setLabDoctor(resolvedDoctor);
             if (latestTrt) setLabLinkedTreatmentId(latestTrt.id);
+            const focusTitle = payload.treatmentTitle || latestTrt?.title || '';
+            const detLab = focusTitle || payload.labCost
+              ? detectTreatmentLabRequirement(focusTitle, payload.labCost || 0)
+              : null;
+            if (detLab && (detLab.requiresLab || (payload.labCost && payload.labCost > 0))) {
+              setLabType(detLab.labType);
+              setWorkTypeChoice(detLab.workType);
+              setMaterialChoice(detLab.defaultMaterial);
+              setLabPipelineId(detLab.pipelineId);
+              setDueDate(addDaysToJalaliKey(today, detLab.defaultDays));
+              setLabPatientCharge(detLab.defaultPatientCharge);
+              setLabCost(payload.labCost && payload.labCost > 0 ? payload.labCost : detLab.defaultLabCost);
+              const matchingLab =
+                labs.find((lb) => lb.active !== false && lb.type === detLab.labType) ||
+                labs.find((lb) => lb.active !== false) ||
+                labs[0];
+              if (matchingLab && !selectedLabName) {
+                setSelectedLabName(matchingLab.name);
+              }
+            } else if (payload.labCost && payload.labCost > 0) {
+              setLabCost(payload.labCost);
+            }
             if (payload.treatmentTitle) {
               setLabNotes(`درمان مرتبط: ${payload.treatmentTitle}`);
-            }
-            if (payload.labCost && payload.labCost > 0) {
-              setLabCost(payload.labCost);
             }
             setLabSheetOpen(true);
           } else if (mode === 'implant') {
@@ -981,6 +1006,73 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     }
   };
 
+  const lastAutoPrefilledLabPatientRef = React.useRef<string>('');
+
+  const applyClinicalContextToLabForm = (patientId: string) => {
+    const p =
+      patients.find((x) => x.id === patientId) ??
+      labRemotePatients.find((x) => x.id === patientId) ??
+      (labPatientSnapshot && labPatientSnapshot.id === patientId ? labPatientSnapshot : undefined);
+    const savedCtx = getActiveClinicalContextForPatient(patientId, p?.fullName);
+    const patTrts = treatments
+      .filter(
+        (t) =>
+          t.patientId === patientId ||
+          (p?.fullName && t.patientName.trim() === p.fullName.trim())
+      )
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    const latestTrt = patTrts[0];
+    const resolvedTooth = savedCtx?.toothPalmer || latestTrt?.toothPalmer || '';
+    const resolvedDoc =
+      savedCtx?.doctorName ||
+      latestTrt?.doctorName ||
+      (isDoctorRole ? defaultDoctorNameForStaff : '');
+    if (resolvedTooth && !labTooth.trim()) setLabTooth(resolvedTooth);
+    if (resolvedDoc && !labDoctor.trim()) setLabDoctor(resolvedDoc);
+    if (latestTrt && !labLinkedTreatmentId) setLabLinkedTreatmentId(latestTrt.id);
+    if (savedCtx?.treatmentId && !labLinkedTreatmentId) {
+      setLabLinkedTreatmentId(savedCtx.treatmentId);
+    }
+
+    const workTitle = savedCtx?.labWorkType || savedCtx?.treatmentTitle || latestTrt?.title || '';
+    const explicitCost = savedCtx?.labCost ?? latestTrt?.labCost ?? 0;
+    const det = workTitle ? detectTreatmentLabRequirement(workTitle, explicitCost) : null;
+    if (det && (det.requiresLab || explicitCost > 0)) {
+      if (!workTypeChoice) {
+        setLabType(det.labType);
+        setWorkTypeChoice(det.workType);
+        setMaterialChoice(det.defaultMaterial);
+        setLabPipelineId(det.pipelineId);
+        setDueDate(addDaysToJalaliKey(sendDate || today, det.defaultDays));
+        setLabPatientCharge((prev) => (prev > 0 ? prev : det.defaultPatientCharge));
+      }
+      if (labCost <= 0) {
+        setLabCost(explicitCost > 0 ? explicitCost : det.defaultLabCost);
+      }
+      if (!selectedLabName.trim()) {
+        const defaultLab =
+          labs.find((lb) => lb.active !== false && lb.type === det.labType) ||
+          labs.find((lb) => lb.active !== false) ||
+          labs[0];
+        if (defaultLab) setSelectedLabName(defaultLab.name);
+      }
+    }
+    if (!labNotes.trim() && (savedCtx?.treatmentTitle || latestTrt?.title)) {
+      setLabNotes(`درمان مرتبط: ${savedCtx?.treatmentTitle || latestTrt?.title}`);
+    }
+  };
+
+  React.useEffect(() => {
+    if (!labSheetOpen) {
+      lastAutoPrefilledLabPatientRef.current = '';
+      return;
+    }
+    if (editingLabOrderId || !labPatientId) return;
+    if (lastAutoPrefilledLabPatientRef.current === labPatientId) return;
+    lastAutoPrefilledLabPatientRef.current = labPatientId;
+    applyClinicalContextToLabForm(labPatientId);
+  });
+
   const openNewLabOrderSheet = () => {
     setEditingLabOrderId(undefined);
     setLabFormStep(1);
@@ -990,18 +1082,50 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setPendingTrackingCode(generateLabTrackingCode());
     setPendingHandoverPin(generateHandoverPin());
 
-    setLabPatientId('');
-    setLabPatientSnapshot(null);
+    const latestCtx = getLatestActiveClinicalContext();
+    const matchedLatestPat =
+      latestCtx && latestCtx.patientId && (!latestCtx.dateKey || latestCtx.dateKey === today)
+        ? patients.find((p) => p.id === latestCtx.patientId) ?? null
+        : null;
+    const det =
+      matchedLatestPat && latestCtx
+        ? detectTreatmentLabRequirement(
+            latestCtx.labWorkType || latestCtx.treatmentTitle || '',
+            latestCtx.labCost || 0
+          )
+        : null;
+    const hasLabSeed = Boolean(matchedLatestPat && det && (det.requiresLab || (latestCtx?.labCost ?? 0) > 0));
+    const defaultActiveLab =
+      det && hasLabSeed
+        ? labs.find((lb) => lb.active !== false && lb.type === det.labType) ||
+          labs.find((lb) => lb.active !== false) ||
+          labs[0]
+        : null;
+
+    if (matchedLatestPat && latestCtx) {
+      lastAutoPrefilledLabPatientRef.current = matchedLatestPat.id;
+    } else {
+      lastAutoPrefilledLabPatientRef.current = '';
+    }
+
+    setLabPatientId(matchedLatestPat?.id || '');
+    setLabPatientSnapshot(matchedLatestPat);
     setLabPatientSearch('');
-    setLabTooth('');
-    setLabDoctor(isDoctorRole ? defaultDoctorNameForStaff : '');
-    setSelectedLabName('');
-    setLabType('fixed');
-    setWorkTypeChoice('');
+    setLabTooth(matchedLatestPat ? latestCtx?.toothPalmer || '' : '');
+    setLabDoctor(
+      matchedLatestPat && latestCtx?.doctorName
+        ? latestCtx.doctorName
+        : isDoctorRole
+        ? defaultDoctorNameForStaff
+        : ''
+    );
+    setSelectedLabName(defaultActiveLab?.name || '');
+    setLabType(hasLabSeed && det ? det.labType : 'fixed');
+    setWorkTypeChoice(hasLabSeed && det ? det.workType : '');
     setCustomWorkType('');
-    setMaterialChoice('');
+    setMaterialChoice(hasLabSeed && det ? det.defaultMaterial : '');
     setCustomMaterial('');
-    setLabPipelineId('fixed_standard');
+    setLabPipelineId(hasLabSeed && det ? det.pipelineId : 'fixed_standard');
     setShade('');
     setShadeSystem('VITA Classical');
     setTranslucency('طبیعی (Normal)');
@@ -1009,15 +1133,25 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setLabUnitCount(1);
     setLabInitialStage('sent');
     setSendDate(today);
-    setDueDate(addDaysToJalaliKey(today, 5));
-    setLabCost(0);
-    setLabPatientCharge(0);
+    setDueDate(addDaysToJalaliKey(today, hasLabSeed && det ? det.defaultDays : 5));
+    setLabCost(
+      hasLabSeed && det
+        ? latestCtx?.labCost && latestCtx.labCost > 0
+          ? latestCtx.labCost
+          : det.defaultLabCost
+        : 0
+    );
+    setLabPatientCharge(hasLabSeed && det ? det.defaultPatientCharge : 0);
     setLabRemDays(reminderPrefs.labDaysBefore);
     setLabCourierName('');
     setLabCourierPhone('');
-    setLabLinkedTreatmentId('');
+    setLabLinkedTreatmentId(matchedLatestPat ? latestCtx?.treatmentId || '' : '');
     setSyncLabCostToTreatment(true);
-    setLabNotes('');
+    setLabNotes(
+      matchedLatestPat && latestCtx?.treatmentTitle
+        ? `درمان مرتبط: ${latestCtx.treatmentTitle}`
+        : ''
+    );
     setLabSheetOpen(true);
   };
 
@@ -2161,6 +2295,20 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         courierPhone: labCourierPhone.trim() || undefined,
       });
     }
+
+    saveActiveClinicalContext({
+      patientId: resolvedPatientId,
+      patientName: resolvedPatientName,
+      toothPalmer: labTooth,
+      doctorName: labDoctor,
+      treatmentId: labLinkedTreatmentId || undefined,
+      requiresLab: true,
+      labWorkType: resolvedWorkType,
+      labType,
+      labCost,
+      labOrderId: saved.id,
+      dateKey: sendDate || today,
+    });
 
     triggerHaptic('success');
     setLabSheetOpen(false);

@@ -134,6 +134,19 @@ import {
 } from '../utils/treatmentInvoiceDetail';
 import { getPatientLastVisitInfo, getPatientTagMeta } from '../utils/patientTags';
 import { createPatientIntakeSqlApi } from '../utils/sqlSyncClient';
+import { generateLabTrackingCode } from '../data/labCatalog';
+import {
+  clearWorkflowDraft,
+  loadWorkflowDraft,
+  saveWorkflowDraft,
+  TREATMENT_DRAFT_STORAGE_KEY,
+} from '../utils/draftStorage';
+import {
+  detectTreatmentLabRequirement,
+  getActiveClinicalContextForPatient,
+  saveActiveClinicalContext,
+  suggestNextClinicalProcedure,
+} from '../utils/clinicalContextMemory';
 
 interface PatientsAndTreatmentsModuleProps {
   mode: 'patients' | 'treatments';
@@ -191,6 +204,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     appointments,
     treatments,
     labOrders,
+    labs,
     implants,
     financials,
     inventory,
@@ -355,6 +369,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [linkedAppointmentId, setLinkedAppointmentId] = useState<string | null>(null);
   const [trtSurfaces, setTrtSurfaces] = useState<ToothSurfaceKey[]>([]);
   const [trtSurfaceMaterial, setTrtSurfaceMaterial] = useState<ToothSurfaceCondition>('composite');
+  const [trtAutoSendToLab, setTrtAutoSendToLab] = useState(false);
+  const [trtAutoLabManualOverride, setTrtAutoLabManualOverride] = useState(false);
+  const [hasRestoredTrtDraft, setHasRestoredTrtDraft] = useState(false);
   const [lastSavedTrtHandoff, setLastSavedTrtHandoff] = useState<{
     patientId: string;
     patientName: string;
@@ -380,7 +397,81 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     doctorName: string;
     remainingAmount: number;
     labCost: number;
+    autoCreatedLabWorkType?: string;
+    requiresLab?: boolean;
   } | null>(null);
+
+  const detectedTrtLabReq = useMemo(
+    () => detectTreatmentLabRequirement(trtTitle, trtLabCost),
+    [trtTitle, trtLabCost]
+  );
+
+  useEffect(() => {
+    if (trtAutoLabManualOverride) return;
+    setTrtAutoSendToLab(detectedTrtLabReq.requiresLab);
+  }, [detectedTrtLabReq.requiresLab, trtAutoLabManualOverride]);
+
+  useEffect(() => {
+    if (!treatmentSheetOpen || editingTreatmentId) return;
+    const hasMeaningful =
+      Boolean(trtPatientId) ||
+      Boolean(selectedTooth.trim()) ||
+      Boolean(trtTitle.trim()) ||
+      trtBasePrice > 0 ||
+      Boolean(trtDiagnosis.trim());
+    if (!hasMeaningful) return;
+
+    const timer = window.setTimeout(() => {
+      saveWorkflowDraft(TREATMENT_DRAFT_STORAGE_KEY, {
+        trtPatientId,
+        trtDoctorId,
+        trtServiceId,
+        trtTitle,
+        trtProcedureShort,
+        selectedTooth,
+        trtDiagnosis,
+        trtPlan,
+        trtDateKey,
+        trtBasePrice,
+        trtLabCost,
+        trtMaterialCost,
+        trtOtherCost,
+        trtDiscount,
+        trtInsuranceShare,
+        trtPaidAmount,
+        trtStatus,
+        trtNotes,
+        trtAutoSendToLab,
+        trtSurfaces,
+        trtSurfaceMaterial,
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [
+    treatmentSheetOpen,
+    editingTreatmentId,
+    trtPatientId,
+    trtDoctorId,
+    trtServiceId,
+    trtTitle,
+    trtProcedureShort,
+    selectedTooth,
+    trtDiagnosis,
+    trtPlan,
+    trtDateKey,
+    trtBasePrice,
+    trtLabCost,
+    trtMaterialCost,
+    trtOtherCost,
+    trtDiscount,
+    trtInsuranceShare,
+    trtPaidAmount,
+    trtStatus,
+    trtNotes,
+    trtAutoSendToLab,
+    trtSurfaces,
+    trtSurfaceMaterial,
+  ]);
 
   const openPostTreatmentHandoff = (payload: {
     patientId: string;
@@ -392,6 +483,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     doctorName: string;
     remainingAmount: number;
     labCost: number;
+    autoCreatedLabWorkType?: string;
+    requiresLab?: boolean;
   }) => {
     window.setTimeout(() => {
       setCompletedTrtPopup(payload);
@@ -1081,7 +1174,39 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     }
   };
 
-  const openNewTreatmentSheet = (prefillPatientId?: string, keepCurrentTooth = false) => {
+  const applyPatientContextMemory = (pid: string) => {
+    if (!pid) return;
+    const pat = patients.find((p) => p.id === pid);
+    const savedCtx = getActiveClinicalContextForPatient(pid, pat?.fullName);
+    const pTrts = treatments
+      .filter((t) => (pat ? matchPatientRecord(pat, t) : t.patientId === pid))
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    const latestTrt = pTrts[0];
+
+    if (!selectedTooth.trim()) {
+      const ctxTooth = savedCtx?.toothPalmer || latestTrt?.toothPalmer || '';
+      if (ctxTooth) {
+        setSelectedTooth(ctxTooth);
+        const existingSurf = pat?.toothSurfaceMap?.[ctxTooth];
+        if (existingSurf) {
+          const keys = (['M', 'O', 'D', 'B', 'L'] as ToothSurfaceKey[]).filter(
+            (k) => existingSurf[k] && existingSurf[k] !== 'healthy'
+          );
+          setTrtSurfaces(keys);
+        }
+      }
+    }
+    if (!trtDoctorId && !isDoctorRole) {
+      const ctxDocId =
+        savedCtx?.doctorId ||
+        latestTrt?.doctorId ||
+        doctors.find((d) => d.name === savedCtx?.doctorName)?.id ||
+        '';
+      if (ctxDocId) setTrtDoctorId(ctxDocId);
+    }
+  };
+
+  const resetTreatmentSheetFields = (prefillPatientId?: string, keepCurrentTooth = false) => {
     setEditingTreatmentId(undefined);
     setTrtPatientId(prefillPatientId || '');
     setTrtDoctorId(isDoctorRole ? defaultDoctorIdForStaff : '');
@@ -1105,6 +1230,73 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtConsumables([]);
     setTrtSurfaces([]);
     setTrtSurfaceMaterial('composite');
+    setTrtAutoSendToLab(false);
+    setTrtAutoLabManualOverride(false);
+    setHasRestoredTrtDraft(false);
+    if (prefillPatientId) applyPatientContextMemory(prefillPatientId);
+  };
+
+  const openNewTreatmentSheet = (prefillPatientId?: string, keepCurrentTooth = false) => {
+    const draftEnv = loadWorkflowDraft<{
+      trtPatientId?: string;
+      trtDoctorId?: string;
+      trtServiceId?: string;
+      trtTitle?: string;
+      trtProcedureShort?: string;
+      selectedTooth?: string;
+      trtDiagnosis?: string;
+      trtPlan?: string;
+      trtDateKey?: string;
+      trtBasePrice?: number;
+      trtLabCost?: number;
+      trtMaterialCost?: number;
+      trtOtherCost?: number;
+      trtDiscount?: number;
+      trtInsuranceShare?: number;
+      trtPaidAmount?: number;
+      trtStatus?: 'planned' | 'in_progress' | 'completed';
+      trtNotes?: string;
+      trtAutoSendToLab?: boolean;
+      trtSurfaces?: ToothSurfaceKey[];
+      trtSurfaceMaterial?: ToothSurfaceCondition;
+    }>(TREATMENT_DRAFT_STORAGE_KEY);
+
+    if (
+      draftEnv?.payload &&
+      (!prefillPatientId || !draftEnv.payload.trtPatientId || draftEnv.payload.trtPatientId === prefillPatientId)
+    ) {
+      const d = draftEnv.payload;
+      setEditingTreatmentId(undefined);
+      setTrtPatientId(prefillPatientId || d.trtPatientId || '');
+      setTrtDoctorId(d.trtDoctorId || (isDoctorRole ? defaultDoctorIdForStaff : ''));
+      setTrtServiceId(d.trtServiceId || '');
+      setTrtTitle(d.trtTitle || '');
+      setTrtProcedureShort(d.trtProcedureShort || '');
+      if (!keepCurrentTooth) setSelectedTooth(d.selectedTooth || '');
+      setTrtDiagnosis(d.trtDiagnosis || '');
+      setTrtPlan(d.trtPlan || '');
+      setTrtDateKey(d.trtDateKey || getTodayJalaliKey());
+      setTrtBasePrice(d.trtBasePrice || 0);
+      setTrtLabCost(d.trtLabCost || 0);
+      setTrtMaterialCost(d.trtMaterialCost || 0);
+      setTrtOtherCost(d.trtOtherCost || 0);
+      setTrtDiscount(d.trtDiscount || 0);
+      setTrtInsuranceShare(d.trtInsuranceShare || 0);
+      setTrtInsuranceClaimStatus((d.trtInsuranceShare || 0) > 0 ? 'pending' : 'none');
+      setTrtPaidAmount(d.trtPaidAmount || 0);
+      setTrtStatus(d.trtStatus || 'planned');
+      setTrtNotes(d.trtNotes || '');
+      setTrtConsumables([]);
+      setTrtSurfaces(Array.isArray(d.trtSurfaces) ? d.trtSurfaces : []);
+      setTrtSurfaceMaterial(d.trtSurfaceMaterial || 'composite');
+      setTrtAutoSendToLab(Boolean(d.trtAutoSendToLab));
+      setTrtAutoLabManualOverride(false);
+      setHasRestoredTrtDraft(true);
+      setTreatmentSheetOpen(true);
+      return;
+    }
+
+    resetTreatmentSheetFields(prefillPatientId, keepCurrentTooth);
     setTreatmentSheetOpen(true);
   };
 
@@ -1115,6 +1307,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtServiceId(t.serviceId);
     setSelectedTooth(t.toothPalmer || 'UR 1');
     setTrtTitle(t.title);
+    setTrtProcedureShort(inferClinicalProcedureTag(t.title)?.shortLabel || '');
     setTrtDiagnosis(t.diagnosis ?? '');
     setTrtPlan(t.treatmentPlan ?? '');
     setTrtDateKey(t.dateKey || getTodayJalaliKey());
@@ -1130,6 +1323,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTrtPaidAmount(t.paidAmount);
     setTrtStatus(t.status);
     setTrtNotes(t.notes);
+    setTrtAutoLabManualOverride(false);
+    setTrtAutoSendToLab(detectTreatmentLabRequirement(t.title, t.labCost).requiresLab);
+    setHasRestoredTrtDraft(false);
     const editSurfKeys = t.surfaceConditions
       ? (['M', 'O', 'D', 'B', 'L'] as ToothSurfaceKey[]).filter(
           (k) => t.surfaceConditions?.[k] && t.surfaceConditions[k] !== 'healthy'
@@ -1334,6 +1530,89 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
       const savedDetail = formatTreatmentInvoiceDetail(savedTrt);
       const trtRemainingNow = Math.max(0, finalPrice - safeInsurance - trtPaidAmount);
+      const labReq = detectTreatmentLabRequirement(trtTitle.trim(), trtLabCost);
+      let autoCreatedLabWorkType: string | undefined;
+      let autoCreatedLabOrderId: string | undefined;
+
+      if (trtAutoSendToLab && (trtStatus === 'completed' || trtStatus === 'in_progress')) {
+        const existingLinkedLab = labOrders.find(
+          (lo) =>
+            lo.linkedTreatmentId === savedTrt.id ||
+            (lo.patientId === patient.id &&
+              lo.toothPalmer === selectedTooth &&
+              lo.sendDateKey === (trtDateKey || getTodayJalaliKey()) &&
+              lo.workType === labReq.workType)
+        );
+        if (existingLinkedLab) {
+          autoCreatedLabOrderId = existingLinkedLab.id;
+          autoCreatedLabWorkType = existingLinkedLab.workType;
+        } else {
+          const activeDefaultLab = labs.find((l) => l.active !== false) || labs[0];
+          const sendDateKeyNow = trtDateKey || getTodayJalaliKey();
+          const createdLabOrder = await upsertLabOrder(
+            {
+              patientId: patient.id,
+              patientName: patient.fullName,
+              toothPalmer: selectedTooth,
+              doctorName: doctor.name,
+              labName: activeDefaultLab?.name || 'لابراتوار طرف قرارداد مطب',
+              labType: labReq.labType,
+              workType: labReq.workType,
+              material: labReq.defaultMaterial,
+              shade: 'A2',
+              shadeSystem: 'VITA Classical',
+              translucency: 'طبیعی (Normal)',
+              unitCount: 1,
+              pipelineId: labReq.pipelineId,
+              subStepIndex: 1,
+              trackingCode: generateLabTrackingCode(),
+              sendDateKey: sendDateKeyNow,
+              dueDateKey: addJalaliDays(
+                sendDateKeyNow,
+                activeDefaultLab?.defaultTurnaroundDays || labReq.defaultDays
+              ),
+              receivedDateKey: '',
+              cost: trtLabCost > 0 ? trtLabCost : labReq.defaultLabCost,
+              patientCharge: finalPrice,
+              stage: 'sent',
+              reminderDaysBefore: reminderPrefs.labDaysBefore || 1,
+              linkedTreatmentId: savedTrt.id,
+              paymentStatus: 'unpaid',
+              notes: `ثبت خودکار از پرونده درمان (${savedDetail.fullTitle})`,
+            },
+            { skipConfirmation: true }
+          );
+          autoCreatedLabOrderId = createdLabOrder.id;
+          autoCreatedLabWorkType = createdLabOrder.workType;
+        }
+      }
+
+      saveActiveClinicalContext({
+        patientId: patient.id,
+        patientName: patient.fullName,
+        patientPhone: patient.phone,
+        toothPalmer: selectedTooth,
+        doctorId: doctor.id,
+        doctorName: doctor.name,
+        treatmentId: savedTrt.id,
+        treatmentTitle: savedDetail.fullTitle,
+        procedureShort: trtProcedureShort || inferClinicalProcedureTag(trtTitle.trim())?.shortLabel,
+        requiresLab: labReq.requiresLab || trtAutoSendToLab,
+        labWorkType: autoCreatedLabWorkType || labReq.workType,
+        labType: labReq.labType,
+        labCost: trtLabCost > 0 ? trtLabCost : labReq.defaultLabCost,
+        labOrderId: autoCreatedLabOrderId,
+        treatmentFee: finalPrice,
+        paidAmount: trtPaidAmount,
+        remainingAmount: trtRemainingNow,
+        diagnosis: trtDiagnosis.trim() || undefined,
+        status: trtStatus,
+        dateKey: savedTrt.dateKey,
+      });
+
+      clearWorkflowDraft(TREATMENT_DRAFT_STORAGE_KEY);
+      setHasRestoredTrtDraft(false);
+
       setLastSavedTrtHandoff({
         patientId: patient.id,
         patientName: patient.fullName,
@@ -1347,9 +1626,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setTrtConsumables([]);
       setTrtSurfaces([]);
       setFeedbackMsg(
-        `درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)} — ${savedDetail.fullTitle}) ذخیره شد.`
+        autoCreatedLabWorkType
+          ? `درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)}) ثبت و سفارش «${autoCreatedLabWorkType}» خودکار به لابراتوار ارسال شد ✓`
+          : `درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)} — ${savedDetail.fullTitle}) ذخیره شد.`
       );
-      if (trtStatus === 'completed') {
+      if (trtStatus === 'completed' || trtStatus === 'in_progress') {
         openPostTreatmentHandoff({
           patientId: patient.id,
           patientName: patient.fullName,
@@ -1360,6 +1641,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           doctorName: doctor.name,
           remainingAmount: trtRemainingNow,
           labCost: trtLabCost,
+          autoCreatedLabWorkType,
+          requiresLab: labReq.requiresLab || trtAutoSendToLab,
         });
       }
     } catch (err) {
@@ -1803,17 +2086,42 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         {group.items.map((p) => {
                           const dInfo = getPatientDebtInfo(p.id, p.fullName, p.phone);
                           const hasDebt = dInfo.totalDebt > 0;
+                          const hasCredit = dInfo.creditBalance > 0;
                           const hasAlert = Boolean(p.medicalAlerts && p.medicalAlerts !== 'ندارد');
                           return (
                             <MonthlyCompactRow
                               key={p.id}
-                              tone={hasDebt ? 'rose' : hasAlert ? 'amber' : 'emerald'}
+                              tone={hasDebt ? 'rose' : hasAlert ? 'amber' : hasCredit ? 'indigo' : 'emerald'}
                               title={p.fullName}
-                              subtitle={`پرونده ${toPersianDigits(p.fileNumber)} · ${toPersianDigits(p.phone || '—')}${p.recallDateKey ? ` · یادآور ${formatJalaliDisplay(p.recallDateKey)}` : ''}`}
-                              metric={hasDebt ? shortToman(dInfo.totalDebt) : 'تسویه'}
-                              metricTone={hasDebt ? 'rose' : 'emerald'}
-                              badgeText={hasAlert ? 'هشدار پزشکی' : hasDebt ? 'بدهکار' : 'پرونده فعال'}
-                              badgeTone={hasAlert ? 'amber' : hasDebt ? 'rose' : 'emerald'}
+                              subtitle={p.recallDateKey ? `یادآور: ${formatJalaliDisplay(p.recallDateKey)}` : 'پرونده فعال'}
+                              fileNumber={p.fileNumber || '—'}
+                              isDebtor={hasDebt}
+                              metric={
+                                hasDebt
+                                  ? shortToman(dInfo.totalDebt)
+                                  : hasCredit
+                                  ? shortToman(dInfo.creditBalance)
+                                  : 'تسویه'
+                              }
+                              metricTone={hasDebt ? 'rose' : hasCredit ? 'indigo' : 'emerald'}
+                              badgeText={
+                                hasAlert
+                                  ? 'هشدار پزشکی'
+                                  : hasDebt
+                                  ? 'بدهکار'
+                                  : hasCredit
+                                  ? 'طلبکار'
+                                  : 'پرونده فعال'
+                              }
+                              badgeTone={
+                                hasAlert
+                                  ? 'amber'
+                                  : hasDebt
+                                  ? 'rose'
+                                  : hasCredit
+                                  ? 'indigo'
+                                  : 'emerald'
+                              }
                               onClick={() => {
                                 triggerHaptic('selection');
                                 setActiveDetailTab('info');
@@ -1965,6 +2273,78 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   onToggleExpand={() =>
                     setExpandedCards((prev) => ({ ...prev, [p.id]: !isExpanded }))
                   }
+                  quickModuleSlots={[
+                    {
+                      key: 'checks',
+                      label: 'چک',
+                      count: pChecks.length,
+                      onClick: () => {
+                        sessionStorage.setItem(
+                          'minadental_focus_patient_module',
+                          JSON.stringify({
+                            patientId: p.id,
+                            patientName: p.fullName,
+                            patientPhone: p.phone,
+                            targetModule: 'finance',
+                            chip: 'checks',
+                          })
+                        );
+                        onNavigate('finance');
+                      },
+                    },
+                    {
+                      key: 'installments',
+                      label: 'اقساط',
+                      count: pInstallments.length,
+                      onClick: () => {
+                        sessionStorage.setItem(
+                          'minadental_focus_patient_module',
+                          JSON.stringify({
+                            patientId: p.id,
+                            patientName: p.fullName,
+                            patientPhone: p.phone,
+                            targetModule: 'finance',
+                            chip: 'installments',
+                          })
+                        );
+                        onNavigate('finance');
+                      },
+                    },
+                    {
+                      key: 'implant',
+                      label: 'ایمپلنت',
+                      count: pImplants.length,
+                      onClick: () => {
+                        sessionStorage.setItem(
+                          'minadental_focus_patient_module',
+                          JSON.stringify({
+                            patientId: p.id,
+                            patientName: p.fullName,
+                            patientPhone: p.phone,
+                            targetModule: 'implant',
+                          })
+                        );
+                        onNavigate('implant');
+                      },
+                    },
+                    {
+                      key: 'lab',
+                      label: 'لابراتوار',
+                      count: pLabs.length,
+                      onClick: () => {
+                        sessionStorage.setItem(
+                          'minadental_focus_patient_module',
+                          JSON.stringify({
+                            patientId: p.id,
+                            patientName: p.fullName,
+                            patientPhone: p.phone,
+                            targetModule: 'lab',
+                          })
+                        );
+                        onNavigate('lab');
+                      },
+                    },
+                  ]}
                 >
                   {/* Expanded Patient Card Drawer: Badges, Inactive Re-invite, Treatments, Live Progress & Cross-Module Navigation */}
                   <div className="space-y-2.5">
@@ -2923,6 +3303,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     {!collapsed && (
                       <div className="space-y-1.5">
                         {group.items.map((t) => {
+                          const matchedPat = patients.find((p) => matchPatientRecord(p, t));
+                          const trtRemaining = Math.max(
+                            0,
+                            t.finalPrice - t.paidAmount - (t.insuranceShare ?? 0)
+                          );
                           const tone =
                             t.status === 'completed'
                               ? 'emerald'
@@ -2935,6 +3320,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                               tone={tone}
                               title={`${t.patientName} · ${t.title}`}
                               subtitle={`${t.toothPalmer || 'عمومی'} · ${t.doctorName} · ${formatJalaliDisplay(t.dateKey)}`}
+                              fileNumber={matchedPat?.fileNumber || '—'}
+                              isDebtor={t.status !== 'planned' && trtRemaining > 0}
                               metric={shortToman(t.finalPrice)}
                               metricTone={tone}
                               badgeText={
@@ -4200,6 +4587,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         }
       >
         <form id="treatment-entry-form" onSubmit={handleSaveTreatment} className="space-y-3">
+          {hasRestoredTrtDraft && !editingTreatmentId && (
+            <div className="rounded-2xl bg-sky-50 border border-sky-200 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-sky-900">
+              <span>ادامه مراحل پیش‌نویس ذخیره‌شده بازیابی شد.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  clearWorkflowDraft(TREATMENT_DRAFT_STORAGE_KEY);
+                  resetTreatmentSheetFields();
+                }}
+                className="px-2 py-1 rounded-lg bg-white border border-sky-200 text-sky-800 font-black shrink-0"
+              >
+                شروع فرم جدید
+              </button>
+            </div>
+          )}
           {/* Step 1: Patient, Clinical Medical Alerts & Treating Doctor */}
           <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
             <ClinicalStepHeader
@@ -4233,6 +4635,54 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 onOpenCustomPicker={() => setTrtDoctorWheelOpen(true)}
               />
             </div>
+
+            {(() => {
+              if (!trtPatientId || editingTreatmentId) return null;
+              const pat = patients.find((p) => p.id === trtPatientId);
+              const latestPatTrt = treatments
+                .filter((t) => (pat ? matchPatientRecord(pat, t) : t.patientId === trtPatientId))
+                .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0];
+              if (!latestPatTrt) return null;
+              const nextSug = suggestNextClinicalProcedure(latestPatTrt.title);
+              if (!nextSug) return null;
+              return (
+                <div className="rounded-2xl bg-violet-50/80 border border-violet-200/80 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-black text-violet-950">
+                    <span className="truncate">
+                      سابقه اخیر دندان {formatPalmerUnicode(latestPatTrt.toothPalmer || selectedTooth || 'UR 1')}: {latestPatTrt.title}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {nextSug.options.map((opt) => {
+                      const preset = CLINICAL_PROCEDURE_PRESETS.find((p) => p.shortLabel === opt.presetShortLabel);
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            if (latestPatTrt.toothPalmer) setSelectedTooth(latestPatTrt.toothPalmer);
+                            if (latestPatTrt.doctorId && !isDoctorRole) setTrtDoctorId(latestPatTrt.doctorId);
+                            if (preset) {
+                              setTrtProcedureShort(preset.shortLabel);
+                              setTrtTitle(preset.fullTitle);
+                              setTrtBasePrice(preset.defaultPrice);
+                              setTrtLabCost(preset.defaultLabCost);
+                            } else {
+                              setTrtTitle(opt.label);
+                            }
+                            setTrtAutoLabManualOverride(false);
+                          }}
+                          className="px-2.5 py-1 rounded-xl bg-white hover:bg-violet-100 border border-violet-300 text-violet-900 text-[10.5px] font-black transition active:scale-95"
+                        >
+                          ادامه خودکار: {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <PatientMedicalAlertBanner
               patient={patients.find((p) => p.id === trtPatientId)}
@@ -4432,10 +4882,47 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               type="text"
               required
               value={trtTitle}
-              onChange={(e) => setTrtTitle(e.target.value)}
+              onChange={(e) => {
+                setTrtTitle(e.target.value);
+                setTrtAutoLabManualOverride(false);
+              }}
               placeholder="نام خدمت درمانی *"
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
             />
+            <label
+              className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 cursor-pointer transition ${
+                trtAutoSendToLab
+                  ? 'bg-pink-50/90 border-pink-300 text-pink-950'
+                  : 'bg-slate-50/80 border-slate-200 text-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={trtAutoSendToLab}
+                  onChange={(e) => {
+                    setTrtAutoLabManualOverride(true);
+                    setTrtAutoSendToLab(e.target.checked);
+                  }}
+                  className="w-4 h-4 accent-pink-600 rounded shrink-0"
+                />
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-black truncate">
+                    ارسال خودکار به بخش لابراتوار پس از ثبت
+                  </span>
+                  <span className="block text-[10px] font-bold opacity-80 truncate">
+                    {trtAutoSendToLab
+                      ? `تشخیص خودکار: ${detectedTrtLabReq.workType} (${detectedTrtLabReq.reason})`
+                      : detectedTrtLabReq.reason}
+                  </span>
+                </div>
+              </div>
+              <FlaskConical
+                className={`w-4 h-4 shrink-0 ${
+                  trtAutoSendToLab ? 'text-pink-600' : 'text-slate-400'
+                }`}
+              />
+            </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
               <div className="min-w-0">
                 <div className="flex items-center justify-between gap-1 mb-1">
@@ -4895,6 +5382,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         value={trtPatientId}
         onChange={(pid) => {
           setTrtPatientId(pid);
+          applyPatientContextMemory(pid);
           advanceToNextRequiredStep(
             [
               { id: 'patient', isFilled: true },
@@ -5016,9 +5504,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         });
         const details: StepPopupDetail[] = [
           { label: 'بیمار', value: completedTrtPopup.patientName },
-          { label: 'درمان انجام‌شده', value: completedTrtPopup.fullTitle },
+          { label: 'درمان ثبت‌شده', value: completedTrtPopup.fullTitle },
           ...(completedTrtPopup.toothPalmer
             ? [{ label: 'دندان', value: formatPalmerUnicode(completedTrtPopup.toothPalmer) }]
+            : []),
+          ...(completedTrtPopup.autoCreatedLabWorkType
+            ? [
+                {
+                  label: 'سفارش لابراتوار',
+                  value: `${completedTrtPopup.autoCreatedLabWorkType} (ثبت خودکار شد ✓)`,
+                },
+              ]
             : []),
           {
             label: 'مانده بدهی این درمان',
@@ -5037,12 +5533,63 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           {
             label:
               completedTrtPopup.remainingAmount > 0
-                ? `دریافت وجه و صندوق (${formatToman(completedTrtPopup.remainingAmount)})`
+                ? `رفتن به مالی و دریافت هزینه (${formatToman(completedTrtPopup.remainingAmount)})`
                 : 'مشاهده وضعیت مالی و صندوق',
             tone: 'primary',
             icon: <Wallet className="w-4 h-4 shrink-0" />,
             onClick: () => jumpFromTreatmentToModule(completedTrtPopup, 'finance'),
           },
+          ...(completedTrtPopup.remainingAmount > 0
+            ? [
+                {
+                  label: 'بیمار فعلاً پرداخت نمی‌کند (ثبت بدهی در پرونده)',
+                  tone: 'neutral' as const,
+                  icon: <Clock className="w-4 h-4 shrink-0 text-amber-600" />,
+                  onClick: () => {
+                    triggerHaptic('selection');
+                    setFeedbackMsg(
+                      `مبلغ ${formatToman(
+                        completedTrtPopup.remainingAmount
+                      )} به‌عنوان مانده بدهی در پرونده «${completedTrtPopup.patientName}» ذخیره شد.`
+                    );
+                    setCompletedTrtPopup(null);
+                  },
+                },
+              ]
+            : []),
+          ...(completedTrtPopup.autoCreatedLabWorkType
+            ? [
+                {
+                  label: `ورود به لابراتوار (${completedTrtPopup.autoCreatedLabWorkType})`,
+                  tone: 'neutral' as const,
+                  icon: <FlaskConical className="w-4 h-4 shrink-0 text-pink-600" />,
+                  onClick: () => {
+                    triggerHaptic('selection');
+                    sessionStorage.setItem(
+                      'minadental_focus_patient_module',
+                      JSON.stringify({
+                        patientId: completedTrtPopup.patientId,
+                        patientName: completedTrtPopup.patientName,
+                        targetModule: 'lab',
+                        autoOpenNew: false,
+                        toothPalmer: completedTrtPopup.toothPalmer,
+                        doctorName: completedTrtPopup.doctorName,
+                      })
+                    );
+                    onNavigate?.('lab');
+                  },
+                },
+              ]
+            : completedTrtPopup.requiresLab || completedTrtPopup.labCost > 0 || nextSug.isLabRelated
+            ? [
+                {
+                  label: 'ارسال به لابراتوار (پر کردن خودکار)',
+                  tone: 'neutral' as const,
+                  icon: <FlaskConical className="w-4 h-4 shrink-0 text-pink-600" />,
+                  onClick: () => jumpFromTreatmentToModule(completedTrtPopup, 'lab'),
+                },
+              ]
+            : []),
           {
             label: `ثبت نوبت جلسه بعد: ${nextSug.title}`,
             tone: 'neutral',
@@ -5067,16 +5614,6 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               onNavigate?.('appointments');
             },
           },
-          ...(completedTrtPopup.labCost > 0 || nextSug.isLabRelated
-            ? [
-                {
-                  label: 'ثبت / پیگیری سفارش لابراتوار',
-                  tone: 'neutral' as const,
-                  icon: <FlaskConical className="w-4 h-4 shrink-0 text-pink-600" />,
-                  onClick: () => jumpFromTreatmentToModule(completedTrtPopup, 'lab'),
-                },
-              ]
-            : []),
           {
             label: `ارسال مراقبت‌های پس از درمان (${postOpProto.shortLabel})`,
             tone: 'neutral',
@@ -5098,8 +5635,20 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         return (
           <StepConfirmPopup
             open
-            title="درمان تکمیل و در پرونده ثبت شد"
-            description={nextSug.note}
+            title={
+              completedTrtPopup.autoCreatedLabWorkType
+                ? 'درمان و سفارش لابراتوار خودکار ثبت شد'
+                : 'درمان ثبت شد — وضعیت تسویه مالی'
+            }
+            description={
+              completedTrtPopup.autoCreatedLabWorkType
+                ? `سفارش «${completedTrtPopup.autoCreatedLabWorkType}» برای دندان ${formatPalmerUnicode(
+                    completedTrtPopup.toothPalmer
+                  )} در لابراتوار ذخیره شد. آیا هزینه بیمار در صندوق دریافت شود؟`
+                : completedTrtPopup.remainingAmount > 0
+                ? 'برای دریافت هزینه به بخش مالی بروید یا اگر بیمار فعلاً پرداخت نمی‌کند، بدهی در پرونده ذخیره بماند.'
+                : nextSug.note
+            }
             tone="primary"
             details={details}
             actions={actions}

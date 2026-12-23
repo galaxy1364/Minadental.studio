@@ -108,6 +108,13 @@ import {
   resolveImplantNextStagePlan,
   suggestPostVisitNextSession,
 } from '../src/domain/clinicContinuity.ts';
+import {
+  detectTreatmentLabRequirement,
+  getActiveClinicalContextForPatient,
+  getLatestActiveClinicalContext,
+  saveActiveClinicalContext,
+  suggestNextClinicalProcedure,
+} from '../src/utils/clinicalContextMemory.ts';
 import type {
   Appointment,
   ClinicBankAccount,
@@ -3483,6 +3490,88 @@ async function main() {
     assert.equal(queue[1].treatmentId, 't-po-endo-today');
     assert.equal(queue[1].isCallDueNow, false);
     assert.equal(queue[1].kind, 'endo');
+  });
+
+  await test('MD-TC-CONTEXT-01', 'ClinicalContextMemory: smart lab auto-detection, next-step inference, and cross-module continuity', async () => {
+    const postReq = detectTreatmentLabRequirement('پست و کور ریختگی', 0);
+    assert.equal(postReq.requiresLab, true);
+    assert.equal(postReq.labType, 'fixed');
+    assert.equal(postReq.workType, 'پست و کور ریختگی');
+
+    const crownReq = detectTreatmentLabRequirement('روکش زیرکونیا کامل', 0);
+    assert.equal(crownReq.requiresLab, true);
+    assert.equal(crownReq.labType, 'fixed');
+    assert.equal(crownReq.workType, 'روکش تکی');
+
+    const flipperReq = detectTreatmentLabRequirement('پروتز فلیپر قدامی', 0);
+    assert.equal(flipperReq.requiresLab, true);
+    assert.equal(flipperReq.labType, 'mobile');
+
+    const endoReq = detectTreatmentLabRequirement('عصب‌کشی دو کاناله', 0);
+    assert.equal(endoReq.requiresLab, false);
+
+    const fillingReq = detectTreatmentLabRequirement('ترمیم کامپوزیت دندان خلفی', 0);
+    assert.equal(fillingReq.requiresLab, false);
+
+    const nextAfterEndo = suggestNextClinicalProcedure('عصب‌کشی تک کاناله');
+    assert.ok(nextAfterEndo);
+    assert.equal(nextAfterEndo.presetShortLabel, 'پست و کور');
+
+    const nextAfterPost = suggestNextClinicalProcedure('پست و کور ریختگی');
+    assert.ok(nextAfterPost);
+    assert.equal(nextAfterPost.presetShortLabel, 'روکش Z');
+
+    // Mock browser window.localStorage for pure node test verification
+    const storeMap = new Map<string, string>();
+    const prevWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => storeMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storeMap.set(k, v);
+        },
+      },
+    };
+    try {
+      saveActiveClinicalContext({
+        patientId: 'pat-ctx-1',
+        patientName: 'مریم رضایی',
+        toothPalmer: 'UR1',
+        doctorName: 'دکتر امیری',
+        treatmentId: 'trt-ctx-1',
+        treatmentTitle: 'عصب‌کشی تک کاناله',
+        treatmentFee: 4_500_000,
+        paidAmount: 1_500_000,
+        remainingAmount: 3_000_000,
+        dateKey: '1405-04-10',
+      });
+      const ctxById = getActiveClinicalContextForPatient('pat-ctx-1');
+      assert.ok(ctxById);
+      assert.equal(ctxById.toothPalmer, 'UR1');
+      assert.equal(ctxById.doctorName, 'دکتر امیری');
+      assert.equal(ctxById.remainingAmount, 3_000_000);
+
+      // Merge partial lab context without losing toothPalmer / doctorName / patientName
+      saveActiveClinicalContext({
+        patientId: 'pat-ctx-1',
+        patientName: 'مریم رضایی',
+        requiresLab: true,
+        labWorkType: 'پست و کور ریختگی',
+        labOrderId: 'lab-ctx-1',
+      });
+      const latest = getLatestActiveClinicalContext();
+      assert.ok(latest);
+      assert.equal(latest.toothPalmer, 'UR1');
+      assert.equal(latest.doctorName, 'دکتر امیری');
+      assert.equal(latest.labOrderId, 'lab-ctx-1');
+      assert.equal(latest.labWorkType, 'پست و کور ریختگی');
+    } finally {
+      if (prevWin === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWin;
+      }
+    }
   });
 
   console.log(`\nAUDIT SUMMARY: ${passed} passed, ${failures.length} failed (including 500 property-based fuzz trials).`);

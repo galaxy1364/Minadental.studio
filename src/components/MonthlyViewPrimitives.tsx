@@ -228,6 +228,8 @@ export const MonthlyCompactRow: React.FC<{
   customDotHex?: string;
   title: string;
   subtitle: string;
+  fileNumber?: string;
+  isDebtor?: boolean;
   metric?: string;
   metricTone?: FixedTone;
   badgeText?: string;
@@ -240,6 +242,8 @@ export const MonthlyCompactRow: React.FC<{
   customDotHex,
   title,
   subtitle,
+  fileNumber,
+  isDebtor = false,
   metric,
   metricTone,
   badgeText,
@@ -252,7 +256,7 @@ export const MonthlyCompactRow: React.FC<{
     <button
       type="button"
       onClick={onClick}
-      className="w-full h-[58px] px-3 flex items-center gap-2.5 text-right hover:bg-slate-50/80 active:bg-slate-100/70 transition"
+      className="w-full h-[58px] px-3 flex items-center gap-2 text-right hover:bg-slate-50/80 active:bg-slate-100/70 transition"
     >
       <span
         className={`w-1.5 h-8 rounded-full shrink-0 ${customDotHex ? '' : FIXED_TONE_BAR[tone]}`}
@@ -273,7 +277,26 @@ export const MonthlyCompactRow: React.FC<{
           {subtitle}
         </p>
       </div>
-      <div className="flex flex-col items-end justify-center gap-1 shrink-0 min-w-[78px]">
+      {fileNumber !== undefined && (
+        <div
+          data-mina-slot="monthly-file-number"
+          className="w-[74px] shrink-0 flex items-center justify-center"
+          title="شماره پرونده"
+        >
+          <span
+            className={`w-full px-1.5 py-0.5 rounded-lg border text-[10.5px] font-black tabular-nums whitespace-nowrap inline-flex items-center justify-center ${
+              isDebtor
+                ? 'bg-rose-50 border-rose-200 text-rose-700'
+                : 'bg-slate-100/90 border-slate-200/80 text-slate-700'
+            }`}
+          >
+            <bdi dir="ltr" className="truncate">
+              {fileNumber ? toPersianDigits(fileNumber) : '—'}
+            </bdi>
+          </span>
+        </div>
+      )}
+      <div className="flex flex-col items-end justify-center gap-1 shrink-0 min-w-[88px]">
         {metric ? (
           <span
             className={`text-[11.5px] font-black tabular-nums whitespace-nowrap ${
