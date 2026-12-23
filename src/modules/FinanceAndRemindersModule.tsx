@@ -2269,93 +2269,146 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             compact
             nextActionHint="برای ثبت دریافتی جدید دکمه + بالا را بزنید؛ مانده بدهی بیمار خودکار نمایش داده می‌شود."
           />
-          {/* Unified Fixed-Position Vertical Colored Financial Summary + 4-Week Jalali Chart */}
+          {/* Responsive Financial KPI Grid + 4-Week Jalali Chart */}
           <div
-            className={`rounded-[24px] bg-white/95 border border-slate-200/80 border-t-4 p-4 shadow-[0_4px_16px_rgba(15,23,42,0.05)] space-y-3 ${
+            className={`rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 border-t-4 p-4 sm:p-5 shadow-[0_4px_16px_rgba(15,23,42,0.05)] space-y-4 ${
               netBalance >= 0 ? 'border-t-emerald-500' : 'border-t-rose-500'
             }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-black text-slate-900 dark:text-slate-50">{currentMonthLabel}</span>
-              <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums inline-flex items-center gap-1">
-                <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">دریافتی ماه:</span>
-                <span className="dir-ltr">+{formatPersianNumber(monthlyWeeklyStats.monthTotal)}</span>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <span className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-50">
+                  {currentMonthLabel}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
+                  نمای کلی مالی
+                </span>
+              </div>
+              <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 px-2.5 py-1 rounded-full">
+                <span className="text-[10.5px] font-bold text-emerald-800/80 dark:text-emerald-300/80">دریافتی ماه:</span>
+                <span dir="ltr">+{formatPersianNumber(monthlyWeeklyStats.monthTotal)}</span>
                 <span className="text-[10.5px]">ت</span>
               </span>
             </div>
 
-            <div className="space-y-1.5 text-xs font-bold tabular-nums">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+            {/* Primary KPI Cards (2x2 on mobile, 4-col on desktop — eliminates wide-screen dead space) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 tabular-nums">
+              <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 p-3 space-y-1">
+                <span className="text-[11px] font-bold text-emerald-800/80 dark:text-emerald-300 flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                   <span>درآمد کل</span>
                 </span>
-                <strong className="font-black text-emerald-600">{shortToman(totalCollected)}</strong>
+                <strong className="block text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 truncate">
+                  {shortToman(totalCollected)}
+                </strong>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 flex items-center gap-1.5">
-                  <TrendingDown className="w-3.5 h-3.5 text-rose-600" />
+
+              <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-800/60 p-3 space-y-1">
+                <span className="text-[11px] font-bold text-rose-800/80 dark:text-rose-300 flex items-center gap-1.5">
+                  <TrendingDown className="w-3.5 h-3.5 text-rose-600 shrink-0" />
                   <span>هزینه کل</span>
                 </span>
-                <strong className="font-black text-rose-600">{shortToman(totalExpenses)}</strong>
+                <strong className="block text-sm sm:text-base font-black text-rose-700 dark:text-rose-300 truncate">
+                  {shortToman(totalExpenses)}
+                </strong>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                <span className="text-slate-700 font-black">سود / زیان خالص</span>
-                <strong className={`text-sm font-black ${netBalance >= 0 ? 'text-cyan-700' : 'text-rose-600'}`}>
+
+              <div
+                className={`rounded-2xl border p-3 space-y-1 ${
+                  netBalance >= 0
+                    ? 'bg-sky-50/70 dark:bg-sky-950/40 border-sky-200/70 dark:border-sky-800/60'
+                    : 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200/70 dark:border-rose-800/60'
+                }`}
+              >
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  سود / زیان خالص
+                </span>
+                <strong
+                  className={`block text-sm sm:text-base font-black truncate ${
+                    netBalance >= 0 ? 'text-sky-700 dark:text-sky-300' : 'text-rose-700 dark:text-rose-300'
+                  }`}
+                >
                   {shortToman(netBalance)}
                 </strong>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[11px]">
-                <span className="text-slate-500">دریافتی امروز</span>
-                <strong className="font-black text-emerald-600">{shortToman(cashflow.todayCollected)}</strong>
+
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 p-3 space-y-1">
+                <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  دریافتی امروز
+                </span>
+                <strong className="block text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 truncate">
+                  {shortToman(cashflow.todayCollected)}
+                </strong>
               </div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">طلب از بیماران</span>
-                <strong className="font-black text-rose-600">{shortToman(cashflow.totalPatientDebt)}</strong>
+            </div>
+
+            {/* Secondary Financial Snapshot Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] font-bold tabular-nums">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2">
+                <span className="text-slate-500 dark:text-slate-400">طلب از بیماران</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">
+                  {shortToman(cashflow.totalPatientDebt)}
+                </strong>
               </div>
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500">اسناد باز</span>
-                <strong className="font-black text-amber-600">{shortToman(cashflow.pendingCashInstrumentsTotal)}</strong>
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2">
+                <span className="text-slate-500 dark:text-slate-400">اسناد باز</span>
+                <strong className="font-black text-amber-600 dark:text-amber-400">
+                  {shortToman(cashflow.pendingCashInstrumentsTotal)}
+                </strong>
               </div>
               {cashflow.totalInsuranceReceivable > 0 && (
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500">مطالبات بیمه</span>
-                  <strong className="font-black text-violet-600">
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-violet-50/70 dark:bg-violet-950/40 border border-violet-200/60 dark:border-violet-800/60 px-3 py-2">
+                  <span className="text-slate-600 dark:text-slate-300">مطالبات بیمه</span>
+                  <strong className="font-black text-violet-700 dark:text-violet-300">
                     {shortToman(cashflow.totalInsuranceReceivable)}
                   </strong>
                 </div>
               )}
             </div>
 
-            <div className="pt-2 border-t border-slate-100 space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="font-bold text-slate-600">روند دریافتی هفتگی ماه</span>
-                <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
+            {/* 4-Week Jalali Chart with proper Empty State */}
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-black text-slate-700 dark:text-slate-200">روند دریافتی هفتگی ماه</span>
+                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
                   دریافتی (تومان)
                 </span>
               </div>
-              <div className="grid grid-cols-4 gap-2.5 items-end h-20">
-                {monthlyWeeklyStats.bars.map((bar) => (
-                  <div key={bar.label} className="flex flex-col items-center gap-1 h-full justify-end">
-                    <span className="text-[10px] font-bold text-slate-500 tabular-nums whitespace-nowrap">
-                      {bar.amount > 0 ? shortToman(bar.amount).replace(' تومان', '') : '۰'}
-                    </span>
-                    <div className="w-full flex-1 flex items-end justify-center">
-                      <div
-                        className={`w-5 rounded-t-lg transition-all ${
-                          bar.amount > 0 ? 'bg-emerald-500/85' : 'bg-slate-200'
-                        }`}
-                        style={{ height: `${Math.max(bar.amount > 0 ? 14 : 8, bar.pct)}%` }}
-                        title={shortToman(bar.amount)}
-                      />
+              {monthlyWeeklyStats.monthTotal <= 0 ? (
+                <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-dashed border-slate-200 dark:border-slate-700 py-5 px-4 text-center">
+                  <p className="text-xs font-black text-slate-600 dark:text-slate-300">
+                    هنوز دریافتی‌ای در {currentMonthLabel} ثبت نشده است
+                  </p>
+                  <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 mt-1">
+                    پس از ثبت اولین دریافتی، نمودار مقایسه هفتگی این ماه نمایش داده می‌شود.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-2.5 items-end h-24 px-1">
+                  {monthlyWeeklyStats.bars.map((bar) => (
+                    <div key={bar.label} className="flex flex-col items-center gap-1 h-full justify-end">
+                      <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                        {bar.amount > 0 ? shortToman(bar.amount).replace(' تومان', '') : '۰'}
+                      </span>
+                      <div className="w-full flex-1 flex items-end justify-center">
+                        <div
+                          className={`w-7 sm:w-9 rounded-t-xl transition-all ${
+                            bar.amount > 0
+                              ? 'bg-emerald-500/90 dark:bg-emerald-400/90 shadow-xs'
+                              : 'bg-slate-200/80 dark:bg-slate-700/70'
+                          }`}
+                          style={{ height: `${Math.max(bar.amount > 0 ? 16 : 6, bar.pct)}%` }}
+                          title={shortToman(bar.amount)}
+                        />
+                      </div>
+                      <span className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {bar.label}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap">
-                      {bar.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
