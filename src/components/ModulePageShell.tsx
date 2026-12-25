@@ -351,7 +351,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                   {theme.title}
                 </h1>
                 {!isKeyboardOpen && (
-                  <p className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 truncate">
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">
                     {theme.subtitle}
                   </p>
                 )}
