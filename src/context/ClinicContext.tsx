@@ -35,7 +35,13 @@ import {
   isDemoSeedPatient,
 } from '../data/defaultClinicData';
 import { setCustomImplantBrandsCache } from '../data/implantCatalog';
-import { checkAppointmentDomainRules, validateFinancialDomainRules } from '../domain/clinicRules';
+import {
+  checkAppointmentDomainRules,
+  validateAppointmentMandatoryFields,
+  validateFinancialDomainRules,
+  validateImplantDomainRules,
+  validatePatientDomainRules,
+} from '../domain/clinicRules';
 import {
   detectAppointmentRadiographyRequirement,
   formatRadiographyDaysLeftLabel,
@@ -3254,6 +3260,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdByUid: existing?.createdByUid ?? firebaseUser?.uid ?? 'local',
       };
 
+      const patValidation = validatePatientDomainRules({
+        fullName: record.fullName,
+        phone: record.phone,
+        nationalId: record.nationalId,
+      });
+      if (!patValidation.ok) {
+        throw new Error(`INVALID_PATIENT_DATA: ${patValidation.message}`);
+      }
+
       const fields: PreviewFieldItem[] = [
         {
           label: 'نام و نام خانوادگی',
@@ -3395,7 +3410,19 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       // Shared isomorphic domain invariant (identical to PostgreSQL server rule):
-      // enforces valid Jalali date/time, single active appointment per patient per day, and doctor/unit conflict checks
+      // enforces mandatory fields, valid Jalali date/time, single active appointment per patient per day, and doctor/unit conflict checks
+      const aptMandatory = validateAppointmentMandatoryFields({
+        patientName: record.patientName,
+        patientPhone: record.patientPhone,
+        doctorName: record.doctorName,
+        unitName: record.unitName,
+        dateKey: record.dateKey,
+        time: record.time,
+        status: record.status,
+      });
+      if (!aptMandatory.ok) {
+        throw new Error(`INVALID_APPOINTMENT_MANDATORY: ${aptMandatory.message}`);
+      }
       const sameDayList = appointments.filter((a) => a.dateKey === record.dateKey);
       const domainCheck = checkAppointmentDomainRules(record, sameDayList);
       if (!domainCheck.ok && domainCheck.code === 'CONFLICT_PATIENT_SAME_DAY') {
@@ -3965,6 +3992,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const existing = implants.find((i) => i.id === input.id);
       const record: ImplantCase = { ...input, id: input.id ?? genId('imp') };
+      const impValidation = validateImplantDomainRules({
+        patientId: record.patientId,
+        patientName: record.patientName,
+        brand: record.brand,
+        placementDateKey: record.surgeryDateKey,
+      });
+      if (!impValidation.ok) {
+        throw new Error(`INVALID_IMPLANT_DATA: ${impValidation.message}`);
+      }
       const impStages: Record<ImplantCase['stage'], string> = {
         planned: 'برنامه‌ریزی',
         surgery: 'جراحی فیکسچر',
