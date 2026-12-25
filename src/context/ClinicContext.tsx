@@ -93,6 +93,7 @@ import {
   normalizePhoneSuffixKey,
   OutboxMutation,
   requestPersistentLocalStorage,
+  summarizeOutboxItems,
   SyncConflictItem,
 } from '../utils/clinicIndexedDb';
 import {
@@ -269,6 +270,7 @@ interface ClinicContextValue {
   totalCloudReminders: number | null;
   totalOpenFinancials: number | null;
   pendingOutboxCount: number;
+  blockedOutboxCount: number;
   syncConflicts: SyncConflictItem[];
   resolveSyncConflict: (conflictId: string, strategy: 'keep_local' | 'keep_server') => Promise<void>;
   canAccessModule: (mod: ModuleId) => boolean;
@@ -557,6 +559,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [cloudSynced, setCloudSynced] = useState(false);
   const [hasPendingCloudWrites, setHasPendingCloudWrites] = useState(false);
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
+  const [blockedOutboxCount, setBlockedOutboxCount] = useState(0);
   const [syncConflicts, setSyncConflicts] = useState<SyncConflictItem[]>([]);
   const [localStaffId, setLocalStaffId] = useState<string>('st-admin');
   const [sqlActiveStaff, setSqlActiveStaff] = useState<StaffMember | null>(null);
@@ -925,8 +928,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const refreshOutboxCount = useCallback(async () => {
     const queued = await idbReadOutbox();
-    setPendingOutboxCount(queued.length);
-    return queued.length;
+    const summary = summarizeOutboxItems(queued);
+    setPendingOutboxCount(summary.pending);
+    setBlockedOutboxCount(summary.blocked);
+    return summary.pending;
   }, []);
 
   const emitWriteNotice = useCallback(
@@ -2178,7 +2183,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
       const remaining = await idbReadOutbox();
-      setPendingOutboxCount(remaining.filter((x) => !x.blockedReason).length);
+      const summary = summarizeOutboxItems(remaining);
+      setPendingOutboxCount(summary.pending);
+      setBlockedOutboxCount(summary.blocked);
       if (flushedAny) {
         syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
       }
@@ -8150,6 +8157,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       totalCloudReminders,
       totalOpenFinancials,
       pendingOutboxCount,
+      blockedOutboxCount,
       syncConflicts,
       resolveSyncConflict,
       canAccessModule,
@@ -8242,6 +8250,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cloudSynced,
       hasAnyPendingWrites,
       pendingOutboxCount,
+      blockedOutboxCount,
       syncNow,
       activeStaff,
       handleSwitchLocalStaffId,
