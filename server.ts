@@ -1436,6 +1436,18 @@ export async function createClinicApiApp(): Promise<express.Express> {
         res.status(400).json({ error: 'فرمت تاریخ شمسی یا ساعت نوبت نامعتبر است.' });
         return;
       }
+      if (msg.startsWith('INVALID_APPOINTMENT_MANDATORY:')) {
+        res.status(400).json({ error: msg.slice('INVALID_APPOINTMENT_MANDATORY:'.length) });
+        return;
+      }
+      if (msg.startsWith('INVALID_PATIENT_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_PATIENT_DATA:'.length) });
+        return;
+      }
+      if (msg.startsWith('INVALID_IMPLANT_DATA:')) {
+        res.status(400).json({ error: msg.slice('INVALID_IMPLANT_DATA:'.length) });
+        return;
+      }
       if (msg.startsWith('INVALID_TREATMENT_DATA:')) {
         res.status(400).json({ error: msg.slice('INVALID_TREATMENT_DATA:'.length) });
         return;

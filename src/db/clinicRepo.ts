@@ -57,9 +57,12 @@ import {
   checkAppointmentDomainRules,
   isSamePatientIdentity,
   isValidJalaliDateKeyPure,
+  validateAppointmentMandatoryFields,
   validateFinancialDomainRules,
+  validateImplantDomainRules,
   validateInventoryDomainRules,
   validateLabOrderDomainRules,
+  validatePatientDomainRules,
   validateTreatmentDomainRules,
 } from '../domain/clinicRules.ts';
 import { validateStateTransition } from '../domain/stateMachines.ts';
@@ -1544,6 +1547,14 @@ export async function upsertEntitySql(params: {
       if (entityType === 'patient') {
         if (!hasStaffPermission(ctx, 'patients_write')) throw new Error('FORBIDDEN_PERMISSION');
         const p = record as unknown as Patient;
+        const patValidation = validatePatientDomainRules({
+          fullName: p.fullName,
+          phone: p.phone,
+          nationalId: p.nationalId,
+        });
+        if (!patValidation.ok) {
+          throw new Error(`INVALID_PATIENT_DATA:${patValidation.message}`);
+        }
         const packedNotes = packPatientNotesForSql(p);
         await tx
           .insert(patients)
@@ -1603,6 +1614,19 @@ export async function upsertEntitySql(params: {
         const durationVal = Math.max(15, Math.min(240, Number(a.durationMin || 45)));
         const unitVal = String(a.unitName || 'یونیت ۱ (جراحی و ایمپلنت)').trim();
         const doctorVal = String(a.doctorName || '').trim();
+
+        const aptMandatory = validateAppointmentMandatoryFields({
+          patientName: String(a.patientName || ''),
+          patientPhone: String(a.patientPhone || ''),
+          doctorName: doctorVal,
+          unitName: unitVal,
+          dateKey,
+          time: timeStr,
+          status: statusVal,
+        });
+        if (!aptMandatory.ok) {
+          throw new Error(`INVALID_APPOINTMENT_MANDATORY:${aptMandatory.message}`);
+        }
 
         // Atomic server-side domain & conflict enforcement with PostgreSQL transaction advisory lock
         // (serializes concurrent multi-secretary / multi-device bookings on the same dateKey)
@@ -1868,6 +1892,15 @@ export async function upsertEntitySql(params: {
       } else if (entityType === 'implant') {
         if (!hasStaffPermission(ctx, 'implant_manage')) throw new Error('FORBIDDEN_PERMISSION');
         const im = record as unknown as ImplantCase;
+        const impValidation = validateImplantDomainRules({
+          patientId: im.patientId,
+          patientName: im.patientName,
+          brand: im.brand,
+          placementDateKey: im.surgeryDateKey,
+        });
+        if (!impValidation.ok) {
+          throw new Error(`INVALID_IMPLANT_DATA:${impValidation.message}`);
+        }
         const nextStage = String(im.stage || 'surgery');
         const prevImp = await tx
           .select({ stage: implantCases.stage })
