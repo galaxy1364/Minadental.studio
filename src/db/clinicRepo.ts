@@ -2302,8 +2302,10 @@ export async function deleteEntitySql(params: {
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
+  reason?: string;
 }) {
   const { entityType, id, actorUid, actorEmail, ctx } = params;
+  const cleanReason = String(params.reason || '').trim().slice(0, 300) || 'بایگانی توسط مدیر کلینیک';
   if (!isClinicAdmin(ctx)) {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
@@ -2313,28 +2315,60 @@ export async function deleteEntitySql(params: {
 
   try {
     await db.transaction(async (tx) => {
+      const now = new Date();
+      const softDeletePatch = {
+        archivedAt: now,
+        deletedByUid: actorUid,
+        deleteReason: cleanReason,
+        updatedAt: now,
+      };
+
+      // ZERO HARD DELETE POLICY: operational records are soft-archived with actor & reason; staff rows are deactivated.
       if (entityType === 'patient') {
-        // Patient records are NEVER permanently purged — archive with timestamp so zero patient data is ever lost
         await tx
           .update(patients)
-          .set({ archivedAt: new Date(), updatedAt: new Date() })
+          .set(softDeletePatch)
           .where(and(eq(patients.id, id), eq(patients.clinicId, CLINIC_ID)));
       } else if (entityType === 'appointment') {
-        await tx.delete(appointments).where(and(eq(appointments.id, id), eq(appointments.clinicId, CLINIC_ID)));
+        await tx
+          .update(appointments)
+          .set(softDeletePatch)
+          .where(and(eq(appointments.id, id), eq(appointments.clinicId, CLINIC_ID)));
       } else if (entityType === 'treatment') {
-        await tx.delete(treatments).where(and(eq(treatments.id, id), eq(treatments.clinicId, CLINIC_ID)));
+        await tx
+          .update(treatments)
+          .set(softDeletePatch)
+          .where(and(eq(treatments.id, id), eq(treatments.clinicId, CLINIC_ID)));
       } else if (entityType === 'labOrder') {
-        await tx.delete(labOrders).where(and(eq(labOrders.id, id), eq(labOrders.clinicId, CLINIC_ID)));
+        await tx
+          .update(labOrders)
+          .set(softDeletePatch)
+          .where(and(eq(labOrders.id, id), eq(labOrders.clinicId, CLINIC_ID)));
       } else if (entityType === 'implant') {
-        await tx.delete(implantCases).where(and(eq(implantCases.id, id), eq(implantCases.clinicId, CLINIC_ID)));
+        await tx
+          .update(implantCases)
+          .set(softDeletePatch)
+          .where(and(eq(implantCases.id, id), eq(implantCases.clinicId, CLINIC_ID)));
       } else if (entityType === 'financial') {
-        await tx.delete(financialItems).where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
+        await tx
+          .update(financialItems)
+          .set(softDeletePatch)
+          .where(and(eq(financialItems.id, id), eq(financialItems.clinicId, CLINIC_ID)));
       } else if (entityType === 'inventory') {
-        await tx.delete(inventoryItems).where(and(eq(inventoryItems.id, id), eq(inventoryItems.clinicId, CLINIC_ID)));
+        await tx
+          .update(inventoryItems)
+          .set(softDeletePatch)
+          .where(and(eq(inventoryItems.id, id), eq(inventoryItems.clinicId, CLINIC_ID)));
       } else if (entityType === 'message') {
-        await tx.delete(clinicMessages).where(and(eq(clinicMessages.id, id), eq(clinicMessages.clinicId, CLINIC_ID)));
+        await tx
+          .update(clinicMessages)
+          .set(softDeletePatch)
+          .where(and(eq(clinicMessages.id, id), eq(clinicMessages.clinicId, CLINIC_ID)));
       } else if (entityType === 'reminder') {
-        await tx.delete(clinicReminders).where(and(eq(clinicReminders.id, id), eq(clinicReminders.clinicId, CLINIC_ID)));
+        await tx
+          .update(clinicReminders)
+          .set(softDeletePatch)
+          .where(and(eq(clinicReminders.id, id), eq(clinicReminders.clinicId, CLINIC_ID)));
       } else if (entityType === 'staff') {
         const targetStaff = await tx
           .select({ email: staffMembers.email })
@@ -2348,10 +2382,18 @@ export async function deleteEntitySql(params: {
         if (targetEmail && targetEmail === actorEmail.toLowerCase()) {
           throw new Error('FORBIDDEN_SELF_LOCKOUT');
         }
-        await tx.delete(staffMembers).where(and(eq(staffMembers.id, id), eq(staffMembers.clinicId, CLINIC_ID)));
+        await tx
+          .update(staffMembers)
+          .set({ active: false, updatedAt: now })
+          .where(and(eq(staffMembers.id, id), eq(staffMembers.clinicId, CLINIC_ID)));
       }
 
-      const action = entityType === 'patient' ? 'ARCHIVE_PATIENT' : 'DELETE';
+      const action =
+        entityType === 'patient'
+          ? 'ARCHIVE_PATIENT'
+          : entityType === 'staff'
+          ? 'DEACTIVATE_STAFF'
+          : 'SOFT_DELETE';
       await tx.insert(auditLogs).values({
         clinicId: CLINIC_ID,
         actorUid,
@@ -2367,7 +2409,7 @@ export async function deleteEntitySql(params: {
         action,
         entityType,
         entityId: id,
-        payload: { id, entityType, action },
+        payload: { id, entityType, action, reason: cleanReason },
       });
     });
     return await getClinicRevision();
