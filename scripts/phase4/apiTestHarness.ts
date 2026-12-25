@@ -92,6 +92,8 @@ CREATE TABLE appointments (
   date_key TEXT NOT NULL,
   time TEXT NOT NULL,
   duration_min INTEGER NOT NULL DEFAULT 45,
+  start_at TIMESTAMPTZ,
+  end_at TIMESTAMPTZ,
   reason TEXT NOT NULL DEFAULT '',
   tooth_palmer TEXT NOT NULL DEFAULT '',
   session_step TEXT NOT NULL DEFAULT '',

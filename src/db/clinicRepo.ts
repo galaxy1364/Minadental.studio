@@ -65,6 +65,7 @@ import {
   validatePatientDomainRules,
   validateTreatmentDomainRules,
 } from '../domain/clinicRules.ts';
+import { jalaliToGregorian, parseJalaliKey } from '../utils/jalali.ts';
 import { validateStateTransition } from '../domain/stateMachines.ts';
 import type {
   Appointment,
@@ -1673,6 +1674,12 @@ export async function upsertEntitySql(params: {
           }
         }
 
+        const { jy, jm, jd } = parseJalaliKey(dateKey);
+        const { gy, gm, gd } = jalaliToGregorian(jy, jm, jd);
+        const pad2 = (n: number) => String(n).padStart(2, '0');
+        const startAt = new Date(`${gy}-${pad2(gm)}-${pad2(gd)}T${pad2(hh)}:${pad2(mm)}:00+03:30`);
+        const endAt = new Date(startAt.getTime() + durationVal * 60_000);
+
         const aptPayload = {
           id: String(a.id),
           clinicId: CLINIC_ID,
@@ -1684,6 +1691,8 @@ export async function upsertEntitySql(params: {
           dateKey,
           time: timeStr,
           durationMin: durationVal,
+          startAt,
+          endAt,
           reason: String(a.reason || ''),
           toothPalmer: String(a.toothPalmer || ''),
           sessionStep: String(a.sessionStep || ''),
@@ -1707,6 +1716,8 @@ export async function upsertEntitySql(params: {
               dateKey: aptPayload.dateKey,
               time: aptPayload.time,
               durationMin: aptPayload.durationMin,
+              startAt: aptPayload.startAt,
+              endAt: aptPayload.endAt,
               reason: aptPayload.reason,
               toothPalmer: aptPayload.toothPalmer,
               sessionStep: aptPayload.sessionStep,
