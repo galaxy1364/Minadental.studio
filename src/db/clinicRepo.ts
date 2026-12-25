@@ -1200,11 +1200,23 @@ export async function getPatientDossierSql(patientId: string) {
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(patientAttachments)
-      .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, cleanId))),
+      .where(
+        and(
+          eq(patientAttachments.clinicId, CLINIC_ID),
+          eq(patientAttachments.patientId, cleanId),
+          isNull(patientAttachments.archivedAt)
+        )
+      ),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(patientConsents)
-      .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, cleanId))),
+      .where(
+        and(
+          eq(patientConsents.clinicId, CLINIC_ID),
+          eq(patientConsents.patientId, cleanId),
+          isNull(patientConsents.archivedAt)
+        )
+      ),
   ]);
 
   return {
@@ -3286,7 +3298,13 @@ export async function listPatientAttachmentsSql(patientId: string): Promise<Pati
   const rows = await db
     .select()
     .from(patientAttachments)
-    .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.patientId, patientId)))
+    .where(
+      and(
+        eq(patientAttachments.clinicId, CLINIC_ID),
+        eq(patientAttachments.patientId, patientId),
+        isNull(patientAttachments.archivedAt)
+      )
+    )
     .orderBy(desc(patientAttachments.updatedAt))
     .limit(100);
 
@@ -3377,30 +3395,40 @@ export async function deletePatientAttachmentSql(params: {
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
+  reason?: string;
 }) {
   if (!isClinicAdmin(params.ctx)) {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
+  const cleanReason = String(params.reason || '').trim().slice(0, 300) || 'بایگانی پیوست توسط مدیر کلینیک';
   await ensureExtendedPatientTables();
   await db.transaction(async (tx) => {
+    const now = new Date();
+    // ZERO HARD DELETE POLICY: preserve clinical imaging/attachments forever with actor & reason metadata.
     await tx
-      .delete(patientAttachments)
+      .update(patientAttachments)
+      .set({
+        archivedAt: now,
+        deletedByUid: params.actorUid,
+        deleteReason: cleanReason,
+        updatedAt: now,
+      })
       .where(and(eq(patientAttachments.clinicId, CLINIC_ID), eq(patientAttachments.id, params.id)));
     await tx.insert(auditLogs).values({
       clinicId: CLINIC_ID,
       actorUid: params.actorUid,
       actorEmail: params.actorEmail,
-      action: 'DELETE',
+      action: 'SOFT_DELETE',
       entityType: 'patientAttachment',
       entityId: params.id,
     });
     await appendAuditHashChainTx(tx, {
       actorUid: params.actorUid,
       actorEmail: params.actorEmail,
-      action: 'DELETE',
+      action: 'SOFT_DELETE',
       entityType: 'patientAttachment',
       entityId: params.id,
-      payload: { id: params.id },
+      payload: { id: params.id, reason: cleanReason },
     });
   });
   return await getClinicRevision();
@@ -3594,7 +3622,13 @@ export async function listPatientConsentsSql(
   const rows = await db
     .select()
     .from(patientConsents)
-    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.patientId, patientId)))
+    .where(
+      and(
+        eq(patientConsents.clinicId, CLINIC_ID),
+        eq(patientConsents.patientId, patientId),
+        isNull(patientConsents.archivedAt)
+      )
+    )
     .orderBy(desc(patientConsents.updatedAt))
     .limit(50);
 
@@ -3791,7 +3825,7 @@ export async function getPublicConsentByTokenSql(token: string) {
   const rows = await db
     .select()
     .from(patientConsents)
-    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.token, cleanToken)))
+    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.token, cleanToken), isNull(patientConsents.archivedAt)))
     .limit(1);
 
   const r = rows[0];
@@ -3874,7 +3908,7 @@ export async function submitPublicConsentSql(params: {
   const rows = await db
     .select()
     .from(patientConsents)
-    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.token, cleanToken)))
+    .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.token, cleanToken), isNull(patientConsents.archivedAt)))
     .limit(1);
 
   const r = rows[0];
@@ -4055,10 +4089,12 @@ export async function deletePatientConsentSql(params: {
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
+  reason?: string;
 }) {
   if (!isClinicAdmin(params.ctx)) {
     throw new Error('FORBIDDEN_ADMIN_ONLY_DELETE');
   }
+  const cleanReason = String(params.reason || '').trim().slice(0, 300) || 'بایگانی رضایت‌نامه توسط مدیر کلینیک';
   await ensureExtendedPatientTables();
   const existingRows = await db
     .select({ id: patientConsents.id, status: patientConsents.status })
@@ -4072,24 +4108,32 @@ export async function deletePatientConsentSql(params: {
   }
 
   await db.transaction(async (tx) => {
+    const now = new Date();
+    // ZERO HARD DELETE POLICY: preserve even unsigned consent drafts forever with actor & reason metadata.
     await tx
-      .delete(patientConsents)
+      .update(patientConsents)
+      .set({
+        archivedAt: now,
+        deletedByUid: params.actorUid,
+        deleteReason: cleanReason,
+        updatedAt: now,
+      })
       .where(and(eq(patientConsents.clinicId, CLINIC_ID), eq(patientConsents.id, params.id)));
     await tx.insert(auditLogs).values({
       clinicId: CLINIC_ID,
       actorUid: params.actorUid,
       actorEmail: params.actorEmail,
-      action: 'DELETE',
+      action: 'SOFT_DELETE',
       entityType: 'patientConsent',
       entityId: params.id,
     });
     await appendAuditHashChainTx(tx, {
       actorUid: params.actorUid,
       actorEmail: params.actorEmail,
-      action: 'DELETE',
+      action: 'SOFT_DELETE',
       entityType: 'patientConsent',
       entityId: params.id,
-      payload: { id: params.id },
+      payload: { id: params.id, reason: cleanReason },
     });
   });
   return await getClinicRevision();
