@@ -70,17 +70,17 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
       <div className="rounded-[20px] bg-teal-950 text-white p-3 space-y-2.5">
         <div className="grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
           <div>
-            <span className="block text-[10px] text-teal-200/80 font-bold">جمع کل هزینه</span>
+            <span className="block text-[11px] text-teal-200/80 font-bold">جمع کل هزینه</span>
             <span className="font-black block mt-0.5">{formatToman(ledger.totalCharges)}</span>
           </div>
           <div>
-            <span className="block text-[10px] text-emerald-300 font-bold">جمع کل پرداختی</span>
+            <span className="block text-[11px] text-emerald-300 font-bold">جمع کل پرداختی</span>
             <span className="font-black text-emerald-300 block mt-0.5">
               {formatToman(ledger.totalPayments)}
             </span>
           </div>
           <div>
-            <span className="block text-[10px] text-slate-300 font-bold">
+            <span className="block text-[11px] text-slate-300 font-bold">
               {ledger.finalBalance < 0 ? 'بستانکار' : 'مانده فعلی'}
             </span>
             <span
@@ -108,7 +108,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                 triggerHaptic('selection');
                 setViewMode('daily');
               }}
-              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black flex items-center gap-1 transition ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition ${
                 viewMode === 'daily'
                   ? 'bg-white text-teal-950 shadow-xs'
                   : 'text-teal-100 hover:text-white'
@@ -123,7 +123,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                 triggerHaptic('selection');
                 setViewMode('table');
               }}
-              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black flex items-center gap-1 transition ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 transition ${
                 viewMode === 'table'
                   ? 'bg-white text-teal-950 shadow-xs'
                   : 'text-teal-100 hover:text-white'
@@ -141,7 +141,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                 triggerHaptic('selection');
                 setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
               }}
-              className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-[10px] font-black text-teal-100 flex items-center gap-1 transition"
+              className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-black text-teal-100 flex items-center gap-1 transition"
             >
               <ArrowDownUp className="w-3 h-3" />
               {sortOrder === 'desc' ? 'جدید به قدیم' : 'قدیم به جدید'}
@@ -153,7 +153,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                   triggerHaptic('light');
                   onPrint();
                 }}
-                className="px-2.5 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-[10px] font-black flex items-center gap-1 transition"
+                className="px-2.5 py-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white text-[11px] font-black flex items-center gap-1 transition"
                 title={
                   patientName
                     ? `چاپ صورت‌حساب ${patientName}${fileNumber ? ` (${fileNumber})` : ''}`
@@ -197,7 +197,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                     </div>
                   )}
                 </div>
-                <span className="text-[10px] font-black text-slate-500">
+                <span className="text-[11px] font-black text-slate-500">
                   {toPersianDigits(day.entries.length)} ردیف در این روز
                 </span>
               </div>
@@ -205,13 +205,13 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
               {/* Daily summary KPIs: Charges today | Paid today | Balance on that exact day */}
               <div className="px-3.5 py-2.5 grid grid-cols-3 gap-1.5 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 text-[11px] tabular-nums">
                 <div className="rounded-xl bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5">
-                  <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400">هزینه آن روز</span>
+                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">هزینه آن روز</span>
                   <span className="font-black text-slate-900 dark:text-slate-50">
                     {day.dayCharges > 0 ? formatToman(day.dayCharges) : '—'}
                   </span>
                 </div>
                 <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 px-2.5 py-1.5">
-                  <span className="block text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">پرداختی آن روز</span>
+                  <span className="block text-[11px] font-bold text-emerald-700 dark:text-emerald-300">پرداختی آن روز</span>
                   <span className="font-black text-emerald-700 dark:text-emerald-300">
                     {day.dayPaid > 0 ? formatToman(day.dayPaid) : '۰ تومان'}
                   </span>
@@ -225,7 +225,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                       : 'bg-emerald-50 dark:bg-emerald-950/40'
                   }`}
                 >
-                  <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400">مانده آن روز</span>
+                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">مانده آن روز</span>
                   <span
                     className={`font-black ${
                       day.endOfDayBalance > 0
@@ -254,7 +254,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
-                          className={`px-1.5 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${
+                          className={`px-1.5 py-0.5 rounded-lg text-[11px] font-black shrink-0 ${
                             row.kind === 'treatment'
                               ? 'bg-violet-100 text-violet-700'
                               : row.kind === 'check_cleared'
@@ -273,24 +273,24 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                         )}
                         <p className="text-xs font-black text-slate-900">{row.title}</p>
                       </div>
-                      <p className="text-[10.5px] font-bold text-slate-500">
+                      <p className="text-[11px] font-bold text-slate-500">
                         {row.doctorName}
                         {row.notes ? ` · ${row.notes}` : ''}
                       </p>
                     </div>
                     <div className="text-left shrink-0 tabular-nums space-y-0.5">
                       {row.debit > 0 && (
-                        <p className="text-[10.5px] font-black text-slate-800">
+                        <p className="text-[11px] font-black text-slate-800">
                           +{formatToman(row.debit)}
                         </p>
                       )}
                       {row.credit > 0 && (
-                        <p className="text-[10.5px] font-black text-emerald-700">
+                        <p className="text-[11px] font-black text-emerald-700">
                           −{formatToman(row.credit)} پرداخت
                         </p>
                       )}
                       <p
-                        className={`text-[10px] font-extrabold ${
+                        className={`text-[11px] font-extrabold ${
                           row.runningBalance > 0
                             ? 'text-rose-600'
                             : row.runningBalance < 0
@@ -342,7 +342,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                     </td>
                     <td className="py-2 px-2.5">
                       <p className="font-black text-slate-900">{row.title}</p>
-                      <p className="text-[10px] font-bold text-slate-500">
+                      <p className="text-[11px] font-bold text-slate-500">
                         {row.doctorName}
                         {row.notes ? ` · ${row.notes}` : ''}
                       </p>
@@ -645,11 +645,11 @@ export const PatientFinancialHistoryDirectory: React.FC<
                           <p className="text-xs sm:text-sm font-black text-slate-900 truncate">
                             {patient.fullName}
                           </p>
-                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-black tabular-nums">
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-black tabular-nums">
                             پرونده {toPersianDigits(patient.fileNumber)}
                           </span>
                         </div>
-                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
                           <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
                             {toPersianDigits(patient.phone)}
                           </span>
@@ -669,7 +669,7 @@ export const PatientFinancialHistoryDirectory: React.FC<
 
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black tabular-nums ${
+                        className={`px-2.5 py-1 rounded-xl text-[11px] font-black tabular-nums ${
                           ledger.finalBalance > 0
                             ? 'bg-rose-50 text-rose-700'
                             : ledger.finalBalance < 0
@@ -692,17 +692,17 @@ export const PatientFinancialHistoryDirectory: React.FC<
                   </div>
 
                   {/* Quick mini summary row */}
-                  <div className="grid grid-cols-3 gap-1.5 mt-2.5 pt-2.5 border-t border-slate-100 text-[10.5px] tabular-nums">
+                  <div className="grid grid-cols-3 gap-1.5 mt-2.5 pt-2.5 border-t border-slate-100 text-[11px] tabular-nums">
                     <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                      <span className="block text-[10px] text-slate-400 font-bold">کل کارکرد</span>
+                      <span className="block text-[11px] text-slate-400 font-bold">کل کارکرد</span>
                       <span className="font-black text-slate-800">{formatToman(ledger.totalCharges)}</span>
                     </div>
                     <div className="rounded-xl bg-emerald-50/70 px-2 py-1.5">
-                      <span className="block text-[10px] text-emerald-700 font-bold">کل پرداختی</span>
+                      <span className="block text-[11px] text-emerald-700 font-bold">کل پرداختی</span>
                       <span className="font-black text-emerald-700">{formatToman(ledger.totalPayments)}</span>
                     </div>
                     <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                      <span className="block text-[10px] text-slate-400 font-bold">تعداد ردیف</span>
+                      <span className="block text-[11px] text-slate-400 font-bold">تعداد ردیف</span>
                       <span className="font-black text-slate-800">
                         {toPersianDigits(ledger.chronological.length)} مورد
                       </span>

@@ -226,7 +226,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
                 ({perfRangeText})
               </span>
             </div>
@@ -266,17 +266,17 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
 
         <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-center tabular-nums">
           <div>
-            <span className="text-[10.5px] text-violet-200 block">تعداد درمان</span>
+            <span className="text-[11px] text-violet-200 block">تعداد درمان</span>
             <strong className="text-sm font-black">{toPersianDigits(activePerfSummary.count)}</strong>
           </div>
           <div>
-            <span className="text-[10.5px] text-emerald-200 block">تکمیل‌شده</span>
+            <span className="text-[11px] text-emerald-200 block">تکمیل‌شده</span>
             <strong className="text-sm font-black text-emerald-100">
               {toPersianDigits(activePerfSummary.completedCount)}
             </strong>
           </div>
           <div>
-            <span className="text-[10.5px] text-violet-200 block">در حال انجام</span>
+            <span className="text-[11px] text-violet-200 block">در حال انجام</span>
             <strong className="text-sm font-black">
               {toPersianDigits(activePerfSummary.inProgressCount)}
             </strong>
@@ -397,7 +397,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                       {doc.name}
                     </h4>
                     <span
-                      className={`px-2 py-0.5 rounded-md border text-[10px] font-black whitespace-nowrap ${
+                      className={`px-2 py-0.5 rounded-md border text-[11px] font-black whitespace-nowrap ${
                         remainingPayableToDoctor === 0
                           ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300'
                           : doctorPaidOut > 0
@@ -489,7 +489,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                   </span>
                 </div>
                 {patientDebtToClinicOnDocWorks > 0 && (
-                  <div className="flex items-center justify-between pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[10.5px]">
+                  <div className="flex items-center justify-between pt-1 border-t border-dashed border-slate-200 dark:border-slate-700 text-[11px]">
                     <span className="text-slate-500 dark:text-slate-400">
                       بدهی بیماران به مطب (مختص مطب · بدون کسر از پزشک)
                     </span>
@@ -550,7 +550,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                           {po.bankAccountName ? ` (${po.bankAccountName})` : ''}
                         </span>
                         {po.notes && (
-                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block truncate">
+                          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block truncate">
                             {po.notes}
                           </span>
                         )}
@@ -607,7 +607,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
               {isDocLabOpen && (
                 <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 p-2.5 space-y-2.5 text-[11px]">
                   <div className="rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200/80 dark:border-violet-800/70 p-2.5 space-y-0.5 tabular-nums">
-                    <span className="block text-[10px] font-black text-violet-700 dark:text-violet-300">
+                    <span className="block text-[11px] font-black text-violet-700 dark:text-violet-300">
                       طریقه محاسبه سهم ({perfRangeText}):
                     </span>
                     <span className="block font-bold text-violet-950 dark:text-violet-100 leading-relaxed">
@@ -637,14 +637,14 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                                   {t.patientName}
                                 </span>
                               </div>
-                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
                                 {formatJalaliDisplay(t.dateKey)}
                               </span>
                             </div>
-                            <p className="text-[10.5px] font-bold text-slate-700 dark:text-slate-300">
+                            <p className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                               {formatted.fullTitle}
                             </p>
-                            <div className="pt-1 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[10.5px] font-bold">
+                            <div className="pt-1 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] font-bold">
                               <div className="flex items-center justify-between">
                                 <span className="text-slate-500 dark:text-slate-400">مبلغ کل</span>
                                 <span className="font-black text-slate-800 dark:text-slate-100">
@@ -695,11 +695,11 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                                 {ord.patientName}
                               </span>
                             </div>
-                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 shrink-0">
+                            <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 shrink-0">
                               {ord.labName} · {formatJalaliDisplay(ord.sendDateKey)}
                             </span>
                           </div>
-                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[10.5px] font-bold">
+                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[11px] font-bold">
                             <div className="flex items-center justify-between">
                               <span className="text-slate-500 dark:text-slate-400">هزینه لابراتوار</span>
                               <span className="font-black text-pink-600 dark:text-pink-400">
@@ -731,7 +731,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                               · {il.title}
                             </span>
                           </div>
-                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[10.5px] font-bold">
+                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[11px] font-bold">
                             <div className="flex items-center justify-between">
                               <span className="text-slate-500 dark:text-slate-400">هزینه لابراتوار</span>
                               <span className="font-black text-pink-600 dark:text-pink-400">
@@ -769,11 +769,11 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                                 {impItem.patientName} · {impItem.row.item.title}
                               </span>
                             </div>
-                            <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 shrink-0">
+                            <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 shrink-0">
                               {formatJalaliDisplay(impItem.row.item.dateKey)}
                             </span>
                           </div>
-                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[10.5px] font-bold">
+                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5 text-[11px] font-bold">
                             <div className="flex items-center justify-between">
                               <span className="text-slate-500 dark:text-slate-400">تعرفه</span>
                               <span className="font-black text-cyan-700 dark:text-cyan-300">
@@ -875,13 +875,13 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                     <span className="text-xs font-black text-slate-900 dark:text-slate-100 block truncate">
                       صورت‌حساب و تسویه ماهانه لابراتوار ({perfScope === 'month' ? perfMonthLabel : 'کل دوره'})
                     </span>
-                    <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 block tabular-nums">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block tabular-nums">
                       {perfRangeText} · {toPersianDigits(stats.orders.length)} سفارش
                     </span>
                   </div>
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded-md border text-[10px] font-black whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-0.5 rounded-md border text-[11px] font-black whitespace-nowrap shrink-0 ${
                     isLabSettled
                       ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300'
                       : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300'
@@ -893,7 +893,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
 
               <div className="rounded-xl bg-pink-50/60 dark:bg-pink-950/35 border border-pink-100 dark:border-pink-800/60 p-2.5 grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
                 <div>
-                  <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
                     جمع کل
                   </span>
                   <strong className="font-black text-slate-900 dark:text-slate-100">
@@ -901,7 +901,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                   </strong>
                 </div>
                 <div>
-                  <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
                     پرداخت‌شده
                   </span>
                   <strong className="font-black text-emerald-700 dark:text-emerald-300">
@@ -909,7 +909,7 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                   </strong>
                 </div>
                 <div>
-                  <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
                     مانده بدهی
                   </span>
                   <strong

@@ -370,7 +370,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
             <h4 className="text-xs font-black text-slate-900 truncate">
               چارت تخصصی ۵ سطحی و اندودنتیکس
             </h4>
-            <p className="text-[10px] font-bold text-slate-500">
+            <p className="text-[11px] font-bold text-slate-500">
               {totalMarkedSurfaces.length > 0
                 ? `${toPersianDigits(totalMarkedSurfaces.length)} دندان سطوح ثبت‌شده`
                 : 'بدون سطوح علامت‌گذاری‌شده'}
@@ -450,11 +450,11 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
           {/* Interactive 5-Surface SVG Diagram + Surface Buttons */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center rounded-2xl bg-slate-50/90 border border-slate-200/70 p-3">
             <div className="flex flex-col items-center justify-center">
-              <div className="text-[10px] font-bold text-slate-500 mb-1">
+              <div className="text-[11px] font-bold text-slate-500 mb-1">
                 {isUpper ? 'باکال (بالا)' : 'لینگوال (بالا)'}
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold text-slate-500">
+                <span className="text-[11px] font-bold text-slate-500">
                   {sectorSurfaceKeys.left}
                 </span>
                 <svg
@@ -616,11 +616,11 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     );
                   })()}
                 </svg>
-                <span className="text-[10px] font-bold text-slate-500">
+                <span className="text-[11px] font-bold text-slate-500">
                   {sectorSurfaceKeys.right}
                 </span>
               </div>
-              <div className="text-[10px] font-bold text-slate-500 mt-1">
+              <div className="text-[11px] font-bold text-slate-500 mt-1">
                 {isUpper ? 'پالاتال (پایین)' : 'باکال (پایین)'}
               </div>
             </div>
@@ -638,7 +638,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     className="w-full rounded-xl bg-white border border-slate-200/80 hover:border-sky-300 px-3 py-1.5 flex items-center justify-between text-xs transition"
                   >
                     <span className="font-black text-slate-800">{SURFACE_LABELS_FA[key]}</span>
-                    <span className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black ${cond.badgeCls}`}>
+                    <span className={`px-2 py-0.5 rounded-lg text-[11px] font-black ${cond.badgeCls}`}>
                       {cond.label}
                     </span>
                   </button>
@@ -667,7 +667,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                 return (
                   <span
                     key={code}
-                    className="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200/80 text-[10.5px] font-black text-sky-900 whitespace-nowrap shrink-0"
+                    className="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200/80 text-[11px] font-black text-sky-900 whitespace-nowrap shrink-0"
                   >
                     {formatPalmerUnicode(code)} ({summary})
                   </span>
@@ -693,7 +693,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 تشخیص پالپ / پری‌اپیکال
               </label>
               <div className="flex items-center gap-1.5">
@@ -716,7 +716,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
               </div>
             </div>
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 تست وایتالیتی و دق (Vitality / Percussion)
               </label>
               <input
@@ -745,7 +745,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                       triggerHaptic('selection');
                       setCanals(suggestDefaultCanalsForPalmer(toothPalmer));
                     }}
-                    className="px-2 py-1 rounded-lg bg-white border border-purple-200 text-purple-700 text-[10.5px] font-black"
+                    className="px-2 py-1 rounded-lg bg-white border border-purple-200 text-purple-700 text-[11px] font-black"
                   >
                     چیدمان پیش‌فرض دندان
                   </button>
@@ -764,7 +764,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                         },
                       ]);
                     }}
-                    className="px-2 py-1 rounded-lg bg-purple-600 text-white text-[10.5px] font-black inline-flex items-center gap-1"
+                    className="px-2 py-1 rounded-lg bg-purple-600 text-white text-[11px] font-black inline-flex items-center gap-1"
                   >
                     <Plus className="w-3 h-3" />
                     کانال
@@ -780,7 +780,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                   className="rounded-xl bg-white border border-purple-100 p-2 grid grid-cols-12 gap-1.5 items-center"
                 >
                   <div className="col-span-3 sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-400">کانال</label>
+                    <label className="block text-[11px] font-bold text-slate-400">کانال</label>
                     <input
                       type="text"
                       value={canal.canalName}
@@ -794,7 +794,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     />
                   </div>
                   <div className="col-span-3 sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-400">WL (mm)</label>
+                    <label className="block text-[11px] font-bold text-slate-400">WL (mm)</label>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -815,7 +815,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     />
                   </div>
                   <div className="col-span-6 sm:col-span-3">
-                    <label className="block text-[10px] font-bold text-slate-400">نقطه مرجع</label>
+                    <label className="block text-[11px] font-bold text-slate-400">نقطه مرجع</label>
                     <input
                       type="text"
                       value={canal.referencePoint || ''}
@@ -832,14 +832,14 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     />
                   </div>
                   <div className="col-span-5 sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-400">MAF / Taper</label>
+                    <label className="block text-[11px] font-bold text-slate-400">MAF / Taper</label>
                     <RadioSelectField
                       title="سایز MAF / Taper"
                       value={canal.mafSize || '25/.06'}
                       disabled={!canEdit}
                       accentHex="#7C3AED"
                       stackLevel={2}
-                      className="w-full rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-1.5 py-1 text-[10.5px] font-black text-slate-900 dark:text-slate-100 dir-ltr"
+                      className="w-full rounded-lg bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-1.5 py-1 text-[11px] font-black text-slate-900 dark:text-slate-100 dir-ltr"
                       options={[
                         ...MAF_PRESETS.map((m) => ({ value: m, label: m })),
                         ...(canal.mafSize && !MAF_PRESETS.includes(canal.mafSize)
@@ -854,7 +854,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                     />
                   </div>
                   <div className="col-span-5 sm:col-span-2">
-                    <label className="block text-[10px] font-bold text-slate-400">Obturation</label>
+                    <label className="block text-[11px] font-bold text-slate-400">Obturation</label>
                     <input
                       type="text"
                       value={canal.obturationSize || ''}
@@ -867,7 +867,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                         )
                       }
                       placeholder="25/.06 GP"
-                      className="w-full rounded-lg bg-slate-50 border border-slate-200 px-1.5 py-1 text-[10.5px] font-bold dir-ltr"
+                      className="w-full rounded-lg bg-slate-50 border border-slate-200 px-1.5 py-1 text-[11px] font-bold dir-ltr"
                     />
                   </div>
                   <div className="col-span-2 sm:col-span-1 flex justify-end pt-3">
@@ -892,7 +892,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
           {/* Protocol Details */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-500 mb-1 flex items-center gap-1">
+              <label className="block text-[11px] font-bold text-slate-500 mb-1 flex items-center gap-1">
                 <Droplets className="w-3 h-3 text-sky-600" />
                 محلول شستشو
               </label>
@@ -908,7 +908,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 داروی داخل کانالی
               </label>
               <RadioSelectField
@@ -923,7 +923,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+              <label className="block text-[11px] font-bold text-slate-500 mb-1">
                 تکنیک آبچوریشن و سیلر
               </label>
               <RadioSelectField
@@ -961,7 +961,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
               />
             </label>
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">تعداد جلسات</label>
+              <label className="block text-[11px] font-bold text-slate-500 mb-0.5">تعداد جلسات</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -1041,7 +1041,7 @@ export const ToothSurfaceEndoPanel: React.FC<ToothSurfaceEndoPanelProps> = ({
                 return (
                   <span
                     key={code}
-                    className="px-2.5 py-1 rounded-xl bg-purple-50 border border-purple-200/80 text-[10.5px] font-black text-purple-900 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                    className="px-2.5 py-1 rounded-xl bg-purple-50 border border-purple-200/80 text-[11px] font-black text-purple-900 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
                   >
                     <Activity className="w-3 h-3 text-purple-600" />
                     {formatPalmerUnicode(code)}: {toPersianDigits(rec?.canals?.length || 0)} کانال
