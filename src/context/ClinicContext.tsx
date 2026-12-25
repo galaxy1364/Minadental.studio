@@ -40,7 +40,10 @@ import {
   validateAppointmentMandatoryFields,
   validateFinancialDomainRules,
   validateImplantDomainRules,
+  validateInventoryDomainRules,
+  validateLabOrderDomainRules,
   validatePatientDomainRules,
+  validateTreatmentDomainRules,
 } from '../domain/clinicRules';
 import {
   detectAppointmentRadiographyRequirement,
@@ -3625,6 +3628,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               recordedAtIso: prevItem?.recordedAtIso ?? input.recordedAtIso ?? new Date().toISOString(),
             };
 
+      const trtValidation = validateTreatmentDomainRules(effectiveRecord, {
+        isAdmin: isAdminUser || hasPermission('edit_locked_prices'),
+        maxSecretaryDiscountPercent: 10,
+      });
+      if (!trtValidation.ok) {
+        throw new Error(`${trtValidation.code}: ${trtValidation.message}`);
+      }
+
       const trtStatusLabels: Record<Treatment['status'], string> = {
         planned: 'طرح درمان',
         in_progress: 'در حال انجام',
@@ -3844,6 +3855,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: input.id ?? genId('lab'),
         stageHistory: nextHistory.slice(-20),
       };
+      const labValidation = validateLabOrderDomainRules(record);
+      if (!labValidation.ok) {
+        throw new Error(`${labValidation.code}: ${labValidation.message}`);
+      }
       const labStages: Record<LabOrder['stage'], string> = {
         impression: '۱. قالب‌گیری شده',
         sent: '۲. ارسال به لابراتوار',
@@ -4449,6 +4464,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const existing = inventory.find((i) => i.id === input.id);
       const record: InventoryItem = { ...input, id: input.id ?? genId('inv') };
+      const invValidation = validateInventoryDomainRules(record);
+      if (!invValidation.ok) {
+        throw new Error(`${invValidation.code}: ${invValidation.message}`);
+      }
       const invTitle = isNew
         ? `ثبت کالای جدید در انبار (${record.name})`
         : `تغییر موجودی / ویرایش کالای انبار (${record.name})`;
