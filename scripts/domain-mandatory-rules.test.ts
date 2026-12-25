@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  validateAppointmentMandatoryFields,
   validateImplantDomainRules,
   validatePatientDomainRules,
 } from '../src/domain/clinicRules.ts';
@@ -54,5 +55,68 @@ test('MD-DOM-IMP-02: rejects missing patientId, missing brand, invalid Jalali da
   assert.equal(
     validateImplantDomainRules({ patientId: 'pat-1', patientName: 'سارا', brand: 'Osstem', totalCost: 1250.5 }).ok,
     false
+  );
+});
+
+test('MD-DOM-APT-01: accepts valid active appointment with Persian digits and mandatory patient/doctor/unit', () => {
+  const res = validateAppointmentMandatoryFields({
+    patientName: 'رضا احمدی',
+    doctorName: 'دکتر کریمی',
+    unitName: 'یونیت ۱',
+    dateKey: '۱۴۰۵-۱۰-۰۴',
+    time: '۱۰:۳۰',
+    status: 'scheduled',
+  });
+  assert.equal(res.ok, true);
+  if (res.ok) {
+    assert.equal(res.normalizedDateKey, '1405-10-04');
+    assert.equal(res.normalizedTime, '10:30');
+  }
+});
+
+test('MD-DOM-APT-02: rejects active appointment missing patient/doctor/unit while allowing cancelled status without chair', () => {
+  assert.equal(
+    validateAppointmentMandatoryFields({
+      patientName: '',
+      doctorName: 'دکتر کریمی',
+      unitName: 'یونیت ۱',
+      dateKey: '1405-10-04',
+      time: '10:30',
+      status: 'scheduled',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateAppointmentMandatoryFields({
+      patientName: 'رضا احمدی',
+      doctorName: '',
+      unitName: 'یونیت ۱',
+      dateKey: '1405-10-04',
+      time: '10:30',
+      status: 'scheduled',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateAppointmentMandatoryFields({
+      patientName: 'رضا احمدی',
+      doctorName: 'دکتر کریمی',
+      unitName: '',
+      dateKey: '1405-10-04',
+      time: '10:30',
+      status: 'scheduled',
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateAppointmentMandatoryFields({
+      patientName: '',
+      doctorName: '',
+      unitName: '',
+      dateKey: '1405-10-04',
+      time: '10:30',
+      status: 'cancelled',
+    }).ok,
+    true
   );
 });

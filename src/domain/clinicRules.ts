@@ -751,6 +751,64 @@ export function validateImplantDomainRules(input: DomainImplantCandidate): Impla
   return { ok: true };
 }
 
+export interface DomainAppointmentMandatoryCandidate {
+  patientName?: string;
+  patientPhone?: string;
+  doctorName?: string;
+  unitName?: string;
+  dateKey?: string;
+  time?: string;
+  status?: string;
+}
+
+export type AppointmentMandatoryRuleResult =
+  | { ok: true; normalizedDateKey: string; normalizedTime: string }
+  | { ok: false; code: 'INVALID_APPOINTMENT_MANDATORY'; message: string };
+
+/**
+ * Enforces Iranian clinic reception mandatory fields for active appointments:
+ * patientName, doctorName, unitName, valid Jalali dateKey, and valid HH:MM time.
+ * Inactive statuses (cancelled / no_show / waitlist) skip chair/doctor requirements.
+ */
+export function validateAppointmentMandatoryFields(
+  candidate: DomainAppointmentMandatoryCandidate
+): AppointmentMandatoryRuleResult {
+  const normalizedDateKey = normalizeJalaliDateKey(String(candidate.dateKey || ''));
+  const normalizedTime = toAsciiDigitsPure(String(candidate.time || '').trim());
+  if (!isValidJalaliDateKeyPure(normalizedDateKey) || parseTimeToMinutesPure(normalizedTime) < 0) {
+    return {
+      ok: false,
+      code: 'INVALID_APPOINTMENT_MANDATORY',
+      message: 'تاریخ شمسی و ساعت نوبت باید به فرمت معتبر وارد شوند.',
+    };
+  }
+  if (!isAppointmentActiveStatus(candidate.status)) {
+    return { ok: true, normalizedDateKey, normalizedTime };
+  }
+  if (String(candidate.patientName || '').trim().length < 2) {
+    return {
+      ok: false,
+      code: 'INVALID_APPOINTMENT_MANDATORY',
+      message: 'نام و نام خانوادگی بیمار برای ثبت نوبت فعال الزامی است.',
+    };
+  }
+  if (String(candidate.doctorName || '').trim().length < 2) {
+    return {
+      ok: false,
+      code: 'INVALID_APPOINTMENT_MANDATORY',
+      message: 'انتخاب پزشک معالج برای ثبت نوبت فعال الزامی است.',
+    };
+  }
+  if (String(candidate.unitName || '').trim().length < 2) {
+    return {
+      ok: false,
+      code: 'INVALID_APPOINTMENT_MANDATORY',
+      message: 'انتخاب یونیت درمانی برای ثبت نوبت فعال الزامی است.',
+    };
+  }
+  return { ok: true, normalizedDateKey, normalizedTime };
+}
+
 /**
  * Validates client X-Idempotency-Key header format (safe ASCII token, 8..128 chars).
  */
