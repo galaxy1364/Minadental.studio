@@ -520,7 +520,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
     setErrorMsg('');
     try {
       if (cloudConnected) {
-        await deletePatientConsentSqlApi(c.id);
+        await deletePatientConsentSqlApi(c.id, undefined, 'بایگانی پیش‌نویس رضایت‌نامه توسط مدیر');
       }
       const next = consents.filter((x) => x.id !== c.id);
       setConsents(next);

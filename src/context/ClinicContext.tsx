@@ -3173,7 +3173,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           void refreshOutboxCount();
         } else {
           try {
-            const rev = await deleteSqlEntity(sqlType, id);
+            const rev = await deleteSqlEntity(sqlType, id, undefined, undefined, 'بایگانی رکورد توسط مدیر کلینیک');
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {

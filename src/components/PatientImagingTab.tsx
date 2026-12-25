@@ -254,7 +254,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
     setErrorMsg('');
     try {
       if (cloudConnected) {
-        await deletePatientAttachmentSqlApi(id);
+        await deletePatientAttachmentSqlApi(id, undefined, 'بایگانی تصویر یا پیوست توسط مدیر');
       }
       const next = items.filter((x) => x.id !== id);
       setItems(next);
