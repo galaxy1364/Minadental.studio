@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Inbox } from 'lucide-react';
 import { toPersianDigits } from '../utils/jalali';
+import { EmptyState } from './ui/EmptyState';
 
 interface PaginatedCardListProps<T> {
   items: T[];
@@ -32,16 +33,11 @@ export function PaginatedCardList<T>({
   if (items.length === 0) {
     if (emptyState) return <>{emptyState}</>;
     return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="rounded-[22px] bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 px-4 py-8 text-center"
-      >
-        <p className="text-xs font-black text-slate-700 dark:text-slate-200">موردی برای نمایش یافت نشد</p>
-        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-1">
-          فیلتر یا عبارت جستجو را تغییر دهید یا مورد جدید ثبت کنید.
-        </p>
-      </div>
+      <EmptyState
+        icon={<Inbox className="w-5 h-5" strokeWidth={1.75} />}
+        title="موردی برای نمایش یافت نشد"
+        description="فیلتر یا عبارت جستجو را تغییر دهید یا مورد جدید ثبت کنید."
+      />
     );
   }
 

@@ -674,7 +674,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             className={
               isKeyboardOpen
                 ? 'hidden'
-                : 'fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
+                : 'fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex lg:hidden justify-center pointer-events-none hide-on-keyboard'
             }
           >
             <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-[26px] px-1.5 py-1 select-none">

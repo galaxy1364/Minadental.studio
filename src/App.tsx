@@ -4,7 +4,9 @@ import { ClinicSplashScreen } from './components/ClinicSplashScreen';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { CallerBookPrefill } from './components/IncomingCallModal';
 import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
+import { DesktopSidebarRail } from './components/DesktopSidebarRail';
 import { TopAndBottomDock } from './components/TopAndBottomDock';
+import { CommandPalette } from './components/ui/CommandPalette';
 import { ClinicProvider, useClinic } from './context/ClinicContext';
 import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
 import { ModuleId } from './types/clinic';
@@ -227,8 +229,20 @@ const MinaDentalShell: React.FC = () => {
   const [incomingCallOpen, setIncomingCallOpen] = useState(false);
   const [incomingCallEvent, setIncomingCallEvent] = useState<CallerLifecycleEvent | null>(null);
   const [appointmentPrefill, setAppointmentPrefill] = useState<CallerBookPrefill | null>(null);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const navigateRef = useRef<(mod: ModuleId) => void>(() => {});
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Initialize global Caller ID bridge & Capacitor native bridge after mount
   useEffect(() => {
@@ -424,7 +438,16 @@ const MinaDentalShell: React.FC = () => {
         onPrefetch={prefetchModule}
       />
 
-      <main className="flex-1 min-h-0 overflow-hidden relative">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        <DesktopSidebarRail
+          activeModule={activeModule}
+          onNavigate={navigate}
+          onPrefetch={prefetchModule}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          canAccessModule={canAccessModule}
+        />
+
+        <main className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
         {/* Background Menu (Dashboard or More) stays mounted underneath opened full-screen modules */}
         <div
           ref={mainScrollRef}
@@ -542,6 +565,14 @@ const MinaDentalShell: React.FC = () => {
           </div>
         )}
       </main>
+      </div>
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onNavigate={navigate}
+        canAccessModule={canAccessModule}
+      />
 
       {incomingCallOpen && (
         <Suspense fallback={null}>
