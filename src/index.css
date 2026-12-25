@@ -94,7 +94,7 @@
   :root {
     --md-icon-scale: 1;
     --surface-base: #edf2f9;
-    --surface-elevated: rgba(255, 255, 255, 0.96);
+    --surface-elevated: #ffffff;
     --text-primary: #0f172a;
     --text-secondary: #475569;
     --border-subtle: rgba(148, 163, 184, 0.28);
@@ -102,7 +102,7 @@
 
   html.dark {
     --surface-base: #0b1220;
-    --surface-elevated: rgba(15, 23, 42, 0.94);
+    --surface-elevated: #0f172a;
     --text-primary: #f1f5f9;
     --text-secondary: #94a3b8;
     --border-subtle: rgba(148, 163, 184, 0.2);
