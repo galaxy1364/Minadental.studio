@@ -3698,6 +3698,9 @@ export async function createConsentRequestSql(params: {
     checkboxesAccepted: Boolean(sub),
     clinicTitleSnapshot,
     clinicPhoneSnapshot,
+    archivedAt: null,
+    deletedByUid: null,
+    deleteReason: null,
     updatedAt: new Date(),
   };
 
