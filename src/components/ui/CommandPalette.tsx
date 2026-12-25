@@ -130,7 +130,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onKeyDown={handleKeyDown}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="command-palette-title" className="sr-only">
@@ -157,7 +157,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           </button>
         </div>
 
-        <div role="listbox" aria-label="نتایج بخش‌ها" className="max-h-80 overflow-y-auto p-2 space-y-0.5">
+        <div role="listbox" aria-label="نتایج بخش‌ها" className="max-h-[380px] overflow-y-auto p-2 space-y-0.5">
           {filtered.length === 0 ? (
             <p className="py-8 text-center text-xs font-medium text-[var(--text-secondary)]">
               بخشی با این عبارت یافت نشد.
@@ -193,7 +193,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="px-4 py-2 border-t border-[var(--border-subtle)] bg-slate-50/70 dark:bg-slate-900/60 flex items-center justify-between text-xs text-[var(--text-secondary)]">
+        <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
           <span>جابه‌جایی با کلیدهای ↑ ↓ و تأیید با Enter</span>
           <kbd dir="ltr" className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-[var(--border-subtle)] font-mono text-[11px]">
             Esc
