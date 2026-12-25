@@ -279,7 +279,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
               <p className="text-xs font-black truncate">
                 {primaryMatch ? primaryMatch.fullName : toPersianDigits(callerPhone)}
               </p>
-              <p className="text-[10.5px] font-bold text-emerald-300 tabular-nums">
+              <p className="text-[11px] font-bold text-emerald-300 tabular-nums">
                 در حال مکالمه · {formatCallDuration(durationSec)}
               </p>
             </div>
@@ -368,7 +368,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                         ? 'تماس ورودی زنده (کالرآیدی)'
                         : 'کالرآیدی هوشمند مینادنتال'}
                     </h3>
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-slate-500">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
                       {phase === 'post_call' && durationSec > 0 && (
                         <span className="text-violet-700 font-black tabular-nums">
                           مدت {formatCallDuration(durationSec)} ·
@@ -525,7 +525,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <span className="text-[10.5px] font-extrabold text-emerald-700 flex items-center gap-1">
+                            <span className="text-[11px] font-extrabold text-emerald-700 flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                               بیمار شناسایی شد
                               {mp.familyRelation ? ` · ${mp.familyRelation}` : ''}
@@ -576,7 +576,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                               <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
                               <div className="text-[11px] min-w-0">
                                 <p className="font-black">بدهی فعال: {formatToman(totalDebt)}</p>
-                                <p className="text-[10px] font-bold text-red-600 truncate">
+                                <p className="text-[11px] font-bold text-red-600 truncate">
                                   درمان: {formatToman(trtDebt)} · چک/قسط: {formatToman(finDebt)}
                                 </p>
                               </div>
@@ -592,7 +592,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                                   preferredContext: 'debt',
                                 })
                               }
-                              className="px-2.5 py-1.5 rounded-xl bg-red-600 text-white text-[10.5px] font-extrabold flex items-center gap-1 shrink-0"
+                              className="px-2.5 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1 shrink-0"
                             >
                               <MessageSquareText className="w-3.5 h-3.5" />
                               پیامک
@@ -654,7 +654,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                       <History className="w-3.5 h-3.5 text-indigo-600" />
                       تاریخچه تماس‌های اخیر (ذخیره روی گوشی)
                     </span>
-                    <span className="text-[10px] font-bold text-slate-400">
+                    <span className="text-[11px] font-bold text-slate-400">
                       {toPersianDigits(callLogs.length)} تماس
                     </span>
                   </div>
@@ -672,7 +672,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                           <p className="text-xs font-black text-slate-800 truncate">
                             {log.matchedPatientName || toPersianDigits(log.phone)}
                           </p>
-                          <p className="text-[10px] font-bold text-slate-400 flex items-center gap-1 tabular-nums">
+                          <p className="text-[11px] font-bold text-slate-400 flex items-center gap-1 tabular-nums">
                             <Clock className="w-3 h-3" />
                             {formatPersianTimeHHMM(log.timestamp)}
                             {log.durationSec > 0 ? ` · ${formatCallDuration(log.durationSec)}` : ''}
@@ -691,7 +691,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
                             });
                             onClose();
                           }}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-[10.5px] font-black shrink-0"
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black shrink-0"
                         >
                           نوبت
                         </button>

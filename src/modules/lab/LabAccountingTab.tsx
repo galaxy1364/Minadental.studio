@@ -370,7 +370,7 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
               <p className="text-[12.5px] font-black text-slate-900 dark:text-slate-50 truncate">
                 {selectedMonthLabel}
               </p>
-              <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                 {periodRangeText} · {toPersianDigits(filteredSummary.totalOrdersCount)} سفارش
               </p>
             </div>
@@ -452,18 +452,18 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                         {partner.labName}
                       </h4>
                       {isSettled && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[10px] font-black whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-black whitespace-nowrap">
                           <CheckCircle2 className="w-3 h-3 shrink-0" />
                           <span>{periodScope === 'month' ? 'تسویه کامل ماه' : 'تسویه کامل'}</span>
                         </span>
                       )}
                       {isPartial && (
-                        <span className="px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[10px] font-black whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-black whitespace-nowrap">
                           تسویه جزئی
                         </span>
                       )}
                     </div>
-                    <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                       {toPersianDigits(partner.orders.length)} سفارش · {toPersianDigits(partner.activeCount)} فعال
                       {partner.overdueCount > 0
                         ? ` · ${toPersianDigits(partner.overdueCount)} تأخیردار`
@@ -489,7 +489,7 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                           ? 'تسویه کامل'
                           : 'بدون کارکرد'}
                       </span>
-                      <span className="block text-[10px] font-bold text-slate-400 whitespace-nowrap">
+                      <span className="block text-[11px] font-bold text-slate-400 whitespace-nowrap">
                         کل: {shortToman(partner.totalCost)}
                       </span>
                     </div>
@@ -582,7 +582,7 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                                 <PalmerBadge code={o.toothPalmer} accentHex="#EC4899" size="xs" />
                               ) : null}
                             </div>
-                            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                               {formatJalaliDisplay(o.sendDateKey || o.dueDateKey)} · {o.doctorName}
                               {o.unitCount && o.unitCount > 1
                                 ? ` · ${toPersianDigits(o.unitCount)} واحد`
@@ -606,12 +606,12 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                               <button
                                 type="button"
                                 onClick={() => void onSettleLabOrder(o)}
-                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black"
+                                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-black"
                               >
                                 تسویه
                               </button>
                             ) : (
-                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">
+                              <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-black">
                                 پرداخت شد
                               </span>
                             )}

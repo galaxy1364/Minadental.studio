@@ -419,7 +419,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
             <span className="text-xs font-black text-indigo-950">
               موجودی لحظه‌ای فیکسچرها (برند و سایز)
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[10.5px] font-black tabular-nums">
+            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[11px] font-black tabular-nums">
               کل مانده: {toPersianDigits(implantStockByBrand.reduce((s, g) => s + g.totalQty, 0))} عدد
             </span>
           </div>
@@ -434,7 +434,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     {g.brand}
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
                       g.lowStock
                         ? 'bg-rose-100 text-rose-700'
                         : 'bg-emerald-100 text-emerald-800'
@@ -447,7 +447,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   {g.sizes.map((sz) => (
                     <span
                       key={sz.size}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border tabular-nums ${
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border tabular-nums ${
                         sz.low
                           ? 'bg-amber-50 border-amber-200 text-amber-800'
                           : 'bg-white border-slate-200 text-slate-700'
@@ -549,7 +549,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     {im.extraUnits.map((ex) => (
                       <div
                         key={ex.id}
-                        className="rounded-lg bg-white border border-slate-200/70 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                        className="rounded-lg bg-white border border-slate-200/70 px-2 py-1.5 flex items-center justify-between gap-2 text-[11px]"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <PalmerBadge code={ex.toothPalmer} accentHex="#0891B2" size="xs" />
@@ -558,7 +558,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                               {ex.brand || im.brand}
                             </span>
                             {(ex.doctorName || ex.surgeryDateKey) && (
-                              <span className="block text-[10px] font-bold text-slate-500 truncate">
+                              <span className="block text-[11px] font-bold text-slate-500 truncate">
                                 {[ex.doctorName, ex.surgeryDateKey ? formatJalaliDisplay(ex.surgeryDateKey) : '']
                                   .filter(Boolean)
                                   .join(' · ')}
@@ -591,7 +591,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                 triggerHaptic('selection');
                 setBrandManagerOpen(true);
               }}
-              className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap"
+              className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>تعریف برند جدید</span>
@@ -619,7 +619,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-black text-slate-900 dir-ltr truncate">{b.brand}</span>
                     {isCustom && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-black shrink-0">
+                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[11px] font-black shrink-0">
                         اختصاصی مطب
                       </span>
                     )}
@@ -627,7 +627,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     {invMatch && (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
                           invMatch.quantity <= invMatch.minQuantity
                             ? 'bg-rose-100 text-rose-700'
                             : 'bg-emerald-100 text-emerald-700'
@@ -640,7 +640,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onQuickCreatePreset(b.brand)}
-                        className="h-7 px-2.5 rounded-lg bg-cyan-600 text-white text-[10.5px] font-black"
+                        className="h-7 px-2.5 rounded-lg bg-cyan-600 text-white text-[11px] font-black"
                       >
                         + ثبت
                       </button>
@@ -838,12 +838,12 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
                           سهم: {shortToman(d.doctorShare)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
                         <span>کارکرد انجام‌شده</span>
                         <span>{shortToman(d.grossRevenue)}</span>
                       </div>
                       {d.labDeduction > 0 && (
-                        <div className="flex items-center justify-between text-[10.5px] font-bold text-pink-600">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-pink-600">
                           <span>کسر لابراتوار</span>
                           <span>{shortToman(d.labDeduction)}</span>
                         </div>

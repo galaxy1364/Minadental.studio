@@ -129,7 +129,7 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 shrink-0">
               <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span className="text-[10px] font-bold text-slate-500">تحویل پیش‌فرض:</span>
+              <span className="text-[11px] font-bold text-slate-500">تحویل پیش‌فرض:</span>
               <input
                 type="text"
                 inputMode="numeric"
@@ -140,7 +140,7 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
                 }}
                 className="w-10 bg-transparent text-xs font-black text-center tabular-nums outline-none"
               />
-              <span className="text-[10px] font-bold text-slate-500">روز</span>
+              <span className="text-[11px] font-bold text-slate-500">روز</span>
             </div>
             <button
               type="submit"
@@ -188,7 +188,7 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
                       {lb.name}
                     </h4>
                     <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-black ${
                         isActive
                           ? 'bg-emerald-50 text-emerald-700'
                           : 'bg-slate-200 text-slate-600'
@@ -197,12 +197,12 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
                       {isActive ? 'فعال' : 'غیرفعال'}
                     </span>
                   </div>
-                  <p className="text-[10.5px] font-bold text-slate-400 mt-0.5 tabular-nums leading-tight">
+                  <p className="text-[11px] font-bold text-slate-400 mt-0.5 tabular-nums leading-tight">
                     {lb.type === 'fixed' ? 'ثابت' : 'متحرک'} · تحویل {toPersianDigits(lb.defaultTurnaroundDays || 5)} روزه
                     {lb.phone ? ` · ${toPersianDigits(lb.phone)}` : ''}
                   </p>
                   {(lb.defaultCourierName || lb.defaultCourierPhone) && (
-                    <p className="text-[10px] font-bold text-amber-700 mt-0.5 tabular-nums leading-tight flex items-center gap-1">
+                    <p className="text-[11px] font-bold text-amber-700 mt-0.5 tabular-nums leading-tight flex items-center gap-1">
                       <Truck className="w-3 h-3 shrink-0" />
                       <span>
                         پیک: {lb.defaultCourierName || 'ثبت‌شده'}
@@ -211,12 +211,12 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
                     </p>
                   )}
                   {lb.address && (
-                    <p className="text-[10px] font-bold text-slate-500 mt-0.5 leading-tight break-words">
+                    <p className="text-[11px] font-bold text-slate-500 mt-0.5 leading-tight break-words">
                       {lb.address}
                     </p>
                   )}
                   {stat && (stat.activeCount > 0 || stat.unpaidCost > 0) && (
-                    <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] font-black tabular-nums">
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] font-black tabular-nums">
                       {stat.activeCount > 0 && (
                         <span className="text-pink-700">
                           {toPersianDigits(stat.activeCount)} کار فعال
