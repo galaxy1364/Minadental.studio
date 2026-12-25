@@ -367,7 +367,7 @@ const ClinicLetterheadEditor: React.FC<{
               key={slot.key}
               className="rounded-2xl border border-slate-200 bg-slate-50/70 p-2.5 flex flex-col items-center justify-between gap-2 text-center"
             >
-              <span className="text-[10.5px] font-black text-slate-700">{slot.label}</span>
+              <span className="text-[11px] font-black text-slate-700">{slot.label}</span>
               <div className="w-full h-14 rounded-xl bg-white border border-dashed border-slate-200 flex items-center justify-center overflow-hidden p-1">
                 {val ? (
                   <img src={val} alt={slot.label} className="max-h-12 max-w-full object-contain" />
@@ -377,7 +377,7 @@ const ClinicLetterheadEditor: React.FC<{
               </div>
               {canEdit && (
                 <div className="flex items-center gap-1 w-full">
-                  <label className="flex-1 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-black cursor-pointer text-center">
+                  <label className="flex-1 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-black cursor-pointer text-center">
                     آپلود
                     <input
                       type="file"
@@ -398,7 +398,7 @@ const ClinicLetterheadEditor: React.FC<{
                         setDraft(next);
                         await onSaveLetterhead(next);
                       }}
-                      className="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[10px] font-black"
+                      className="px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[11px] font-black"
                       aria-label={`حذف ${slot.label}`}
                     >
                       حذف
@@ -423,7 +423,7 @@ const ClinicLetterheadEditor: React.FC<{
               <button
                 type="button"
                 onClick={clearDrawnSignature}
-                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px] font-bold text-slate-600"
+                className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600"
               >
                 پاک کردن
               </button>
@@ -431,7 +431,7 @@ const ClinicLetterheadEditor: React.FC<{
                 type="button"
                 disabled={!hasDrawnStroke}
                 onClick={() => void commitDrawnSignature()}
-                className="px-2.5 py-1 rounded-lg bg-indigo-600 disabled:bg-slate-300 text-white text-[10.5px] font-black"
+                className="px-2.5 py-1 rounded-lg bg-indigo-600 disabled:bg-slate-300 text-white text-[11px] font-black"
               >
                 ثبت امضا
               </button>
@@ -1008,10 +1008,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${roleMeta.badge}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${roleMeta.badge}`}>
                             {roleMeta.label}
                           </span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black tabular-nums">
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-black tabular-nums">
                             {shareBadge}
                           </span>
                         </div>
@@ -1026,7 +1026,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           <span className="truncate">{m.email}</span>
                         </p>
                         {(reminderPrefs.staffPasswordConfiguredIds || []).includes(m.id) && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black">
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black">
                             <KeyRound className="w-2.5 h-2.5" />
                             رمز ورود اختصاصی فعال ✓
                           </span>
@@ -1097,7 +1097,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       </div>
                       <div>
                         <h4 className="text-sm font-black text-slate-900">{m.name}</h4>
-                        <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black ${roleMeta.badge}`}>
+                        <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-black ${roleMeta.badge}`}>
                           {roleMeta.label}
                         </span>
                       </div>
@@ -1165,10 +1165,10 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10.5px] font-black">
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[11px] font-black">
                           فعال
                         </span>
-                        <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[10.5px] font-black tabular-nums">
+                        <span className="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-black tabular-nums">
                           {m.shareModel === 'owner_full'
                             ? '۱۰۰٪'
                             : m.shareModel === 'net_half'
@@ -1589,18 +1589,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         ? 'یکپارچگی زنجیره ممیزی تأیید شد (بدون دستکاری)'
                         : `ناهماهنگی در ردیف ${toPersianDigits(chainReport.brokenAtSeq ?? 0)} شناسایی شد`}
                     </span>
-                    <span className="tabular-nums text-[10px] px-2 py-0.5 rounded-lg bg-white/80">
+                    <span className="tabular-nums text-[11px] px-2 py-0.5 rounded-lg bg-white/80">
                       {toPersianDigits(chainReport.checkedCount)} رکورد بررسی شد
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] opacity-85 tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] opacity-85 tabular-nums">
                     <span>آخرین شماره ترتیب: {toPersianDigits(chainReport.latestSeq)}</span>
                     <span dir="ltr" className="font-mono">
                       SHA-256: {chainReport.latestHash ? `${chainReport.latestHash.slice(0, 14)}…` : 'GENESIS'}
                     </span>
                   </div>
                   {!chainReport.valid && chainReport.reason && (
-                    <p className="text-[10px] text-rose-700">{chainReport.reason}</p>
+                    <p className="text-[11px] text-rose-700">{chainReport.reason}</p>
                   )}
                 </div>
               )}
@@ -1609,37 +1609,37 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
                   <div className="flex items-center justify-between text-[11px] font-black text-slate-800">
                     <span>شاخص‌های پاسخ‌گویی سرور</span>
-                    <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
                       آپتایم: {toPersianDigits(Math.floor(serverObs.uptimeSec / 60))} دقیقه
                     </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                     <div className="rounded-xl bg-white border border-slate-200/70 p-2">
-                      <p className="text-[10px] font-bold text-slate-500">میانه / P95</p>
+                      <p className="text-[11px] font-bold text-slate-500">میانه / P95</p>
                       <p className="font-black text-slate-900 tabular-nums mt-0.5">
                         {toPersianDigits(serverObs.latencyMs.p50)} / {toPersianDigits(serverObs.latencyMs.p95)} میلی‌ثانیه
                       </p>
                     </div>
                     <div className="rounded-xl bg-white border border-slate-200/70 p-2">
-                      <p className="text-[10px] font-bold text-slate-500">تعداد کل API</p>
+                      <p className="text-[11px] font-bold text-slate-500">تعداد کل API</p>
                       <p className="font-black text-slate-900 tabular-nums mt-0.5">
                         {toPersianDigits(serverObs.counters.apiRequests)}
                       </p>
                     </div>
                     <div className="rounded-xl bg-white border border-slate-200/70 p-2">
-                      <p className="text-[10px] font-bold text-slate-500">تعارض هم‌زمانی (۴۰۹)</p>
+                      <p className="text-[11px] font-bold text-slate-500">تعارض هم‌زمانی (۴۰۹)</p>
                       <p className="font-black text-amber-700 tabular-nums mt-0.5">
                         {toPersianDigits(serverObs.counters.conflict409Count)}
                       </p>
                     </div>
                     <div className="rounded-xl bg-white border border-slate-200/70 p-2">
-                      <p className="text-[10px] font-bold text-slate-500">بازپخش ضدتکرار</p>
+                      <p className="text-[11px] font-bold text-slate-500">بازپخش ضدتکرار</p>
                       <p className="font-black text-indigo-700 tabular-nums mt-0.5">
                         {toPersianDigits(serverObs.counters.idempotentReplays)}
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold text-slate-500 tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500 tabular-nums">
                     <span>
                       موفق (2xx): {toPersianDigits(serverObs.counters.status2xx)} · خطای کلاینت (4xx):{' '}
                       {toPersianDigits(serverObs.counters.status4xx)} · خطای سرور (5xx):{' '}
@@ -1670,7 +1670,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-3.5 flex items-center justify-between gap-2.5"
               >
                 <div className="min-w-0">
-                  <span className="inline-block px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-black">
+                  <span className="inline-block px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-black">
                     {s.category}
                   </span>
                   <h4 className="text-sm font-black text-slate-900 mt-1 truncate">{s.title}</h4>
@@ -2115,7 +2115,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </div>
               <div>
                 <h3 className="text-xs sm:text-sm font-black text-slate-900">حالت نمایش (روشن / تاریک)</h3>
-                <p className="text-[10.5px] font-bold text-slate-600">
+                <p className="text-[11px] font-bold text-slate-600">
                   تم استاندارد با کنتراست WCAG AA برای کار در نور روز یا محیط کم‌نور
                 </p>
               </div>
@@ -2139,7 +2139,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       <span className="text-xs font-black">{opt.label}</span>
                       {active && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
                     </div>
-                    <p className="text-[10.5px] font-bold text-slate-600 mt-0.5">{opt.subtitle}</p>
+                    <p className="text-[11px] font-bold text-slate-600 mt-0.5">{opt.subtitle}</p>
                   </button>
                 );
               })}
@@ -2154,7 +2154,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </div>
               <div>
                 <h3 className="text-xs sm:text-sm font-black text-slate-900">اندازه فونت و متون (استاندارد)</h3>
-                <p className="text-[10.5px] font-bold text-slate-500">
+                <p className="text-[11px] font-bold text-slate-500">
                   در صورت ریز بودن نوشته‌ها می‌توانید سایز استاندارد خواناتر را انتخاب کنید
                 </p>
               </div>
@@ -2177,7 +2177,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       <span className="text-xs font-black">{opt.label}</span>
                       {active && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
                     </div>
-                    <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">{opt.spec}</p>
+                    <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">{opt.spec}</p>
                   </button>
                 );
               })}
@@ -2192,7 +2192,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </div>
               <div>
                 <h3 className="text-xs sm:text-sm font-black text-slate-900">اندازه آیکون‌ها و دکمه‌ها</h3>
-                <p className="text-[10.5px] font-bold text-slate-500">
+                <p className="text-[11px] font-bold text-slate-500">
                   بزرگ‌نمایی متناسب آیکون‌های داک پایین، کاشی‌ها و منوها بدون بهم‌ریختگی کادرها
                 </p>
               </div>
@@ -2212,7 +2212,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     }`}
                   >
                     <span className="block text-xs font-black">{opt.label}</span>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                    <span className="block text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
                       {opt.spec}
                     </span>
                   </button>
@@ -2240,7 +2240,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   >
                     <div>
                       <p className="text-xs font-black">{opt.label}</p>
-                      <p className="text-[10.5px] font-bold text-slate-500">{opt.subtitle}</p>
+                      <p className="text-[11px] font-bold text-slate-500">{opt.subtitle}</p>
                     </div>
                     {active && <CheckCircle2 className="w-4 h-4 text-indigo-600 shrink-0" />}
                   </button>
@@ -2321,7 +2321,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-black text-slate-800">{opt.title}</p>
-                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">{opt.desc}</p>
+                      <p className="text-[11px] font-bold text-slate-500 mt-0.5">{opt.desc}</p>
                     </div>
                     <button
                       type="button"
@@ -2403,7 +2403,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               <p className="text-[11px] font-mono text-emerald-300 truncate dir-ltr text-left">
                 {typeof window !== 'undefined' ? window.location.origin : ''}/?call={'{number}'}&state=ended
               </p>
-              <p className="text-[10.5px] font-semibold text-slate-300 leading-relaxed">
+              <p className="text-[11px] font-semibold text-slate-300 leading-relaxed">
                 در نسخه APK اندروید یا اتوماسیون MacroDroid/Tasker و iOS Shortcuts با باز کردن این آدرس هنگام زنگ خوردن یا قطع تماس، نام بیمار و فرم نوبت‌دهی به‌صورت خودکار اجرا می‌شود.
               </p>
             </div>
@@ -2424,7 +2424,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 </div>
               </div>
               <span
-                className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black shrink-0 ${
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-black shrink-0 ${
                   cloudSynced ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
                 }`}
               >
@@ -2434,25 +2434,25 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
-                <p className="text-[10.5px] font-bold text-slate-500">کش پرونده گوشی</p>
+                <p className="text-[11px] font-bold text-slate-500">کش پرونده گوشی</p>
                 <p className="text-base font-black text-slate-900 tabular-nums mt-0.5">
                   {toPersianDigits(cacheStats?.cachedPatients ?? patients.length)}
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
-                <p className="text-[10.5px] font-bold text-slate-500">کل پرونده سرور</p>
+                <p className="text-[11px] font-bold text-slate-500">کل پرونده سرور</p>
                 <p className="text-base font-black text-indigo-700 tabular-nums mt-0.5">
                   {toPersianDigits(totalCloudPatients ?? patients.length)}
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
-                <p className="text-[10.5px] font-bold text-slate-500">دایرکتوری شماره</p>
+                <p className="text-[11px] font-bold text-slate-500">دایرکتوری شماره</p>
                 <p className="text-base font-black text-emerald-700 tabular-nums mt-0.5">
                   {toPersianDigits(cacheStats?.cachedPhoneKeys ?? 0)}
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 border border-slate-200/75 p-2.5 text-center">
-                <p className="text-[10.5px] font-bold text-slate-500">صف همگام‌سازی</p>
+                <p className="text-[11px] font-bold text-slate-500">صف همگام‌سازی</p>
                 <p className="text-base font-black text-amber-700 tabular-nums mt-0.5">
                   {toPersianDigits(cacheStats?.pendingOutbox ?? pendingOutboxCount)}
                 </p>
@@ -2528,12 +2528,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       نسخه و به‌روزرسانی برنامه
                     </h3>
                     {isUpdateAvailable ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap">
                         <RefreshCw className="w-3 h-3 animate-spin" />
                         نسخه جدید آماده است
                       </span>
                     ) : isSynced ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap">
                         <CheckCircle2 className="w-3 h-3" />
                         به‌روز
                       </span>
@@ -2546,7 +2546,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   <p className="text-[11px] font-semibold text-slate-500 tabular-nums mt-0.5">
                     انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)}
                   </p>
-                  <p className="text-[10.5px] font-bold text-indigo-700 tabular-nums mt-0.5">
+                  <p className="text-[11px] font-bold text-indigo-700 tabular-nums mt-0.5">
                     همگام‌سازی قفل‌شده: PWA · APK · IPA (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
                   </p>
                 </div>
@@ -2715,7 +2715,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">
                           نام کاربری گیت‌هاب
                         </label>
                         <input
@@ -2727,7 +2727,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] font-bold text-slate-500 block mb-1">
+                        <label className="text-[11px] font-bold text-slate-500 block mb-1">
                           نام مخزن پروژه
                         </label>
                         <input
@@ -2739,7 +2739,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         />
                       </div>
                     </div>
-                    <p className="text-[10.5px] font-mono text-slate-600 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 truncate dir-ltr text-left">
+                    <p className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 truncate dir-ltr text-left">
                       https://{ghUser || 'galaxy1364'}.github.io/{ghRepo || 'Minadental.studio'}/
                     </p>
                   </div>
@@ -2872,7 +2872,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                             )}
                             <span className="font-bold truncate">{item.title}</span>
                           </div>
-                          <span className="font-mono font-bold text-[10.5px] shrink-0">
+                          <span className="font-mono font-bold text-[11px] shrink-0">
                             {item.platform}
                           </span>
                         </div>
@@ -2887,7 +2887,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         <h4 className="text-xs font-black text-slate-900">
                           تست سرعت دیتابیس (PostgreSQL)
                         </h4>
-                        <p className="text-[10.5px] font-bold text-slate-500">
+                        <p className="text-[11px] font-bold text-slate-500">
                           سنجش درج ۱۰۰۰ رکورد و جستجوی کالرآیدی با پاکسازی خودکار
                         </p>
                       </div>
@@ -2913,7 +2913,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     </div>
 
                     {benchmarkReport && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px] bg-white rounded-xl p-2.5 border border-slate-200">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-white rounded-xl p-2.5 border border-slate-200">
                         <div>
                           <span className="text-slate-500 block">بیماران / درمان / مالی</span>
                           <span className="font-black text-slate-900 tabular-nums">
@@ -2944,7 +2944,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       </div>
                     )}
 
-                    <div className="text-[10.5px] font-bold text-slate-500">
+                    <div className="text-[11px] font-bold text-slate-500">
                       محیط اجرا:{' '}
                       <span className="font-black text-slate-800 uppercase">
                         {getCapacitorRuntimeStatus().platform}
@@ -3086,7 +3086,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 />
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div>
-                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">شروع کار</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-0.5">شروع کار</span>
                     <PersianTimeSelect
                       value={pb.workStartTime}
                       onChange={(val) =>
@@ -3100,7 +3100,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     />
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">پایان کار</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-0.5">پایان کار</span>
                     <PersianTimeSelect
                       value={pb.workEndTime}
                       onChange={(val) =>
@@ -3114,7 +3114,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     />
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">بازه (دقیقه)</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-0.5">بازه (دقیقه)</span>
                     <RadioSelectField
                       title="بازه نوبت (دقیقه)"
                       stackLevel={1}
@@ -3135,7 +3135,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     />
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">افق رزرو (روز)</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-0.5">افق رزرو (روز)</span>
                     <input
                       key={`adv-${pb.advanceDays}`}
                       type="text"

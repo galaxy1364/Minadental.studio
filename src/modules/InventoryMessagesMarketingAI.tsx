@@ -1133,7 +1133,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-1.5">
                 <div className="min-w-0">
-                  <span className="text-[10.5px] font-bold text-slate-500">اقلام / کل واحد</span>
+                  <span className="text-[11px] font-bold text-slate-500">اقلام / کل واحد</span>
                   <p className="text-base font-black text-slate-900 tabular-nums mt-0.5 truncate">
                     {toPersianDigits(inventory.length)} / {toPersianDigits(valuation.totalUnits)}
                   </p>
@@ -1144,7 +1144,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               </div>
               <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-1.5">
                 <div className="min-w-0">
-                  <span className="text-[10.5px] font-bold text-slate-500">ارزش کل موجودی</span>
+                  <span className="text-[11px] font-bold text-slate-500">ارزش کل موجودی</span>
                   <p className="text-sm font-black text-emerald-700 tabular-nums mt-0.5 truncate">
                     {valuation.totalStockValueToman > 0
                       ? formatToman(valuation.totalStockValueToman)
@@ -1157,7 +1157,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               </div>
               <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-1.5">
                 <div className="min-w-0">
-                  <span className="text-[10.5px] font-bold text-slate-500">کمبود / انقضا</span>
+                  <span className="text-[11px] font-bold text-slate-500">کمبود / انقضا</span>
                   <p
                     className={`text-base font-black tabular-nums mt-0.5 ${
                       lowStockItems.length + expiringItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'
@@ -1233,7 +1233,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           ? ` (${customImplantBrands.map((b) => b.brand).join(' / ')})`
                           : ' (Biotem / Osstem / B&B / دلخواه)'}
                       </p>
-                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">
+                      <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                         ورود و خروج لحظه‌ای فیکسچر با دوربین زنده و ثبت خودکار برند و سایز
                       </p>
                     </div>
@@ -1295,7 +1295,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                             <span className="text-xs font-black text-indigo-900 truncate dir-ltr">
                               {grp.brand}
                             </span>
-                            <span className="px-2 py-0.5 rounded-lg bg-cyan-100 text-cyan-900 text-[10.5px] font-black tabular-nums shrink-0">
+                            <span className="px-2 py-0.5 rounded-lg bg-cyan-100 text-cyan-900 text-[11px] font-black tabular-nums shrink-0">
                               مانده: {toPersianDigits(grp.totalQty)}
                             </span>
                           </div>
@@ -1303,7 +1303,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                             {grp.sizes.map((sz) => (
                               <span
                                 key={sz.size}
-                                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums border ${
+                                className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold tabular-nums border ${
                                   sz.low
                                     ? 'bg-rose-50 border-rose-200 text-rose-700'
                                     : 'bg-white border-slate-200 text-slate-700'
@@ -1448,21 +1448,21 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                               {item.barcode && (
                                 <span
                                   dir="ltr"
-                                  className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-mono font-bold flex items-center gap-1"
+                                  className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[11px] font-mono font-bold flex items-center gap-1"
                                 >
                                   <Barcode className="w-3 h-3 text-amber-400" />
                                   {item.barcode}
                                 </span>
                               )}
                               {item.brand && (
-                                <span className="px-2 py-0.5 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10px] font-black">
+                                <span className="px-2 py-0.5 rounded-lg bg-cyan-50 text-cyan-800 border border-cyan-200 text-[11px] font-black">
                                   {item.brand} {item.sizeSpec ? `(${item.sizeSpec})` : ''}
                                 </span>
                               )}
                               {item.refCode && (
                                 <span
                                   dir="ltr"
-                                  className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-mono font-bold"
+                                  className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-mono font-bold"
                                 >
                                   REF: {item.refCode}
                                 </span>
@@ -1470,13 +1470,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                               {item.lotNumber && (
                                 <span
                                   dir="ltr"
-                                  className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-mono font-bold"
+                                  className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-mono font-bold"
                                 >
                                   سری ساخت: {item.lotNumber}
                                 </span>
                               )}
                               {activeLots.length > 0 && (
-                                <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-black flex items-center gap-1">
+                                <span className="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-black flex items-center gap-1">
                                   <Layers className="w-3 h-3" />
                                   {toPersianDigits(activeLots.length)} پارت فعال
                                 </span>
@@ -1490,7 +1490,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                                 .map(([uName, uQty]) => (
                                   <span
                                     key={uName}
-                                    className="px-2 py-0.5 rounded-md bg-cyan-50/80 text-cyan-900 text-[10px] font-bold tabular-nums"
+                                    className="px-2 py-0.5 rounded-md bg-cyan-50/80 text-cyan-900 text-[11px] font-bold tabular-nums"
                                   >
                                     {uName}: {toPersianDigits(uQty)}
                                   </span>
@@ -1501,14 +1501,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">
                         <span
-                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-black ${
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
                             isLow ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
                           }`}
                         >
                           {isLow ? 'آلارم کمبود' : 'موجود'}
                         </span>
                         {expiring && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black">
                             {expDaysLeft <= 0 ? 'منقضی شده' : 'نزدیک انقضا'}
                           </span>
                         )}
@@ -1630,11 +1630,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       دفتر رهگیری خروجی فیکسچرهای کاشته‌شده (متصل به پرونده ایمپلنت بیماران)
                     </span>
                   </h4>
-                  <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">
+                  <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                     هر بارکد اسکن‌شده پس از جراحی کاشت ایمپلنت به صورت خودکار از موجودی انبار کسر و با نام بیمار، شماره دندان پالمر و کد LOT/REF در این دفتر ثبت می‌شود.
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200 text-[10.5px] font-black tabular-nums">
+                <span className="px-2.5 py-1 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200 text-[11px] font-black tabular-nums">
                   {toPersianDigits(
                     implants.reduce(
                       (s, im) =>
@@ -1690,7 +1690,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         <div className="space-y-1.5 text-[11px]">
                           <div
                             dir="ltr"
-                            className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-cyan-200 font-mono text-[10.5px] font-bold flex flex-wrap items-center gap-2"
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-cyan-200 font-mono text-[11px] font-bold flex flex-wrap items-center gap-2"
                           >
                             <span>EAN: {im.fixtureBarcode || '—'}</span>
                             {im.fixtureRefCode && <span>| REF: {im.fixtureRefCode}</span>}
@@ -1701,13 +1701,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                               {im.extraUnits.map((ex) => (
                                 <div
                                   key={ex.id}
-                                  className="flex items-center justify-between gap-2 text-[10.5px] font-bold text-slate-800"
+                                  className="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-800"
                                 >
                                   <span className="truncate">
                                     {ex.toothPalmer} · {ex.brand}
                                     {ex.implantSize ? ` (${ex.implantSize})` : ''}
                                   </span>
-                                  <span dir="ltr" className="font-mono text-[10px] text-cyan-900 shrink-0">
+                                  <span dir="ltr" className="font-mono text-[11px] text-cyan-900 shrink-0">
                                     {ex.fixtureBarcode || '—'}
                                   </span>
                                 </div>
@@ -1803,7 +1803,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                               m.type === 'transfer'
                                 ? 'bg-cyan-100 text-cyan-800'
                                 : isIn
@@ -1838,14 +1838,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           {m.unit || 'عدد'}
                         </span>
                         {m.balanceBefore !== undefined && m.balanceAfter !== undefined && (
-                          <p className="text-[10px] font-bold text-slate-400">
+                          <p className="text-[11px] font-bold text-slate-400">
                             موجودی: {toPersianDigits(m.balanceBefore)} ← {toPersianDigits(m.balanceAfter)}
                           </p>
                         )}
                       </div>
                     </div>
                     {(m.lotNumber || m.reason) && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold text-slate-600 pt-1.5 border-t border-slate-100">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-600 pt-1.5 border-t border-slate-100">
                         {m.lotNumber && (
                           <span dir="ltr" className="px-2 py-0.5 rounded bg-slate-100 font-mono">
                             سری ساخت: {m.lotNumber}
@@ -1873,7 +1873,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 </div>
                 <div>
                   <h3 className="text-xs font-black text-slate-900">سفارش‌های خرید و فاکتور تأمین‌کننده</h3>
-                  <p className="text-[10.5px] font-bold text-slate-500">
+                  <p className="text-[11px] font-bold text-slate-500">
                     دریافت فاکتور به صورت خودکار شماره سری ساخت و موجودی را به انبار و هزینه را در مالی ثبت می‌کند
                   </p>
                 </div>
@@ -1920,7 +1920,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           {po.orderNumber}
                         </h4>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                             isReceived
                               ? 'bg-emerald-100 text-emerald-800'
                               : 'bg-amber-100 text-amber-800'
@@ -2052,7 +2052,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                         c.bowieDickPassed
                           ? 'bg-emerald-100 text-emerald-800'
                           : 'bg-rose-100 text-rose-800'
@@ -2062,7 +2062,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     </span>
                     {c.sporeTestDone && (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                           c.sporeTestResult === 'negative_ok'
                             ? 'bg-cyan-100 text-cyan-800'
                             : c.sporeTestResult === 'positive_fail'
@@ -2086,7 +2086,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       <span
                         key={pb}
                         dir="ltr"
-                        className="px-2 py-0.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-mono font-bold flex items-center gap-1"
+                        className="px-2 py-0.5 rounded-lg bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-mono font-bold flex items-center gap-1"
                       >
                         <Barcode className="w-3 h-3" />
                         {pb}
@@ -2164,13 +2164,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 <>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-                      <span className="text-[10px] font-bold text-slate-500 block">اقلام دارای مغایرت</span>
+                      <span className="text-[11px] font-bold text-slate-500 block">اقلام دارای مغایرت</span>
                       <span className="font-black text-slate-900 tabular-nums">
                         {toPersianDigits(changedLines.length)} قلم از {toPersianDigits(inventory.length)}
                       </span>
                     </div>
                     <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-                      <span className="text-[10px] font-bold text-slate-500 block">اختلاف ریالی خالص</span>
+                      <span className="text-[11px] font-bold text-slate-500 block">اختلاف ریالی خالص</span>
                       <span
                         className={`font-black tabular-nums ${
                           netDiffValue < 0
@@ -2198,7 +2198,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       >
                         <div className="min-w-0">
                           <p className="text-xs font-black text-slate-900 truncate">{line.itemName}</p>
-                          <p className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+                          <p className="text-[11px] font-bold text-slate-500 tabular-nums">
                             سیستم: {toPersianDigits(line.systemQty)} {line.unit}
                             {line.variance !== 0 && (
                               <span
@@ -2212,7 +2212,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           </p>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[10px] font-bold text-slate-500">واقعی:</span>
+                          <span className="text-[11px] font-bold text-slate-500">واقعی:</span>
                           <input
                             type="text"
                             inputMode="numeric"
@@ -2285,7 +2285,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       <div className="font-black text-slate-900">
                         {formatJalaliDisplay(ses.dateKey)} · {ses.conductedBy}
                       </div>
-                      <div className="text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                      <div className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
                         مغایرت: {toPersianDigits(discCount)} قلم
                         {ses.notes ? ` · ${ses.notes}` : ''}
                       </div>
@@ -2320,7 +2320,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 پاسخ «۱» بیمار نوبت را تأیید و پاسخ «۲» لغو می‌کند
               </span>
             </div>
-            <span className="text-[10.5px] font-black text-emerald-700 shrink-0">
+            <span className="text-[11px] font-black text-emerald-700 shrink-0">
               دوطرفه فعال
             </span>
           </div>
@@ -2497,7 +2497,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <h4 className="text-sm font-black text-slate-900 truncate">{m.title}</h4>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${priMeta.cls}`}>
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-black ${priMeta.cls}`}>
                             {priMeta.label}
                           </span>
                         </div>
@@ -2507,7 +2507,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         </p>
                       </div>
                     </div>
-                    <span className="text-[10.5px] font-bold text-slate-400 tabular-nums shrink-0">
+                    <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
                       {m.sentDateKey ? formatJalaliDisplay(m.sentDateKey) : '—'}
                       {m.sentTime ? ` · ${toPersianDigits(m.sentTime)}` : ''}
                     </span>
@@ -2686,7 +2686,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         </p>
                       </div>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full text-[10.5px] font-black bg-emerald-100 text-emerald-700 shrink-0">
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-700 shrink-0">
                       {m.status === 'sent' ? 'ارسال شد' : 'آماده'}
                     </span>
                   </div>
@@ -2821,7 +2821,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 onChange={(e) => setCrmCampaignText(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
               />
-              <div className="mt-1 flex items-center justify-between text-[10.5px] font-bold text-slate-500 tabular-nums px-1">
+              <div className="mt-1 flex items-center justify-between text-[11px] font-bold text-slate-500 tabular-nums px-1">
                 <span>
                   {toPersianDigits(smsCharCount)} کاراکتر · {toPersianDigits(smsParts)} صفحه پیامک فارسی
                 </span>
@@ -2972,7 +2972,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <h4 className="text-xs font-black text-slate-900">{camp.title}</h4>
-                        <p className="text-[10.5px] font-bold text-slate-500">
+                        <p className="text-[11px] font-bold text-slate-500">
                           {segLabelMap[camp.segment] || camp.segment} · {formatJalaliDisplay(camp.dateKey)}
                         </p>
                       </div>
@@ -2982,13 +2982,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-100">
                       <div>
-                        <span className="text-[10px] text-slate-500 block">هزینه تقریبی پیامک</span>
+                        <span className="text-[11px] text-slate-500 block">هزینه تقریبی پیامک</span>
                         <span className="font-black text-slate-800 tabular-nums">
                           {formatToman(camp.estimatedCost)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 block">درآمد واقعی جذب‌شده</span>
+                        <span className="text-[11px] text-slate-500 block">درآمد واقعی جذب‌شده</span>
                         <span className="font-black text-emerald-700 tabular-nums">
                           {formatToman(revenue)}
                         </span>
@@ -3458,7 +3458,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 <Layers className="w-3.5 h-3.5 text-amber-600" />
                 مدیریت پارت‌ها و انقضای چندگانه (بر اساس نزدیک‌ترین انقضا)
               </span>
-              <span className="text-[10.5px] font-bold text-slate-500">
+              <span className="text-[11px] font-bold text-slate-500">
                 {toPersianDigits(invLots.length)} پارت
               </span>
             </div>
@@ -3983,7 +3983,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   const code = `PKG-${autoCycleNumber || 'C01'}-${secureRandomDigits(3)}`;
                   setAutoPackBarcodes((prev) => [...prev, code]);
                 }}
-                className="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[10.5px] font-black"
+                className="px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[11px] font-black"
               >
                 + تولید بارکد پک
               </button>
@@ -3994,7 +3994,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   <span
                     key={pb}
                     dir="ltr"
-                    className="px-2 py-0.5 rounded-lg bg-white border border-teal-200 text-[10.5px] font-mono font-bold text-teal-900 flex items-center gap-1"
+                    className="px-2 py-0.5 rounded-lg bg-white border border-teal-200 text-[11px] font-mono font-bold text-teal-900 flex items-center gap-1"
                   >
                     {pb}
                     <button

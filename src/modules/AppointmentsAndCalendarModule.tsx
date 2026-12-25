@@ -3106,14 +3106,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       <button
                         type="button"
                         onClick={() => openEditSheet(a)}
-                        className="py-1.5 rounded-xl bg-sky-50 text-sky-700 text-[10.5px] font-extrabold hover:bg-sky-100 transition"
+                        className="py-1.5 rounded-xl bg-sky-50 text-sky-700 text-[11px] font-extrabold hover:bg-sky-100 transition"
                       >
                         ویرایش
                       </button>
                       <button
                         type="button"
                         onClick={() => openRescheduleSheet(a)}
-                        className="py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-[10.5px] font-extrabold hover:bg-indigo-100 transition"
+                        className="py-1.5 rounded-xl bg-indigo-50 text-indigo-700 text-[11px] font-extrabold hover:bg-indigo-100 transition"
                       >
                         جابجایی
                       </button>
@@ -3125,7 +3125,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       triggerHaptic('selection');
                       handleJumpToPatientModule(a, 'treatments');
                     }}
-                    className="py-1.5 rounded-xl bg-violet-50 text-violet-800 hover:bg-violet-100 border border-violet-200/70 text-[10.5px] font-black transition active:scale-95"
+                    className="py-1.5 rounded-xl bg-violet-50 text-violet-800 hover:bg-violet-100 border border-violet-200/70 text-[11px] font-black transition active:scale-95"
                   >
                     درمان
                   </button>
@@ -3135,7 +3135,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       triggerHaptic('selection');
                       handleJumpToPatientModule(a, 'finance');
                     }}
-                    className="py-1.5 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/70 text-[10.5px] font-black transition active:scale-95"
+                    className="py-1.5 rounded-xl bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200/70 text-[11px] font-black transition active:scale-95"
                   >
                     مالی
                   </button>
@@ -3145,7 +3145,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       triggerHaptic('selection');
                       handleJumpToPatientModule(a, 'implant');
                     }}
-                    className="py-1.5 rounded-xl bg-cyan-50 text-cyan-800 hover:bg-cyan-100 border border-cyan-200/70 text-[10.5px] font-black transition active:scale-95"
+                    className="py-1.5 rounded-xl bg-cyan-50 text-cyan-800 hover:bg-cyan-100 border border-cyan-200/70 text-[11px] font-black transition active:scale-95"
                   >
                     ایمپلنت
                   </button>
@@ -3155,7 +3155,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       triggerHaptic('selection');
                       handleJumpToPatientModule(a, 'lab');
                     }}
-                    className="py-1.5 rounded-xl bg-pink-50 text-pink-800 hover:bg-pink-100 border border-pink-200/70 text-[10.5px] font-black transition active:scale-95"
+                    className="py-1.5 rounded-xl bg-pink-50 text-pink-800 hover:bg-pink-100 border border-pink-200/70 text-[11px] font-black transition active:scale-95"
                   >
                     لابراتوار
                   </button>
@@ -3419,7 +3419,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         این شماره قبلاً برای «{bookingPhoneExistingPatient.fullName}» (پرونده{' '}
                         {toPersianDigits(bookingPhoneExistingPatient.fileNumber)}) ثبت است
                       </p>
-                      <p className="text-[10px] font-bold text-amber-700">
+                      <p className="text-[11px] font-bold text-amber-700">
                         اگر همین بیمار است انتخاب کنید؛ در غیر این صورت پرونده جدید با اتصال خانوادگی ساخته می‌شود.
                       </p>
                     </div>
@@ -3430,7 +3430,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         setBookingPatientMode('existing');
                         selectPatientForBooking(bookingPhoneExistingPatient.id);
                       }}
-                      className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-black shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-black shrink-0"
                     >
                       انتخاب پرونده موجود
                     </button>
@@ -3455,18 +3455,18 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     بدهی بیمار: {formatToman(selectedBookingDebt.totalDebt)}
                   </p>
                   {selectedBookingAging?.isHighRisk && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-700 text-white text-[10px] font-black">
+                    <span className="px-2 py-0.5 rounded-full bg-rose-700 text-white text-[11px] font-black">
                       هشدار بدحساب
                     </span>
                   )}
                   {selectedBookingAging?.hasBouncedCheck && (
-                    <span className="px-2 py-0.5 rounded-full bg-red-900 text-white text-[10px] font-black">
+                    <span className="px-2 py-0.5 rounded-full bg-red-900 text-white text-[11px] font-black">
                       چک برگشتی
                     </span>
                   )}
                 </div>
                 {selectedBookingAging && selectedBookingAging.overdueDays > 0 && (
-                  <p className="text-[10.5px] font-bold text-rose-700 tabular-nums">
+                  <p className="text-[11px] font-bold text-rose-700 tabular-nums">
                     تأخیر پرداخت: {toPersianDigits(selectedBookingAging.overdueDays)} روز
                   </p>
                 )}
@@ -3505,7 +3505,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 >
                   <PalmerBadge code={sug.toothPalmer} accentHex="#0066FF" size="xs" />
                   <div>
-                    <span className="text-[10px] font-black text-blue-700 block">{sug.badge}</span>
+                    <span className="text-[11px] font-black text-blue-700 block">{sug.badge}</span>
                     <span className="text-xs font-black text-slate-900">{sug.title}</span>
                   </div>
                 </button>
@@ -5054,19 +5054,19 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             {/* 3 Financial KPI Cards matching Screenshot_20261204_000801 */}
             <div className="grid grid-cols-3 gap-2">
               <div className="rounded-2xl bg-white p-2.5 text-center border border-slate-200/70">
-                <span className="block text-[10.5px] font-bold text-slate-500">هزینه کل</span>
+                <span className="block text-[11px] font-bold text-slate-500">هزینه کل</span>
                 <span className="block text-xs sm:text-sm font-black text-slate-900 tabular-nums mt-0.5">
                   {formatPersianNumber(totalCost)}
                 </span>
               </div>
               <div className="rounded-2xl bg-white p-2.5 text-center border border-slate-200/70">
-                <span className="block text-[10.5px] font-bold text-slate-500">پرداخت‌شده</span>
+                <span className="block text-[11px] font-bold text-slate-500">پرداخت‌شده</span>
                 <span className="block text-xs sm:text-sm font-black text-emerald-600 tabular-nums mt-0.5">
                   {formatPersianNumber(totalPaid)}
                 </span>
               </div>
               <div className="rounded-2xl bg-white p-2.5 text-center border border-slate-200/70">
-                <span className="block text-[10.5px] font-bold text-slate-500">باقی‌مانده</span>
+                <span className="block text-[11px] font-bold text-slate-500">باقی‌مانده</span>
                 <span className="block text-xs sm:text-sm font-black text-rose-600 tabular-nums mt-0.5">
                   {formatPersianNumber(qDebt.totalDebt)}
                 </span>
@@ -5090,7 +5090,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   >
                     <span>{t.label}</span>
                     {typeof t.count === 'number' && (
-                      <span className="text-[10px] opacity-85 tabular-nums">
+                      <span className="text-[11px] opacity-85 tabular-nums">
                         {toPersianDigits(t.count)}
                       </span>
                     )}
@@ -5418,7 +5418,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               <h1 className="text-[17px] sm:text-xl font-black text-slate-900 leading-tight">
                 نوبت‌ها
               </h1>
-              <p className="text-[10.5px] font-bold text-slate-500 leading-tight">
+              <p className="text-[11px] font-bold text-slate-500 leading-tight">
                 برنامه امروز و نوبت‌های پیش رو
               </p>
             </div>
@@ -5614,7 +5614,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       }`}
                     >
                       <span
-                        className={`block text-[10px] font-bold truncate ${
+                        className={`block text-[11px] font-bold truncate ${
                           active
                             ? isPastDay
                               ? 'text-slate-200'
@@ -5629,7 +5629,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       <span className="block text-[13px] sm:text-sm font-black tabular-nums mt-0.5 leading-tight">
                         {toPersianDigits(d.dayNum)}
                         {active || showMonthRollover ? (
-                          <span className="text-[10px] font-extrabold mr-0.5">{d.monthName}</span>
+                          <span className="text-[11px] font-extrabold mr-0.5">{d.monthName}</span>
                         ) : null}
                       </span>
                       {d.count > 0 && (
@@ -5670,7 +5670,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         triggerHaptic('selection');
                         setScheduleLayout('timeline');
                       }}
-                      className={`px-1.5 sm:px-2 py-1.5 rounded-[10px] text-[10px] sm:text-[10.5px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
+                      className={`px-1.5 sm:px-2 py-1.5 rounded-[10px] text-[11px] sm:text-[11px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
                         scheduleLayout === 'timeline'
                           ? 'bg-[#0066FF] text-white'
                           : 'text-slate-600'
@@ -5685,7 +5685,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         triggerHaptic('selection');
                         setScheduleLayout('units');
                       }}
-                      className={`px-1.5 sm:px-2 py-1.5 rounded-[10px] text-[10px] sm:text-[10.5px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
+                      className={`px-1.5 sm:px-2 py-1.5 rounded-[10px] text-[11px] sm:text-[11px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap ${
                         scheduleLayout === 'units'
                           ? 'bg-[#0066FF] text-white'
                           : 'text-slate-600'
@@ -5704,7 +5704,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       triggerHaptic('selection');
                       setFilterPanelOpen((p) => !p);
                     }}
-                    className={`px-1.5 sm:px-2 py-1.5 rounded-xl text-[10px] sm:text-[10.5px] font-black border flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap shrink-0 ${
+                    className={`px-1.5 sm:px-2 py-1.5 rounded-xl text-[11px] sm:text-[11px] font-black border flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap shrink-0 ${
                       filterPanelOpen || activeFilterCount > 0
                         ? 'bg-[#0066FF] text-white border-[#0066FF]'
                         : 'bg-white/90 text-slate-700 border-slate-200/80'
@@ -5721,7 +5721,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       triggerHaptic('selection');
                       setOnlineBookingShareOpen(true);
                     }}
-                    className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-100 text-[10px] sm:text-[10.5px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap shrink-0"
+                    className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-100 text-[11px] sm:text-[11px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap shrink-0"
                   >
                     <QrCode className="w-3 h-3 shrink-0" />
                     <span>رزرو آنلاین</span>
@@ -5732,7 +5732,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       triggerHaptic('selection');
                       setTomorrowSmsOpen(true);
                     }}
-                    className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-white/90 border border-slate-200/80 text-slate-800 hover:border-[#0066FF]/40 text-[10px] sm:text-[10.5px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap shrink-0"
+                    className="px-1.5 sm:px-2 py-1.5 rounded-xl bg-white/90 border border-slate-200/80 text-slate-800 hover:border-[#0066FF]/40 text-[11px] sm:text-[11px] font-black flex items-center gap-0.5 sm:gap-1 transition whitespace-nowrap shrink-0"
                   >
                     <BellRing className="w-3 h-3 text-[#0066FF] shrink-0" />
                     <span>
@@ -5976,7 +5976,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     <p className="text-xs font-black text-slate-800">
                       نوبتی برای {formatJalaliDisplay(ribbonDateKey)} ثبت نشده است
                     </p>
-                    <p className="text-[10.5px] font-bold text-slate-500 mt-0.5">
+                    <p className="text-[11px] font-bold text-slate-500 mt-0.5">
                       روی یکی از ساعت‌های آزاد زیر بزنید
                     </p>
                   </div>
@@ -6025,7 +6025,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                 {activeHourBlock.doctorName ? ` (${activeHourBlock.doctorName})` : ''}
                               </span>
                             </span>
-                            <span className="tabular-nums shrink-0 text-[10px] text-amber-700">
+                            <span className="tabular-nums shrink-0 text-[11px] text-amber-700">
                               {toPersianDigits(activeHourBlock.startTime)}–{toPersianDigits(activeHourBlock.endTime)}
                             </span>
                           </div>
@@ -6090,7 +6090,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           {unitShort} · <span className="text-[#0066FF] tabular-nums">{toPersianDigits(unitItems.length)}</span>
                         </p>
                         {unitRoleClean && (
-                          <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                          <p className="text-[11px] font-bold text-slate-400 truncate">
                             {unitRoleClean}
                           </p>
                         )}
@@ -6282,7 +6282,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div>
-                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">شروع شیفت</span>
+                          <span className="block text-[11px] font-bold text-slate-500 mb-0.5">شروع شیفت</span>
                           <PersianTimeSelect
                             value={existingShift.startTime}
                             onChange={(val) => {
@@ -6298,7 +6298,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           />
                         </div>
                         <div>
-                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">پایان شیفت</span>
+                          <span className="block text-[11px] font-bold text-slate-500 mb-0.5">پایان شیفت</span>
                           <PersianTimeSelect
                             value={existingShift.endTime}
                             onChange={(val) => {
@@ -6316,7 +6316,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       </div>
                       {/* Doctor Leave / Blocked Dates */}
                       <div className="pt-2 border-t border-slate-200/70 space-y-1.5">
-                        <span className="block text-[10.5px] font-black text-slate-600">
+                        <span className="block text-[11px] font-black text-slate-600">
                           مرخصی / روزهای مسدودشده
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -6359,7 +6359,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                     ),
                                   })
                                 }
-                                className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px] font-black tabular-nums flex items-center gap-1"
+                                className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-black tabular-nums flex items-center gap-1"
                               >
                                 <span>{formatJalaliDisplay(dk)}</span>
                                 <span>×</span>
@@ -6403,7 +6403,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div>
-                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">از ساعت</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-0.5">از ساعت</span>
                     <PersianTimeSelect
                       value={blockStartTime}
                       onChange={setBlockStartTime}
@@ -6415,7 +6415,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     />
                   </div>
                   <div>
-                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">تا ساعت</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-0.5">تا ساعت</span>
                     <PersianTimeSelect
                       value={blockEndTime}
                       onChange={setBlockEndTime}
@@ -6427,7 +6427,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     />
                   </div>
                   <div className="col-span-2">
-                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">علت مسدودی</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-0.5">علت مسدودی</span>
                     <input
                       type="text"
                       value={blockReason}
@@ -6479,7 +6479,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           <div className="font-black text-amber-900 truncate">
                             {blk.reason || 'زمان مسدود'} · {blk.doctorName || 'کل مطب'}
                           </div>
-                          <div className="text-[10.5px] font-bold text-amber-700 tabular-nums">
+                          <div className="text-[11px] font-bold text-amber-700 tabular-nums">
                             {formatJalaliDisplay(blk.dateKey)} · {toPersianDigits(blk.startTime)} تا{' '}
                             {toPersianDigits(blk.endTime)}
                           </div>
@@ -6634,7 +6634,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 <h3 className="text-base font-black text-slate-900">
                   {PERSIAN_MONTHS[viewMonth - 1]} {toPersianDigits(viewYear)}
                 </h3>
-                <p className="text-[10.5px] font-bold text-slate-500">
+                <p className="text-[11px] font-bold text-slate-500">
                   {formatHijriDisplay(selectedDayKey)} ·{' '}
                   <bdi dir="ltr">{formatGregorianDisplay(selectedDayKey)}</bdi>
                 </p>
@@ -6702,7 +6702,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       {toPersianDigits(day)}
                     </span>
                     {ev && (
-                      <div className="flex items-center gap-0.5 text-[10px] font-black">
+                      <div className="flex items-center gap-0.5 text-[11px] font-black">
                         {ev.apts > 0 && (
                           <span
                             className={`px-1 rounded ${
@@ -6744,7 +6744,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 {formatJalaliDisplay(selectedDayKey, true)}
               </h4>
               {selectedDayKey < todayKey ? (
-                <span className="px-2.5 py-1 rounded-xl bg-slate-200 text-slate-700 text-[10.5px] font-black">
+                <span className="px-2.5 py-1 rounded-xl bg-slate-200 text-slate-700 text-[11px] font-black">
                   سوابق گذشته · ثبت نوبت ممنوع
                 </span>
               ) : (
@@ -6978,7 +6978,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               />
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     یونیت <span className="text-rose-500 font-black">*</span>
                   </label>
                   <RadioSelectField
@@ -6997,7 +6997,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   />
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
                     ساعت (۲۴ ساعته) <span className="text-rose-500 font-black">*</span>
                   </label>
                   <RadioSelectField
@@ -7042,7 +7042,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 <div className="space-y-2 rounded-2xl bg-amber-50/70 border border-amber-200/80 p-3">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
                         نام بانک <span className="text-rose-500 font-black">*</span>
                       </label>
                       <input
@@ -7057,7 +7057,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       />
                     </div>
                     <div>
-                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
                         شماره چک <span className="text-rose-500 font-black">*</span>
                       </label>
                       <input
@@ -7075,11 +7075,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="text-[10.5px] font-bold text-slate-700">
+                        <label className="text-[11px] font-bold text-slate-700">
                           شناسه صیادی (۱۶ رقم)
                         </label>
                         <span
-                          className={`text-[10px] font-black tabular-nums ${
+                          className={`text-[11px] font-black tabular-nums ${
                             quickSayadiId && isValidSayadiIdFormat(quickSayadiId)
                               ? 'text-emerald-700'
                               : quickSayadiId
@@ -7108,7 +7108,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       />
                     </div>
                     <div>
-                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
                         تاریخ سررسید <span className="text-rose-500 font-black">*</span>
                       </label>
                       <JalaliDatePicker value={selectedDayKey} onChange={setSelectedDayKey} required />
@@ -7121,7 +7121,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 <div className="space-y-2 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 p-3">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
                         تعداد اقساط <span className="text-rose-500 font-black">*</span>
                       </label>
                       <input
@@ -7136,7 +7136,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       />
                     </div>
                     <div>
-                      <label className="block text-[10.5px] font-bold text-slate-700 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
                         پیش‌پرداخت (تومان)
                       </label>
                       <TomanAmountInput value={quickDownPayment} onChange={setQuickDownPayment} />
