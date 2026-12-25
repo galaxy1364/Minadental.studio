@@ -945,9 +945,9 @@ html.dark .border-violet-200, html.dark .border-violet-300, html.dark .border-in
   border-color: var(--md-tone-violet-border);
 }
 
-html.dark input,
+html.dark input:not(.bg-transparent),
 html.dark select,
-html.dark textarea {
+html.dark textarea:not(.bg-transparent) {
   background-color: var(--md-input-bg);
   color: var(--md-ink-primary);
   border-color: var(--md-input-border);
