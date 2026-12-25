@@ -37,6 +37,9 @@ export interface OutboxMutation {
   expectedUpdatedAt?: string;
   payload: unknown;
   createdAt: number;
+  ownerUid?: string | null;
+  blockedReason?: 'forbidden' | 'delete_locked' | 'invalid';
+  blockedAt?: number;
 }
 
 export interface SyncConflictItem {
@@ -766,6 +769,71 @@ export async function idbRemoveOutboxItem(id: string): Promise<void> {
     });
   } catch {
     // ignore
+  }
+}
+
+export function summarizeOutboxItems(items: OutboxMutation[]): {
+  pending: number;
+  blocked: number;
+  unassigned: number;
+} {
+  let pending = 0;
+  let blocked = 0;
+  let unassigned = 0;
+  for (const item of items) {
+    if (item.blockedReason) {
+      blocked += 1;
+    } else if (item.ownerUid === null) {
+      unassigned += 1;
+    } else {
+      pending += 1;
+    }
+  }
+  return { pending, blocked, unassigned };
+}
+
+export async function idbReadOutboxSnapshot(): Promise<{
+  pending: number;
+  blocked: number;
+  unassigned: number;
+  generation: string | null;
+}> {
+  const items = await idbReadOutbox();
+  const counts = summarizeOutboxItems(items);
+  return { ...counts, generation: items.length > 0 ? String(items.length) : null };
+}
+
+export async function idbReadOutboxStatus(): Promise<{
+  pending: number;
+  blocked: number;
+  unassigned: number;
+}> {
+  const { pending, blocked, unassigned } = await idbReadOutboxSnapshot();
+  return { pending, blocked, unassigned };
+}
+
+export async function idbBlockOutboxItem(
+  item: OutboxMutation,
+  reason: 'forbidden' | 'delete_locked' | 'invalid'
+): Promise<boolean> {
+  try {
+    const db = await openClinicDb();
+    const key = await getOrCreateDeviceCryptoKey(db);
+    const blockedEntry: OutboxMutation = {
+      ...item,
+      idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
+      blockedReason: reason,
+      blockedAt: Date.now(),
+    };
+    const enc = await encryptLocalRecordAesGcm(blockedEntry, key);
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      tx.objectStore(OUTBOX_STORE).put({ id: blockedEntry.id, ...enc });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch {
+    return false;
   }
 }
 
