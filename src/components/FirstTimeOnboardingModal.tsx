@@ -489,9 +489,11 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
               <h2 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">
                 {spec.moduleTitle}
               </h2>
-              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
-                {spec.subtitle} · گام {toPersianDigits(activeStepIdx + 1)} از{' '}
-                {toPersianDigits(steps.length)}
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-snug">
+                {spec.subtitle} ·{' '}
+                <span className="whitespace-nowrap">
+                  گام {toPersianDigits(activeStepIdx + 1)} از {toPersianDigits(steps.length)}
+                </span>
               </p>
             </div>
           </div>
@@ -506,10 +508,10 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
         </div>
 
         {/* Schematic Interactive Preview + Persian Explanation */}
-        <div className="p-5 space-y-4">
-          {/* Interactive Schematic Wireframe Flow with Animated Mouse Pointer */}
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-1.5">
+        <div className="p-4 sm:p-5 space-y-4">
+          {/* Interactive Schematic Wireframe Flow */}
+          <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 p-3 sm:p-3.5 space-y-3">
+            <div className="grid grid-cols-3 gap-2">
               {steps.map((st, idx) => {
                 const active = idx === activeStepIdx;
                 const passed = idx < activeStepIdx;
@@ -521,32 +523,28 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
                       triggerHaptic('selection');
                       setActiveStepIdx(idx);
                     }}
-                    className={`relative flex-1 min-w-0 rounded-xl border px-2 py-2 text-center transition ${
+                    aria-current={active ? 'step' : undefined}
+                    className={`relative min-w-0 rounded-xl border px-2 py-2.5 text-center transition focus-visible:outline-2 focus-visible:outline-violet-500 flex flex-col items-center justify-center gap-0.5 ${
                       active
-                        ? 'bg-white dark:bg-slate-900 border-violet-400 text-violet-900 dark:text-violet-100 shadow-sm'
+                        ? 'bg-white dark:bg-slate-900 border-violet-500 ring-2 ring-violet-500/20 text-violet-900 dark:text-violet-100 shadow-sm'
                         : passed
-                        ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 text-emerald-800 dark:text-emerald-200'
-                        : 'bg-white/70 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-700 text-slate-500'
+                        ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                        : 'bg-white/80 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-400'
                     }`}
                   >
-                    <span className="block text-[10px] font-black tabular-nums mb-0.5">
-                      گام {toPersianDigits(idx + 1)}
+                    <span className="inline-flex items-center gap-1 text-[11px] font-black tabular-nums">
+                      <span>گام {toPersianDigits(idx + 1)}</span>
+                      {passed && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" aria-hidden="true" />}
                     </span>
-                    <span className="block text-[10.5px] font-black truncate">{st.shortNode}</span>
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -bottom-2.5 left-2 w-6 h-6 rounded-full bg-violet-600 text-white flex items-center justify-center shadow-md animate-bounce"
-                      >
-                        <MousePointerClick className="w-3.5 h-3.5" />
-                      </span>
-                    )}
+                    <span className="block text-[11px] font-bold leading-snug text-center">
+                      {st.shortNode}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="pt-2 space-y-2.5">
+            <div className="pt-1 space-y-2.5">
               <div className="rounded-xl bg-violet-50/90 dark:bg-violet-950/50 border border-violet-200/80 dark:border-violet-800/70 px-3 py-2 flex items-center gap-2 text-violet-900 dark:text-violet-200">
                 <MousePointerClick className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
                 <span className="text-[11px] font-black leading-snug">
@@ -555,7 +553,7 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
               </div>
 
               <div className="space-y-1.5 px-0.5">
-                <h3 className="text-[13.5px] font-black text-slate-900 dark:text-slate-100">
+                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100 leading-snug">
                   {currentStep.title}
                 </h3>
                 <p className="text-xs font-bold text-slate-700 dark:text-slate-300 leading-relaxed">
@@ -565,12 +563,12 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
 
               <div className="rounded-xl bg-emerald-50/85 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 px-3 py-2 flex items-center gap-2 text-emerald-900 dark:text-emerald-200">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="text-[11px] font-black">نتیجه: {currentStep.resultHint}</span>
+                <span className="text-[11px] font-black leading-snug">نتیجه: {currentStep.resultHint}</span>
               </div>
             </div>
           </div>
 
-          <p className="text-[10.5px] font-bold text-slate-500 text-center">
+          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 text-center leading-relaxed">
             این آموزش فقط همین یک‌بار برای این بخش نمایش داده می‌شود و پس از تایید ناپدید می‌گردد.
           </p>
         </div>
