@@ -409,7 +409,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                 value={compareView}
                 accentHex="#D97706"
                 stackLevel={2}
-                className="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-1 text-[10.5px] font-black text-slate-700 dark:text-slate-100"
+                className="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-1 text-[11px] font-black text-slate-700 dark:text-slate-100"
                 options={[
                   { value: 'slider', label: 'اسلایدر زنده' },
                   { value: 'side', label: 'کنار هم' },
@@ -424,7 +424,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[10px] font-bold text-amber-700 mb-0.5">تصویر قبل</label>
+              <label className="block text-[11px] font-bold text-amber-700 mb-0.5">تصویر قبل</label>
               <RadioSelectField
                 title="انتخاب تصویر قبل"
                 value={beforeImg.id}
@@ -440,7 +440,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-emerald-700 mb-0.5">تصویر بعد</label>
+              <label className="block text-[11px] font-bold text-emerald-700 mb-0.5">تصویر بعد</label>
               <RadioSelectField
                 title="انتخاب تصویر بعد"
                 value={afterImg.id}
@@ -478,14 +478,14 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                   className="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.6)] pointer-events-none"
                   style={{ left: `${compareSplit}%` }}
                 >
-                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white text-slate-900 shadow-md flex items-center justify-center text-[10px] font-black">
+                  <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-7 h-7 rounded-full bg-white text-slate-900 shadow-md flex items-center justify-center text-[11px] font-black">
                     ↔
                   </div>
                 </div>
-                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-amber-600/90 text-white text-[10px] font-black">
+                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-amber-600/90 text-white text-[11px] font-black">
                   قبل · {formatJalaliDisplay(beforeImg.dateKey)}
                 </span>
-                <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-emerald-600/90 text-white text-[10px] font-black">
+                <span className="absolute top-2 right-2 px-2 py-0.5 rounded-lg bg-emerald-600/90 text-white text-[11px] font-black">
                   بعد · {formatJalaliDisplay(afterImg.dateKey)}
                 </span>
                 <input
@@ -502,7 +502,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
           ) : (
             <div className="space-y-2.5">
               {/* Radiograph Enhancement Controls */}
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2 grid grid-cols-2 sm:grid-cols-4 gap-2 items-center text-[10px] font-bold text-slate-700">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2 grid grid-cols-2 sm:grid-cols-4 gap-2 items-center text-[11px] font-bold text-slate-700">
                 <label className="flex flex-col gap-0.5">
                   <span>بزرگ‌نمایی: {toPersianDigits(compareZoom.toFixed(1))}×</span>
                   <input
@@ -543,7 +543,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setCompareInvert((v) => !v)}
-                    className={`px-2 py-1.5 rounded-lg border text-[10px] font-black transition ${
+                    className={`px-2 py-1.5 rounded-lg border text-[11px] font-black transition ${
                       compareInvert
                         ? 'bg-slate-900 text-white border-slate-900'
                         : 'bg-white text-slate-700 border-slate-200'
@@ -559,7 +559,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                       setCompareContrast(100);
                       setCompareInvert(false);
                     }}
-                    className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-[10px] font-black"
+                    className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-[11px] font-black"
                   >
                     ریست
                   </button>
@@ -568,7 +568,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[10.5px] font-black">
+                  <span className="inline-block px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 text-[11px] font-black">
                     تصویر اول · {formatJalaliDisplay(beforeImg.dateKey)}
                   </span>
                   <div className="w-full h-52 rounded-xl border border-slate-200 bg-slate-950 overflow-auto">
@@ -586,7 +586,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10.5px] font-black">
+                  <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-black">
                     تصویر دوم · {formatJalaliDisplay(afterImg.dateKey)}
                   </span>
                   <div className="w-full h-52 rounded-xl border border-slate-200 bg-slate-950 overflow-auto">
@@ -754,7 +754,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                   className="w-full h-full object-cover group-hover:scale-105 transition"
                 />
                 <span
-                  className={`absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg text-[10px] font-black ${
+                  className={`absolute top-1.5 right-1.5 px-2 py-0.5 rounded-lg text-[11px] font-black ${
                     CATEGORY_META[item.category]?.badgeCls || 'bg-slate-100 text-slate-700'
                   }`}
                 >
@@ -765,7 +765,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                 <div>
                   <p className="text-[11.5px] font-black text-slate-900 truncate">{item.title}</p>
                   <div className="flex items-center justify-between gap-1 mt-0.5">
-                    <span className="text-[10px] font-bold text-slate-500 tabular-nums">
+                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
                       {formatJalaliDisplay(item.dateKey)}
                     </span>
                     {item.toothPalmer && <PalmerBadge code={item.toothPalmer} size="sm" />}
@@ -775,7 +775,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewItem(item)}
-                    className="text-[10.5px] font-black text-indigo-700 flex items-center gap-1"
+                    className="text-[11px] font-black text-indigo-700 flex items-center gap-1"
                   >
                     <Eye className="w-3 h-3" />
                     <span>بزرگ‌نمایی</span>
@@ -928,7 +928,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
                         }
                         triggerHaptic('success');
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10.5px] font-black"
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black"
                     >
                       ذخیره در یادداشت تصویر
                     </button>

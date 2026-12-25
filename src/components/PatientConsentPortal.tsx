@@ -287,7 +287,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
                     : 'هشدار عدم تطابق اصالت داده‌پیام'}
                 </span>
               </div>
-              <p className="text-[10px] font-mono text-emerald-900/80 break-all dir-ltr select-all">
+              <p className="text-[11px] font-mono text-emerald-900/80 break-all dir-ltr select-all">
                 SHA-256: {consent.documentSha256}
               </p>
             </div>
@@ -332,7 +332,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
             <div>
               <h1 className="text-sm sm:text-base font-black text-slate-950">{consent.clinicTitle}</h1>
               <p className="text-[11.5px] font-bold text-indigo-700 mt-0.5">{consent.title}</p>
-              <div className="flex flex-wrap gap-x-3 text-[10.5px] font-bold text-slate-500 tabular-nums mt-0.5">
+              <div className="flex flex-wrap gap-x-3 text-[11px] font-bold text-slate-500 tabular-nums mt-0.5">
                 {consent.medicalCouncilCode && (
                   <span>کد نظام پزشکی: {toPersianDigits(consent.medicalCouncilCode)}</span>
                 )}
@@ -345,11 +345,11 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
             </div>
           </div>
           <div className="text-left shrink-0 space-y-1">
-            <span className="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[10px] font-black block">
+            <span className="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[11px] font-black block">
               سند قانونی معتبر
             </span>
             {consent.trackingCode && (
-              <span className="text-[10px] font-mono font-bold text-slate-500 dir-ltr block">
+              <span className="text-[11px] font-mono font-bold text-slate-500 dir-ltr block">
                 {consent.trackingCode}
               </span>
             )}
@@ -367,19 +367,19 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
         {/* Patient & Procedure Summary */}
         <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3.5 grid grid-cols-2 gap-2.5 text-xs">
           <div>
-            <span className="text-[10.5px] font-bold text-slate-500 block">نام بیمار</span>
+            <span className="text-[11px] font-bold text-slate-500 block">نام بیمار</span>
             <span className="font-black text-slate-950">{consent.patientName}</span>
           </div>
           <div>
-            <span className="text-[10.5px] font-bold text-slate-500 block">شماره پرونده</span>
+            <span className="text-[11px] font-bold text-slate-500 block">شماره پرونده</span>
             <span className="font-black text-slate-950 tabular-nums">{toPersianDigits(consent.fileNumber)}</span>
           </div>
           <div>
-            <span className="text-[10.5px] font-bold text-slate-500 block">پزشک معالج</span>
+            <span className="text-[11px] font-bold text-slate-500 block">پزشک معالج</span>
             <span className="font-black text-slate-950">{consent.doctorName}</span>
           </div>
           <div>
-            <span className="text-[10.5px] font-bold text-slate-500 block">تاریخ تنظیم</span>
+            <span className="text-[11px] font-bold text-slate-500 block">تاریخ تنظیم</span>
             <span className="font-bold text-slate-900 tabular-nums">
               {formatJalaliDisplay(consent.createdDateKey)}
             </span>
@@ -412,7 +412,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
           <div className="rounded-2xl bg-indigo-50/40 border border-indigo-200/70 p-3.5 space-y-2.5 text-[11.5px] font-bold text-slate-800 leading-relaxed max-h-80 overflow-y-auto">
             {consent.legalClauses.map((clause, idx) => (
               <p key={idx} className="flex items-start gap-2">
-                <span className="w-5 h-5 rounded-lg bg-indigo-600 text-white text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                <span className="w-5 h-5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                   {toPersianDigits(idx + 1)}
                 </span>
                 <span>{clause}</span>

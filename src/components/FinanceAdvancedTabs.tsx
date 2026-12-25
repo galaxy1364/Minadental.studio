@@ -500,7 +500,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-black tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-black tabular-nums">
                     {toPersianDigits(row.txCount)} تراکنش
                   </span>
                   {isAdminUser && row.kind !== 'unassigned' && (
@@ -816,7 +816,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                       <h4 className="text-sm font-black text-slate-900 truncate">
                         {row.patientName}
                       </h4>
-                      <span className="text-[10.5px] font-bold text-slate-400">
+                      <span className="text-[11px] font-bold text-slate-400">
                         {row.fileNumber}
                       </span>
                     </div>
@@ -827,7 +827,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                         row.bucket === '90_plus'
                           ? 'bg-rose-100 text-rose-700'
                           : row.bucket === '61_90'
@@ -846,7 +846,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                         : 'زیر ۳۰ روز'}
                     </span>
                     {row.hasBouncedCheck && (
-                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black">
+                      <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[11px] font-black">
                         چک برگشتی
                       </span>
                     )}
@@ -1066,7 +1066,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-black text-slate-900">{cat.category}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10.5px] font-black tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-black tabular-nums">
                     {toPersianDigits(cat.count)} مورد · سود {toPersianDigits(cat.marginPercent)}٪
                   </span>
                 </div>
@@ -1118,7 +1118,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     </p>
                   </div>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
                       row.marginPercent >= 35
                         ? 'bg-emerald-100 text-emerald-800'
                         : row.marginPercent >= 15
@@ -1548,7 +1548,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                       l.action === 'refund_issued' ||
                       l.action === 'payment_deleted' ||
                       l.action === 'check_bounced'
@@ -1573,13 +1573,13 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   {shortToman(l.amount)}
                 </span>
                 {typeof l.discountPercent === 'number' && (
-                  <span className="text-[10px] font-black text-amber-700">
+                  <span className="text-[11px] font-black text-amber-700">
                     {toPersianDigits(l.discountPercent)}٪
                   </span>
                 )}
               </div>
             </div>
-            <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[10.5px] font-bold text-slate-400 tabular-nums">
+            <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[11px] font-bold text-slate-400 tabular-nums">
               <span>
                 {formatJalaliDisplay(l.dateKey)} · {toPersianDigits(l.time)}
               </span>

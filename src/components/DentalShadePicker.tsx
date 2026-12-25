@@ -86,12 +86,12 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
               رنگ انتخاب‌شده: <span className="text-pink-600 dir-ltr inline-block">{shade || 'A2'}</span>
               {gumShade ? <span className="text-rose-600"> · {gumShade}</span> : null}
             </span>
-            <span className="block text-[10px] font-bold text-slate-400 leading-tight">
+            <span className="block text-[11px] font-bold text-slate-400 leading-tight">
               {shadeSystem} · شفافیت: {translucency}
             </span>
           </div>
         </div>
-        <span className="px-2 py-0.5 rounded-lg bg-pink-50 text-pink-700 text-[10px] font-black shrink-0">
+        <span className="px-2 py-0.5 rounded-lg bg-pink-50 text-pink-700 text-[11px] font-black shrink-0">
           انتخاب هوشمند
         </span>
       </div>
@@ -113,7 +113,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
               triggerHaptic('selection');
               setTab(t.id);
             }}
-            className={`py-1.5 px-1.5 rounded-lg text-[10.5px] font-black transition text-center ${
+            className={`py-1.5 px-1.5 rounded-lg text-[11px] font-black transition text-center ${
               tab === t.id
                 ? 'bg-pink-500 text-white shadow-2xs'
                 : 'text-slate-600 hover:bg-slate-100'
@@ -131,7 +131,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
             const list = DENTAL_SHADE_OPTIONS.filter((s) => s.group === grp.key);
             return (
               <div key={grp.key} className="flex items-center gap-1.5">
-                <span className="text-[10px] font-black text-slate-400 w-20 shrink-0 truncate">
+                <span className="text-[11px] font-black text-slate-400 w-20 shrink-0 truncate">
                   {grp.label}
                 </span>
                 <div className="flex flex-wrap gap-1 flex-1">
@@ -142,7 +142,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
                         key={opt.code}
                         type="button"
                         onClick={() => handlePickShade(opt)}
-                        className={`px-2 py-1 rounded-xl border text-[10.5px] font-black flex items-center gap-1.5 transition dir-ltr ${
+                        className={`px-2 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 transition dir-ltr ${
                           selected
                             ? 'border-pink-500 bg-pink-50 text-pink-800 ring-2 ring-pink-200'
                             : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'
@@ -175,7 +175,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
                 key={opt.code}
                 type="button"
                 onClick={() => handlePickShade(opt)}
-                className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-black flex items-center justify-between gap-1.5 transition ${
+                className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-black flex items-center justify-between gap-1.5 transition ${
                   selected
                     ? 'border-pink-500 bg-pink-50 text-pink-800 ring-2 ring-pink-200'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'
@@ -204,7 +204,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
                 key={opt.code}
                 type="button"
                 onClick={() => handlePickShade(opt)}
-                className={`px-2 py-1 rounded-xl border text-[10.5px] font-black flex items-center gap-1.5 transition dir-ltr ${
+                className={`px-2 py-1 rounded-xl border text-[11px] font-black flex items-center gap-1.5 transition dir-ltr ${
                   selected
                     ? 'border-pink-500 bg-pink-50 text-pink-800 ring-2 ring-pink-200'
                     : 'border-slate-200 bg-white text-slate-700 hover:border-pink-300'
@@ -252,7 +252,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
 
       {/* Translucency 1-Tap Quick Selector */}
       <div className="pt-1.5 border-t border-slate-200/70 flex flex-wrap items-center gap-1">
-        <span className="text-[10px] font-bold text-slate-500 ml-1">شفافیت لبه:</span>
+        <span className="text-[11px] font-bold text-slate-500 ml-1">شفافیت لبه:</span>
         {TRANSLUCENCY_OPTIONS.map((tr) => {
           const active = translucency === tr;
           return (
@@ -263,7 +263,7 @@ export const DentalShadePicker: React.FC<DentalShadePickerProps> = ({
                 triggerHaptic('selection');
                 onChange({ shade, shadeSystem, translucency: tr, gumShade });
               }}
-              className={`px-2 py-0.5 rounded-lg text-[10px] font-black transition ${
+              className={`px-2 py-0.5 rounded-lg text-[11px] font-black transition ${
                 active
                   ? 'bg-slate-800 text-white'
                   : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'

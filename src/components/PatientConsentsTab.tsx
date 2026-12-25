@@ -615,7 +615,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                 >
                   <p className="text-[11.5px] font-black leading-snug">{tpl.title}</p>
                   <p
-                    className={`text-[10px] mt-0.5 leading-snug ${
+                    className={`text-[11px] mt-0.5 leading-snug ${
                       templateId === tpl.id ? 'text-indigo-100' : 'text-slate-500'
                     }`}
                   >
@@ -852,7 +852,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-black flex items-center gap-1 ${
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-black flex items-center gap-1 ${
                           c.status === 'signed'
                             ? 'bg-emerald-100 text-emerald-800'
                             : c.status === 'expired'
@@ -874,7 +874,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                         )}
                       </span>
                       {c.trackingCode && (
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-mono font-bold dir-ltr">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-mono font-bold dir-ltr">
                           {c.trackingCode}
                         </span>
                       )}
@@ -889,7 +889,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
                   {c.status === 'signed' ? (
                     <span
-                      className="px-2 py-1 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-black flex items-center gap-1 shrink-0"
+                      className="px-2 py-1 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-black flex items-center gap-1 shrink-0"
                       title="مطابق ماده ۱۲ قانون تجارت الکترونیک، سند امضاشده غیرقابل حذف و تغییر است"
                     >
                       <Lock className="w-3 h-3" />
@@ -912,7 +912,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                 {/* Pending Live Link Share Controls */}
                 {c.status === 'pending' && c.publicUrl && (
                   <div className="rounded-xl bg-indigo-50/70 border border-indigo-200/70 p-2.5 space-y-2">
-                    <p className="text-[10.5px] font-bold text-indigo-900 dir-ltr truncate select-all">
+                    <p className="text-[11px] font-bold text-indigo-900 dir-ltr truncate select-all">
                       {c.publicUrl}
                     </p>
                     {activeOtp && (
@@ -966,7 +966,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                             className="h-10 w-10 object-cover rounded-lg border border-slate-200"
                           />
                         )}
-                        <div className="text-[10.5px] font-bold text-slate-600 min-w-0">
+                        <div className="text-[11px] font-bold text-slate-600 min-w-0">
                           <p className="truncate text-slate-900 font-black">
                             {c.signerFullName || c.patientName}
                             {c.signerFatherName ? ` (فرزند ${c.signerFatherName})` : ''}
@@ -992,7 +992,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                       </button>
                     </div>
                     {c.documentSha256 && (
-                      <p className="text-[10px] font-mono text-slate-400 truncate dir-ltr select-all">
+                      <p className="text-[11px] font-mono text-slate-400 truncate dir-ltr select-all">
                         SHA-256: {c.documentSha256}
                       </p>
                     )}
