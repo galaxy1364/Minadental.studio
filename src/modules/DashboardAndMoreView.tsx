@@ -483,7 +483,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       </div>
 
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-black shrink-0 whitespace-nowrap tabular-nums ${
+                        className={`px-1.5 py-0.5 rounded-md text-[11px] font-black shrink-0 whitespace-nowrap tabular-nums ${
                           isTreating
                             ? 'bg-emerald-600 text-white'
                             : isArrived
@@ -503,7 +503,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="text-[10px] font-bold text-slate-600 dark:text-slate-300 truncate mt-0.5 w-full tabular-nums">
+                    <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate mt-0.5 w-full tabular-nums">
                       {u.appointment
                         ? u.appointment.patientName
                         : u.countToday > 0
@@ -521,7 +521,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                 triggerHaptic('keyPress');
                 onOpenIncomingCall();
               }}
-              className="w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full sm:rounded-[14px] bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200/90 text-emerald-900 text-[10.5px] font-black flex items-center justify-center gap-1 shrink-0 transition-transform duration-100 active:scale-95"
+              className="w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full sm:rounded-[14px] bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200/90 text-emerald-900 text-[11px] font-black flex items-center justify-center gap-1 shrink-0 transition-transform duration-100 active:scale-95"
               title="تماس ورودی"
               aria-label="تماس ورودی"
             >
@@ -556,7 +556,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               <button
                 type="button"
                 onClick={() => setLiveBannerMsg('')}
-                className="text-[10px] font-bold text-emerald-100 hover:text-white"
+                className="text-[11px] font-bold text-emerald-100 hover:text-white"
               >
                 بستن
               </button>
@@ -587,7 +587,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     صف نوبت امروز
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[11px] font-black tabular-nums whitespace-nowrap">
                       {toPersianDigits(todayAppointments.length)}
                     </span>
                     <Maximize2 className="w-3 h-3 text-sky-500 shrink-0" aria-hidden="true" />
@@ -604,7 +604,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       type="button"
                       disabled={busyActionId === nextAppointment.id}
                       onClick={() => void handleAdvanceAppointmentStatus(nextAppointment)}
-                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[10.5px] font-black truncate transition active:scale-95"
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black truncate transition active:scale-95"
                     >
                       {nextAppointment.status === 'in_progress'
                         ? 'تکمیل درمان ✓'
@@ -616,7 +616,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setFullScreenCard('queue')}
-                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[10.5px] font-black flex items-center justify-center gap-1 transition active:scale-95"
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>ثبت نوبت فوری</span>
@@ -646,7 +646,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     میز درمان پزشک
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[11px] font-black tabular-nums whitespace-nowrap">
                       {toPersianDigits(treatments.length)}
                     </span>
                     <Maximize2 className="w-3 h-3 text-violet-500 shrink-0" aria-hidden="true" />
@@ -659,10 +659,10 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                         {latestTreatment.patientName}
                       </span>
                       <div className="flex items-center justify-between gap-1 min-w-0">
-                        <span className="truncate text-[10.5px] text-slate-600 flex-1">
+                        <span className="truncate text-[11px] text-slate-600 flex-1">
                           {formatTreatmentInvoiceDetail(latestTreatment).fullTitle}
                         </span>
-                        <PalmerInline code={latestTreatment.toothPalmer} className="text-[10px] shrink-0" />
+                        <PalmerInline code={latestTreatment.toothPalmer} className="text-[11px] shrink-0" />
                       </div>
                     </>
                   ) : (
@@ -673,7 +673,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenCard('clinical')}
-                    className="flex-1 py-1.5 px-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[10.5px] font-black flex items-center justify-center gap-1 transition active:scale-95"
+                    className="flex-1 py-1.5 px-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95"
                   >
                     <Stethoscope className="w-3.5 h-3.5" />
                     <span>ثبت درمان فوری</span>
@@ -702,7 +702,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     مالی و سررسید
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-black tabular-nums whitespace-nowrap">
                       {toPersianDigits(dueTodayOrOverdueFinancials.length)}
                     </span>
                     <Maximize2 className="w-3 h-3 text-emerald-500 shrink-0" aria-hidden="true" />
@@ -723,7 +723,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       type="button"
                       disabled={busyActionId === nextDueFinancial.id}
                       onClick={() => void handleQuickClearFinancialItem(nextDueFinancial.id)}
-                      className="flex-1 py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black whitespace-nowrap transition active:scale-95"
+                      className="flex-1 py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black whitespace-nowrap transition active:scale-95"
                     >
                       وصول چک/قسط
                     </button>
@@ -731,7 +731,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenCard('finance')}
-                    className="flex-1 py-1.5 px-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-[10.5px] font-black whitespace-nowrap transition active:scale-95"
+                    className="flex-1 py-1.5 px-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-[11px] font-black whitespace-nowrap transition active:scale-95"
                   >
                     صندوق / پوز
                   </button>
@@ -759,7 +759,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     پیگیری‌های فوری
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-black tabular-nums whitespace-nowrap">
+                    <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[11px] font-black tabular-nums whitespace-nowrap">
                       {toPersianDigits(
                         overdueLabOrders.length +
                           activeImplants.length +
@@ -799,7 +799,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenCard('urgent')}
-                    className="flex-1 py-1.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10.5px] font-black flex items-center justify-center gap-1 truncate transition active:scale-95"
+                    className="flex-1 py-1.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black flex items-center justify-center gap-1 truncate transition active:scale-95"
                   >
                     <FlaskConical className="w-3.5 h-3.5 shrink-0" />
                     <span>مشاهده همه ({toPersianDigits(activeLabOrders.length + activeImplants.length)})</span>
@@ -852,7 +852,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                           );
                           onNavigate('appointments');
                         }}
-                        className="px-2.5 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[10.5px] font-black whitespace-nowrap shrink-0 transition active:scale-95"
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[11px] font-black whitespace-nowrap shrink-0 transition active:scale-95"
                       >
                         تابلوی آماده‌باش
                       </button>
@@ -871,7 +871,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                         );
                         onNavigate('reminders');
                       }}
-                      className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10.5px] font-black whitespace-nowrap shrink-0 transition active:scale-95"
+                      className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black whitespace-nowrap shrink-0 transition active:scale-95"
                     >
                       صف مراقبت پس از درمان
                     </button>
@@ -959,7 +959,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToTilePage(tilePage === 0 ? 1 : 0)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 border border-slate-200/80 text-[10.5px] font-black text-slate-700 hover:bg-slate-50 shadow-2xs active:scale-95 transition"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 border border-slate-200/80 text-[11px] font-black text-slate-700 hover:bg-slate-50 shadow-2xs active:scale-95 transition"
               >
                 {tilePage === 0 ? (
                   <>

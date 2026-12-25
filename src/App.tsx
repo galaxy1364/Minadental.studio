@@ -11,6 +11,8 @@ import { ClinicProvider, useClinic } from './context/ClinicContext';
 import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
 import { ModuleId } from './types/clinic';
 import type { CallerLifecycleEvent } from './utils/callerIdBridge';
+import { isAlwaysOnKeepaliveEnabled } from './utils/globalReminders';
+import { requestClinicWakeLock } from './utils/iosCapabilities';
 import { FirstTimeOnboardingModal } from './components/FirstTimeOnboardingModal';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -284,29 +286,23 @@ const MinaDentalShell: React.FC = () => {
     let active = true;
     let releaseLock: (() => void) | null = null;
     const syncWakeLock = () => {
-      void Promise.all([
-        import('./utils/globalReminders'),
-        import('./utils/iosCapabilities'),
-      ]).then(([remMod, iosMod]) => {
-        if (!active) return;
-        if (!remMod.isAlwaysOnKeepaliveEnabled()) {
-          releaseLock?.();
-          releaseLock = null;
-          return;
-        }
-        if (document.visibilityState === 'visible') {
-          void iosMod.requestClinicWakeLock().then((rel) => {
-            if (!active) {
-              rel?.();
-              return;
-            }
-            if (rel) {
-              releaseLock?.();
-              releaseLock = rel;
-            }
-          });
-        }
-      });
+      if (!isAlwaysOnKeepaliveEnabled()) {
+        releaseLock?.();
+        releaseLock = null;
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        void requestClinicWakeLock().then((rel) => {
+          if (!active) {
+            rel?.();
+            return;
+          }
+          if (rel) {
+            releaseLock?.();
+            releaseLock = rel;
+          }
+        });
+      }
     };
     syncWakeLock();
     document.addEventListener('visibilitychange', syncWakeLock);
