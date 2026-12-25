@@ -751,7 +751,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <button
                     type="button"
                     onClick={() => setAptPatientMode('existing')}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-black ${
                       aptPatientMode === 'existing' ? 'bg-sky-600 text-white' : 'text-sky-900'
                     }`}
                   >
@@ -760,7 +760,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <button
                     type="button"
                     onClick={() => setAptPatientMode('new')}
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-black ${
                       aptPatientMode === 'new' ? 'bg-sky-600 text-white' : 'text-sky-900'
                     }`}
                   >
@@ -940,14 +940,14 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-black tabular-nums">
+                        <span className="px-1.5 py-0.5 rounded-md bg-sky-600 text-white text-[11px] font-black tabular-nums">
                           {toPersianDigits(apt.time)}
                         </span>
                         <span className="text-xs font-black text-slate-900 truncate">
                           {apt.patientName}
                         </span>
                       </div>
-                      <div className="text-[10px] font-bold text-slate-500 truncate mt-0.5">
+                      <div className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
                         {apt.reason} · {apt.unitName || 'یونیت آبی'}
                       </div>
                     </div>
@@ -958,7 +958,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           type="button"
                           disabled={busyActionId === apt.id}
                           onClick={() => void onAdvanceAppointmentStatus(apt)}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-1 text-white ${
+                          className={`px-2 py-1 rounded-lg text-[11px] font-black flex items-center gap-1 text-white ${
                             isTreating
                               ? 'bg-emerald-600'
                               : isArrived
@@ -984,7 +984,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           )}
                         </button>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-500 text-[10px] font-black">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-500 text-[11px] font-black">
                           انجام شد
                         </span>
                       )}
@@ -1005,7 +1005,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
         >
           {chairReadyPatients.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              <span className="text-[10px] font-black text-violet-950 shrink-0">
+              <span className="text-[11px] font-black text-violet-950 shrink-0">
                 بیماران حاضر:
               </span>
               {chairReadyPatients.map((cp) => {
@@ -1018,7 +1018,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                       triggerHaptic('selection');
                       setTrtPatientId(cp.patientId);
                     }}
-                    className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black shrink-0 border ${
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-black shrink-0 border ${
                       active
                         ? 'bg-violet-600 text-white border-violet-700'
                         : 'bg-white text-violet-900 border-violet-200'
@@ -1151,7 +1151,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
         <div className="rounded-[16px] p-2.5 space-y-2 text-slate-900 bg-emerald-50/80 border border-emerald-200/90 animate-ios27-view">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             <div className="rounded-xl p-2 bg-white border border-emerald-200/80">
-              <span className="block text-[10px] font-bold text-slate-500">
+              <span className="block text-[11px] font-bold text-slate-500">
                 دریافتی قطعی امروز
               </span>
               <span className="block text-xs font-black text-emerald-700 tabular-nums mt-0.5 truncate">
@@ -1159,7 +1159,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               </span>
             </div>
             <div className="rounded-xl p-2 bg-white border border-violet-200/80">
-              <span className="block text-[10px] font-bold text-slate-500">
+              <span className="block text-[11px] font-bold text-slate-500">
                 چک و اقساط در جریان
               </span>
               <span className="block text-xs font-black text-violet-700 tabular-nums mt-0.5 truncate">
@@ -1169,13 +1169,13 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               </span>
             </div>
             <div className="rounded-xl p-2 bg-white border border-rose-200/80">
-              <span className="block text-[10px] font-bold text-slate-500">مانده کل بدهکاران</span>
+              <span className="block text-[11px] font-bold text-slate-500">مانده کل بدهکاران</span>
               <span className="block text-xs font-black text-rose-700 tabular-nums mt-0.5 truncate">
                 {cashflow.totalPatientDebt > 0 ? formatToman(cashflow.totalPatientDebt) : '۰ تومان'}
               </span>
             </div>
             <div className="rounded-xl p-2 bg-white border border-amber-200/80">
-              <span className="block text-[10px] font-bold text-slate-500">خالص مطب</span>
+              <span className="block text-[11px] font-bold text-slate-500">خالص مطب</span>
               <span className="block text-xs font-black text-amber-700 tabular-nums mt-0.5 truncate">
                 {cashflow.netBalance > 0 ? formatToman(cashflow.netBalance) : '۰ تومان'}
               </span>
@@ -1189,7 +1189,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   <button
                     type="button"
                     onClick={() => setFinAmount(selectedFinPatientDebt.totalDebt)}
-                    className="text-[10px] font-black text-rose-700 bg-rose-100 border border-rose-200 px-2 py-0.5 rounded-lg tabular-nums"
+                    className="text-[11px] font-black text-rose-700 bg-rose-100 border border-rose-200 px-2 py-0.5 rounded-lg tabular-nums"
                   >
                     بدهی بیمار: {formatToman(selectedFinPatientDebt.totalDebt)} (تکمیل خودکار)
                   </button>
@@ -1446,7 +1446,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                                       {apt.patientName}
                                     </span>
                                     {apt.toothPalmer && (
-                                      <PalmerInline code={apt.toothPalmer} className="text-[10px]" />
+                                      <PalmerInline code={apt.toothPalmer} className="text-[11px]" />
                                     )}
                                   </div>
                                   <p className="text-[11px] font-bold text-slate-500 truncate mt-1">
@@ -1469,7 +1469,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                                     {isTreating ? 'تکمیل ✓' : isArrived ? 'شروع درمان' : 'ثبت حضور'}
                                   </button>
                                 ) : (
-                                  <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-500 text-[10.5px] font-black">
+                                  <span className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-500 text-[11px] font-black">
                                     تکمیل شد
                                   </span>
                                 )}
@@ -1871,13 +1871,13 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                                     {t.patientName}
                                   </span>
                                   {t.toothPalmer && (
-                                    <PalmerInline code={t.toothPalmer} className="text-[10px]" />
+                                    <PalmerInline code={t.toothPalmer} className="text-[11px]" />
                                   )}
                                 </div>
                                 <p className="text-[11px] font-bold text-violet-800 truncate mt-0.5">
                                   {det.fullTitle}
                                 </p>
-                                <p className="text-[10px] font-bold text-slate-400">
+                                <p className="text-[11px] font-bold text-slate-400">
                                   {t.doctorName} · {formatJalaliDisplay(t.dateKey)}
                                 </p>
                               </div>
@@ -1929,7 +1929,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div className="rounded-2xl p-3 bg-white border border-emerald-200/80">
-                        <span className="block text-[10.5px] font-bold text-slate-500">
+                        <span className="block text-[11px] font-bold text-slate-500">
                           دریافتی قطعی امروز
                         </span>
                         <span className="block text-sm font-black text-emerald-700 tabular-nums mt-1">
@@ -1937,7 +1937,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         </span>
                       </div>
                       <div className="rounded-2xl p-3 bg-white border border-violet-200/80">
-                        <span className="block text-[10.5px] font-bold text-slate-500">
+                        <span className="block text-[11px] font-bold text-slate-500">
                           چک و اقساط در جریان
                         </span>
                         <span className="block text-sm font-black text-violet-700 tabular-nums mt-1">
@@ -1947,7 +1947,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         </span>
                       </div>
                       <div className="rounded-2xl p-3 bg-white border border-rose-200/80">
-                        <span className="block text-[10.5px] font-bold text-slate-500">
+                        <span className="block text-[11px] font-bold text-slate-500">
                           مانده کل بدهکاران
                         </span>
                         <span className="block text-sm font-black text-rose-700 tabular-nums mt-1">
@@ -1957,7 +1957,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         </span>
                       </div>
                       <div className="rounded-2xl p-3 bg-white border border-amber-200/80">
-                        <span className="block text-[10.5px] font-bold text-slate-500">خالص مطب</span>
+                        <span className="block text-[11px] font-bold text-slate-500">خالص مطب</span>
                         <span className="block text-sm font-black text-amber-700 tabular-nums mt-1">
                           {cashflow.netBalance > 0 ? formatToman(cashflow.netBalance) : '۰ تومان'}
                         </span>
@@ -2162,11 +2162,11 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                                 <p className="text-xs font-black text-slate-900 truncate">
                                   {o.patientName} · {o.workType}
                                 </p>
-                                <p className="text-[10.5px] font-bold text-slate-500">
+                                <p className="text-[11px] font-bold text-slate-500">
                                   {o.labName} · تحویل {formatJalaliDisplay(o.dueDateKey)}
                                 </p>
                               </div>
-                              <PalmerInline code={o.toothPalmer} className="text-[10px] shrink-0" />
+                              <PalmerInline code={o.toothPalmer} className="text-[11px] shrink-0" />
                             </div>
                           ))}
                         </div>
@@ -2203,11 +2203,11 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                                 <p className="text-xs font-black text-slate-900 truncate">
                                   {im.patientName} · {im.brand}
                                 </p>
-                                <p className="text-[10.5px] font-bold text-slate-500">
+                                <p className="text-[11px] font-bold text-slate-500">
                                   {im.doctorName} · جراحی {formatJalaliDisplay(im.surgeryDateKey)}
                                 </p>
                               </div>
-                              <PalmerInline code={im.toothPalmer} className="text-[10px] shrink-0" />
+                              <PalmerInline code={im.toothPalmer} className="text-[11px] shrink-0" />
                             </div>
                           ))}
                         </div>
@@ -2275,7 +2275,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                               className="rounded-xl bg-indigo-50/60 px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
                             >
                               <span className="font-black text-slate-900 truncate">{n.title}</span>
-                              <span className="text-[10.5px] font-bold text-indigo-700 shrink-0">
+                              <span className="text-[11px] font-bold text-indigo-700 shrink-0">
                                 {formatJalaliDisplay(n.dueDateKey)}
                               </span>
                             </div>
