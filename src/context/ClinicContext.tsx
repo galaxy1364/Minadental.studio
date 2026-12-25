@@ -76,6 +76,7 @@ import {
   Treatment,
 } from '../types/clinic';
 import {
+  idbBlockOutboxItem,
   idbEnqueueOutbox,
   idbLookupCallerByPhone,
   idbReadBackups,
@@ -2104,6 +2105,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       let flushedAny = false;
       for (const item of ordered) {
+        if (item.blockedReason) continue;
         const idemKey = item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`;
         try {
           if (item.method === 'UPSERT' && item.entityType) {
@@ -2136,7 +2138,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               idemKey
             );
           } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
-            await deleteSqlEntity(item.entityType, item.entityId, undefined, idemKey);
+            await deleteSqlEntity(
+              item.entityType,
+              item.entityId,
+              undefined,
+              idemKey,
+              'بایگانی رکورد از صف آفلاین توسط مدیر کلینیک'
+            );
           }
           await idbRemoveOutboxItem(item.id);
           flushedAny = true;
@@ -2159,8 +2167,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             flushedAny = true;
             showSecurityAlert('تعارض همگام‌سازی آفلاین ثبت شد — صندوق تعارض را بررسی کنید.');
           } else if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
-            await idbRemoveOutboxItem(item.id);
-            flushedAny = true;
+            await idbBlockOutboxItem(
+              item,
+              err instanceof SqlDeleteLockedError ? 'delete_locked' : 'forbidden'
+            );
             showSecurityAlert(err.message);
           } else {
             break;
@@ -2168,7 +2178,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
       const remaining = await idbReadOutbox();
-      setPendingOutboxCount(remaining.length);
+      setPendingOutboxCount(remaining.filter((x) => !x.blockedReason).length);
       if (flushedAny) {
         syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
       }
