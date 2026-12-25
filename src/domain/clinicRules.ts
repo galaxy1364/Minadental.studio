@@ -622,6 +622,135 @@ export function validateLabOrderDomainRules(input: DomainLabOrderCandidate): Lab
   return { ok: true };
 }
 
+export interface DomainPatientCandidate {
+  fullName?: string;
+  phone?: string;
+  fileNumber?: string;
+  nationalId?: string;
+}
+
+export type PatientRuleResult =
+  | { ok: true }
+  | { ok: false; code: 'INVALID_PATIENT_DATA'; message: string };
+
+/**
+ * Enforces mandatory Iranian patient registration rules identically on client & server.
+ */
+export function validatePatientDomainRules(input: DomainPatientCandidate): PatientRuleResult {
+  const fullName = String(input.fullName || '').trim();
+  if (fullName.length < 2) {
+    return {
+      ok: false,
+      code: 'INVALID_PATIENT_DATA',
+      message: 'نام و نام خانوادگی بیمار الزامی است (حداقل ۲ حرف).',
+    };
+  }
+  const phoneDigits = toAsciiDigitsPure(String(input.phone || '')).replace(/[^\d]/g, '');
+  if (!/^09\d{9}$/.test(phoneDigits)) {
+    return {
+      ok: false,
+      code: 'INVALID_PATIENT_DATA',
+      message: 'شماره موبایل معتبر ۱۱ رقمی ایرانی (شروع با ۰۹) الزامی است.',
+    };
+  }
+  const natRaw = toAsciiDigitsPure(String(input.nationalId || '')).replace(/[^\d]/g, '');
+  if (natRaw.length > 0 && !/^\d{10}$/.test(natRaw)) {
+    return {
+      ok: false,
+      code: 'INVALID_PATIENT_DATA',
+      message: 'کد ملی باید دقیقاً ۱۰ رقم باشد.',
+    };
+  }
+  if (natRaw.length === 10 && /^(\d)\1{9}$/.test(natRaw)) {
+    return {
+      ok: false,
+      code: 'INVALID_PATIENT_DATA',
+      message: 'کد ملی تکراری نامعتبر است.',
+    };
+  }
+  if (natRaw.length === 10) {
+    const check = Number(natRaw[9]);
+    let sum = 0;
+    for (let i = 0; i < 9; i += 1) {
+      sum += Number(natRaw[i]) * (10 - i);
+    }
+    const rem = sum % 11;
+    const valid = rem < 2 ? check === rem : check === 11 - rem;
+    if (!valid) {
+      return {
+        ok: false,
+        code: 'INVALID_PATIENT_DATA',
+        message: 'رقم کنترل کد ملی ایرانی نامعتبر است.',
+      };
+    }
+  }
+  return { ok: true };
+}
+
+export interface DomainImplantCandidate {
+  patientId?: string;
+  patientName?: string;
+  brand?: string;
+  toothPalmer?: string;
+  placementDateKey?: string;
+  totalCost?: number;
+}
+
+export type ImplantRuleResult =
+  | { ok: true }
+  | { ok: false; code: 'INVALID_IMPLANT_DATA'; message: string };
+
+/**
+ * Enforces mandatory Iranian implant case rules identically on client & server.
+ */
+export function validateImplantDomainRules(input: DomainImplantCandidate): ImplantRuleResult {
+  const patientId = String(input.patientId || '').trim();
+  const patientName = String(input.patientName || '').trim();
+  const brand = String(input.brand || '').trim();
+  if (!patientId || !patientName) {
+    return {
+      ok: false,
+      code: 'INVALID_IMPLANT_DATA',
+      message: 'انتخاب بیمار معتبر (شناسه و نام) برای پرونده ایمپلنت الزامی است.',
+    };
+  }
+  if (!brand) {
+    return {
+      ok: false,
+      code: 'INVALID_IMPLANT_DATA',
+      message: 'ثبت برند ایمپلنت الزامی است.',
+    };
+  }
+  if (input.placementDateKey && String(input.placementDateKey).trim()) {
+    if (!isValidJalaliDateKeyPure(input.placementDateKey)) {
+      return {
+        ok: false,
+        code: 'INVALID_IMPLANT_DATA',
+        message: 'تاریخ شمسی کاشت ایمپلنت نامعتبر است.',
+      };
+    }
+  }
+  if (input.totalCost !== undefined && input.totalCost !== null) {
+    const numCost = Number(input.totalCost);
+    if (!Number.isFinite(numCost) || !Number.isInteger(numCost) || numCost < 0) {
+      return {
+        ok: false,
+        code: 'INVALID_IMPLANT_DATA',
+        message: 'هزینه ایمپلنت باید عدد صحیح غیرمنفی (تومان) باشد.',
+      };
+    }
+    const costCheck = validateBigIntMoneyAmount(BigInt(numCost));
+    if (!costCheck.ok) {
+      return {
+        ok: false,
+        code: 'INVALID_IMPLANT_DATA',
+        message: costCheck.message,
+      };
+    }
+  }
+  return { ok: true };
+}
+
 /**
  * Validates client X-Idempotency-Key header format (safe ASCII token, 8..128 chars).
  */
