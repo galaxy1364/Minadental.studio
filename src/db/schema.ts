@@ -109,6 +109,8 @@ export const appointments = pgTable(
     dateKey: text('date_key').notNull(),
     time: text('time').notNull(),
     durationMin: integer('duration_min').default(45).notNull(),
+    startAt: timestamp('start_at', { withTimezone: true }),
+    endAt: timestamp('end_at', { withTimezone: true }),
     reason: text('reason').default('').notNull(),
     toothPalmer: text('tooth_palmer').default('').notNull(),
     sessionStep: text('session_step').default('').notNull(),
