@@ -496,7 +496,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
           <p className="text-[11.5px] font-black text-white truncate">
             نمای سه‌بعدی آناتومی و اندودنتیکس · {spec.nameFa}
           </p>
-          <p className="text-[10px] font-bold text-slate-400">
+          <p className="text-[11px] font-bold text-slate-400">
             {toPersianDigits(spec.canals.length)} کانال · {toPersianDigits(spec.cusps.length)} کاسپ و برجستگی تاج
           </p>
         </div>
@@ -505,7 +505,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
           <button
             type="button"
             onClick={() => setPlaying((p) => !p)}
-            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[10px] font-black inline-flex items-center gap-1"
+            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-black inline-flex items-center gap-1"
             title={playing ? 'توقف انیمیشن' : 'پخش انیمیشن'}
           >
             {playing ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
@@ -555,9 +555,9 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
 
         {/* Active Canal Floating Readout */}
         {activeCanal && (
-          <div className="pointer-events-none absolute top-2.5 right-2.5 rounded-xl bg-slate-900/90 border border-white/15 px-2.5 py-1.5 text-[10px] font-bold text-slate-200">
+          <div className="pointer-events-none absolute top-2.5 right-2.5 rounded-xl bg-slate-900/90 border border-white/15 px-2.5 py-1.5 text-[11px] font-bold text-slate-200">
             <p className="font-black text-purple-300">{activeCanal.label}</p>
-            <p className="text-[10px] text-slate-400">{activeStageMeta.hint}</p>
+            <p className="text-[11px] text-slate-400">{activeStageMeta.hint}</p>
           </div>
         )}
       </div>
@@ -572,7 +572,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
                 key={st.id}
                 type="button"
                 onClick={() => setStage(st.id)}
-                className={`px-2.5 py-1.5 rounded-xl text-[10.5px] font-black whitespace-nowrap shrink-0 border transition ${
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap shrink-0 border transition ${
                   stage === st.id
                     ? 'bg-purple-600 text-white border-purple-400'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -586,13 +586,13 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
             {/* Canal Selector */}
             <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-[10px] font-bold text-slate-400 ml-1">کانال فعال:</span>
+              <span className="text-[11px] font-bold text-slate-400 ml-1">کانال فعال:</span>
               {spec.canals.map((c, idx) => (
                 <button
                   key={c.id}
                   type="button"
                   onClick={() => setActiveCanalIdx(idx)}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-black transition ${
+                  className={`px-2 py-1 rounded-lg text-[11px] font-black transition ${
                     activeCanalIdx === idx
                       ? 'bg-sky-500 text-white'
                       : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -606,7 +606,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
             {/* X-Ray Enamel Opacity Slider */}
             <div className="flex items-center gap-2">
               <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span className="text-[10px] font-bold text-slate-300 whitespace-nowrap">
+              <span className="text-[11px] font-bold text-slate-300 whitespace-nowrap">
                 شفافیت مینا:
               </span>
               <input
@@ -622,7 +622,7 @@ export const ToothEndo3DViewer: React.FC<ToothEndo3DViewerProps> = ({
           </div>
 
           {/* Real Cusp Anatomy Chips */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-[10px] font-bold text-slate-300 pt-0.5">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-[11px] font-bold text-slate-300 pt-0.5">
             <span className="text-slate-400 shrink-0">کاسپ‌ها:</span>
             {spec.cusps.map((cusp) => (
               <span

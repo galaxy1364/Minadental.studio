@@ -57,13 +57,13 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
           {/* Step Transition Summary */}
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2 text-xs">
             <div>
-              <span className="block text-[10px] font-bold text-slate-400">مرحله مقصد خط روند</span>
+              <span className="block text-[11px] font-bold text-slate-400">مرحله مقصد خط روند</span>
               <span className="font-black text-pink-700">
                 {toPersianDigits(stageMoveModal.targetSubIdx + 1)}. {stageMoveModal.targetStep.label}
               </span>
             </div>
             <div className="text-left">
-              <span className="block text-[10px] font-bold text-slate-400">کد تأیید تحویل</span>
+              <span className="block text-[11px] font-bold text-slate-400">کد تأیید تحویل</span>
               <span className="font-black text-slate-900 tabular-nums tracking-wider">
                 {toPersianDigits(stageMoveModal.handoverPin)}
               </span>

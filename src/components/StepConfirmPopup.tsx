@@ -128,7 +128,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
                   {title}
                 </h2>
                 <span
-                  className={`inline-block mt-0.5 px-1.5 py-0.5 rounded-md border text-[10px] font-black ${
+                  className={`inline-block mt-0.5 px-1.5 py-0.5 rounded-md border text-[11px] font-black ${
                     isDestructive
                       ? 'bg-rose-50 border-rose-200 text-rose-700'
                       : tone === 'primary'

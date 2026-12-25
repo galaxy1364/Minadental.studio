@@ -210,7 +210,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                   <p className="text-[11.5px] font-black text-rose-200 truncate">
                     محدودیت امنیتی مطب مینادنتال
                   </p>
-                  <p className="text-[10.5px] font-semibold text-white/95 mt-0.5 leading-snug">
+                  <p className="text-[11px] font-semibold text-white/95 mt-0.5 leading-snug">
                     {securityAlertMessage}
                   </p>
                 </div>
@@ -250,7 +250,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                   <p className="text-[11.5px] font-black text-emerald-300 truncate">
                     ثبت شد — {committedNotice.actionTitle}
                   </p>
-                  <p className="text-[10.5px] font-semibold text-white/90 truncate mt-0.5">
+                  <p className="text-[11px] font-semibold text-white/90 truncate mt-0.5">
                     {committedNotice.summaryText}
                   </p>
                 </div>
@@ -357,7 +357,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                       <span className="font-bold text-slate-500 shrink-0">
                         {field.label}
                         {field.isChanged && (
-                          <span className="mr-1 px-1.5 py-0.2 rounded-md bg-amber-200/80 text-amber-900 text-[10px] font-black">
+                          <span className="mr-1 px-1.5 py-0.2 rounded-md bg-amber-200/80 text-amber-900 text-[11px] font-black">
                             تغییریافته
                           </span>
                         )}

@@ -40,13 +40,13 @@ export const CourierQrModal: React.FC<CourierQrModalProps> = ({
           )}
           <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-2xl border border-slate-200 p-3">
             <div>
-              <span className="text-[10px] text-slate-400 block">کد رهگیری</span>
+              <span className="text-[11px] text-slate-400 block">کد رهگیری</span>
               <span className="font-mono font-black text-slate-900">
                 {order.trackingCode}
               </span>
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 block">پین امنیتی تحویل</span>
+              <span className="text-[11px] text-slate-400 block">پین امنیتی تحویل</span>
               <span className="font-mono font-black text-amber-700 tracking-widest">
                 {order.handoverPin || 'بدون پین'}
               </span>

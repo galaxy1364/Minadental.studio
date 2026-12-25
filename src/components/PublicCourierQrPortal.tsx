@@ -142,19 +142,19 @@ export const PublicCourierQrPortal: React.FC<PublicCourierQrPortalProps> = ({ tr
 
           <div className="grid grid-cols-2 gap-2.5 bg-slate-50 rounded-2xl border border-slate-200 p-3 text-xs font-bold">
             <div>
-              <span className="text-[10px] text-slate-400 block">بیمار</span>
+              <span className="text-[11px] text-slate-400 block">بیمار</span>
               <span className="font-black text-slate-900">{order.patientDisplayHint}</span>
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 block">شماره دندان (پالمر)</span>
+              <span className="text-[11px] text-slate-400 block">شماره دندان (پالمر)</span>
               <PalmerInline code={order.toothPalmer} />
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 block">وضعیت فعلی</span>
+              <span className="text-[11px] text-slate-400 block">وضعیت فعلی</span>
               <span className="font-black text-sky-700">{STAGE_LABEL[order.stage]}</span>
             </div>
             <div>
-              <span className="text-[10px] text-slate-400 block">موعد تحویل</span>
+              <span className="text-[11px] text-slate-400 block">موعد تحویل</span>
               <span className="font-black text-slate-800">
                 {order.dueDateKey ? formatJalaliDisplay(order.dueDateKey) : 'نامشخص'}
               </span>
@@ -247,7 +247,7 @@ export const PublicCourierQrPortal: React.FC<PublicCourierQrPortalProps> = ({ tr
                   className="text-[11px] font-bold text-slate-600 bg-slate-50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2"
                 >
                   <span>{STAGE_LABEL[h.stage] || h.stage}</span>
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[11px] text-slate-400">
                     {formatJalaliDisplay(h.dateKey)} {h.time ? `- ${toPersianDigits(h.time)}` : ''}
                   </span>
                 </div>
@@ -255,7 +255,7 @@ export const PublicCourierQrPortal: React.FC<PublicCourierQrPortalProps> = ({ tr
             </div>
           )}
 
-          <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold text-slate-400 pt-1">
+          <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-slate-400 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
             <span>اطلاعات مالی و شماره تماس بیمار در صفحه پیک نمایش داده نمی‌شود.</span>
           </div>

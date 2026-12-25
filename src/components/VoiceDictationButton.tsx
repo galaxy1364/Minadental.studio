@@ -187,10 +187,10 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
   };
 
   const sizeCls = compact
-    ? 'h-6.5 px-1.5 text-[10px]'
+    ? 'h-6.5 px-1.5 text-[11px]'
     : size === 'sm'
     ? 'h-8 px-2.5 text-[11px]'
-    : 'h-7 px-2 text-[10px]';
+    : 'h-7 px-2 text-[11px]';
 
   return (
     <div className={`relative inline-flex items-center shrink-0 ${className}`}>
@@ -218,7 +218,7 @@ export const VoiceDictationButton: React.FC<VoiceDictationButtonProps> = ({
       {errorMsg && (
         <span
           role="status"
-          className="absolute top-full left-0 mt-1 z-30 min-w-max max-w-[200px] rounded-xl bg-rose-50 border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 shadow-md leading-snug pointer-events-none"
+          className="absolute top-full left-0 mt-1 z-30 min-w-max max-w-[200px] rounded-xl bg-rose-50 border border-rose-200 px-2 py-1 text-[11px] font-bold text-rose-700 shadow-md leading-snug pointer-events-none"
         >
           {errorMsg}
         </span>

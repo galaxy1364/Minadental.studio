@@ -152,7 +152,7 @@ export const ViewModeToggle: React.FC<{
       role="tab"
       aria-selected={mode === 'monthly'}
       onClick={() => onChange('monthly')}
-      className={`h-full px-2 rounded-[9px] text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap transition ${
+      className={`h-full px-2 rounded-[9px] text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap transition ${
         mode === 'monthly'
           ? 'bg-white text-slate-900 shadow-xs'
           : 'text-slate-500 hover:text-slate-700'
@@ -166,7 +166,7 @@ export const ViewModeToggle: React.FC<{
       role="tab"
       aria-selected={mode === 'cards'}
       onClick={() => onChange('cards')}
-      className={`h-full px-2 rounded-[9px] text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap transition ${
+      className={`h-full px-2 rounded-[9px] text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap transition ${
         mode === 'cards'
           ? 'bg-white text-slate-900 shadow-xs'
           : 'text-slate-500 hover:text-slate-700'
@@ -209,7 +209,7 @@ export const MonthlyGroupHeader: React.FC<{
         }`}
       />
       <span className="text-[11.5px] font-black text-slate-800 truncate">{label}</span>
-      <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200/80 text-[10px] font-black text-slate-600 tabular-nums shrink-0">
+      <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200/80 text-[11px] font-black text-slate-600 tabular-nums shrink-0">
         {toPersianDigits(count)} {countUnit}
       </span>
     </div>
@@ -273,7 +273,7 @@ export const MonthlyCompactRow: React.FC<{
           )}
           <span className="text-[12px] font-black text-slate-900 truncate">{title}</span>
         </div>
-        <p className="text-[10.5px] font-bold text-slate-500 truncate mt-0.5 tabular-nums">
+        <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5 tabular-nums">
           {subtitle}
         </p>
       </div>
@@ -284,7 +284,7 @@ export const MonthlyCompactRow: React.FC<{
           title="شماره پرونده"
         >
           <span
-            className={`w-full px-1.5 py-0.5 rounded-lg border text-[10.5px] font-black tabular-nums whitespace-nowrap inline-flex items-center justify-center ${
+            className={`w-full px-1.5 py-0.5 rounded-lg border text-[11px] font-black tabular-nums whitespace-nowrap inline-flex items-center justify-center ${
               isDebtor
                 ? 'bg-rose-50 border-rose-200 text-rose-700'
                 : 'bg-slate-100/90 border-slate-200/80 text-slate-700'
@@ -310,7 +310,7 @@ export const MonthlyCompactRow: React.FC<{
         )}
         {badgeText ? (
           <span
-            className={`px-1.5 py-[1px] rounded-md border text-[10px] font-black whitespace-nowrap leading-tight ${
+            className={`px-1.5 py-[1px] rounded-md border text-[11px] font-black whitespace-nowrap leading-tight ${
               FIXED_TONE_BADGE[badgeTone || tone]
             }`}
           >

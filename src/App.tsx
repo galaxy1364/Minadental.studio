@@ -192,7 +192,7 @@ const ModuleLoadingSkeleton: React.FC<{ label?: string }> = ({ label }) => (
           {label ? `در حال باز کردن «${label}»...` : 'در حال بارگذاری بخش...'}
         </span>
       </div>
-      <span className="text-[10px] font-black text-slate-400 shrink-0">لطفاً صبر کنید</span>
+      <span className="text-[11px] font-black text-slate-400 shrink-0">لطفاً صبر کنید</span>
     </div>
     <div className="h-20 rounded-2xl bg-white/90 border border-slate-200/70" />
     <div className="h-36 rounded-2xl bg-white/90 border border-slate-200/70" />

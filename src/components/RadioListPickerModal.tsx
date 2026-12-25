@@ -291,7 +291,7 @@ export const RadioListPickerModal: React.FC<RadioListPickerModalProps> = ({
                           </span>
                           {opt.badge && (
                             <span
-                              className={`text-[10px] font-black px-2 py-0.5 rounded-lg border shrink-0 tabular-nums ${
+                              className={`text-[11px] font-black px-2 py-0.5 rounded-lg border shrink-0 tabular-nums ${
                                 BADGE_CLASSES[opt.badgeTone || 'slate']
                               }`}
                             >

@@ -91,7 +91,7 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
             <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
             <span className="text-xs font-black text-emerald-950 truncate">{activeStaff.name}</span>
           </div>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/90 border border-emerald-200 text-[10px] font-extrabold text-emerald-700 shrink-0">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/90 border border-emerald-200 text-[11px] font-extrabold text-emerald-700 shrink-0">
             <Lock className="w-2.5 h-2.5" />
             حساب شما
           </span>
@@ -152,7 +152,7 @@ export const DoctorLockField: React.FC<DoctorLockFieldProps> = ({
             }}
             className="w-3.5 h-3.5 rounded accent-indigo-600 shrink-0"
           />
-          <span className="text-[10.5px] font-extrabold text-slate-600 leading-snug">
+          <span className="text-[11px] font-extrabold text-slate-600 leading-snug">
             {overrideLabel}
           </span>
         </label>

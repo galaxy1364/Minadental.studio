@@ -476,7 +476,7 @@ export const PWAInstallAutoModal: React.FC = () => {
               <p className="font-black">
                 ارتقای خودکار به نسخه {buildInfo.version} (بیلد {buildInfo.versionCode}) انجام شد
               </p>
-              <p className="text-[10.5px] text-emerald-200 font-bold">
+              <p className="text-[11px] text-emerald-200 font-bold">
                 ارتقا از بیلد {buildInfo.justUpdatedFrom} به {buildInfo.versionCode} با موفقیت انجام شد
               </p>
             </div>
@@ -509,7 +509,7 @@ export const PWAInstallAutoModal: React.FC = () => {
               <p className="text-xs font-black text-slate-900 dark:text-slate-50 truncate">
                 نصب نسخه سریع مینادنتال
               </p>
-              <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
                 دسترسی مستقیم از صفحه اصلی و یادآورهای مطب
               </p>
             </div>
@@ -567,7 +567,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <h3 id="pwa-install-title" className="text-base font-black text-slate-900">نصب و به‌روزرسانی مینادنتال</h3>
-                    <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10px] font-black tabular-nums">
+                    <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[11px] font-black tabular-nums">
                       v{buildInfo.version} · بیلد {buildInfo.versionCode}
                     </span>
                   </div>

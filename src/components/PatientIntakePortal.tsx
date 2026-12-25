@@ -317,7 +317,7 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
         <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-black text-slate-900">۱. مشخصات هویتی و تماس</h2>
-            <span className="text-[10px] font-bold text-rose-500">* فیلدهای الزامی</span>
+            <span className="text-[11px] font-bold text-rose-500">* فیلدهای الزامی</span>
           </div>
 
           <div>
