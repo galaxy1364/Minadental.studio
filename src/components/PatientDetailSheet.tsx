@@ -1198,7 +1198,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 setMedicalAlertDismissed(false);
               }}
               title="نمایش مجدد هشدار پزشکی و دارویی بیمار"
-              className="h-8 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10.5px] font-black flex items-center gap-1 transition"
+              className="h-8 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-black flex items-center gap-1 transition"
             >
               <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
               <span>هشدار پزشکی</span>
@@ -1308,7 +1308,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 {medicalRedFlags.map((flag) => (
                   <span
                     key={flag}
-                    className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[11px] font-black"
                   >
                     {flag}
                   </span>
@@ -1319,7 +1319,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <p className="text-[11px] font-bold text-rose-900 leading-snug">{patient.medicalAlerts}</p>
             )}
             {(systemicRiskEval.alerts.length > 0 || systemicRiskEval.anesthesiaAlerts.length > 0) && (
-              <div className="pt-1 border-t border-rose-200/70 space-y-1 text-[10.5px] font-bold text-rose-900">
+              <div className="pt-1 border-t border-rose-200/70 space-y-1 text-[11px] font-bold text-rose-900">
                 {[...systemicRiskEval.alerts, ...systemicRiskEval.anesthesiaAlerts].map((al) => (
                   <p key={al.id}>
                     • <strong>{al.title}:</strong> {al.recommendation}
@@ -1372,7 +1372,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     onClose();
                     onNavigate('finance');
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-black"
+                  className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-black"
                 >
                   عودت / کیف پول
                 </button>
@@ -1497,7 +1497,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   {patient.gender ? ` · ${patient.gender === 'female' ? 'خانم' : 'آقا'}` : ''}
                 </span>
                 {isPediatric && (
-                  <span className="inline-block mt-1 px-2 py-0.5 rounded-lg bg-pink-100 text-pink-800 text-[10px] font-black">
+                  <span className="inline-block mt-1 px-2 py-0.5 rounded-lg bg-pink-100 text-pink-800 text-[11px] font-black">
                     بیمار کودک (اطفال)
                   </span>
                 )}
@@ -1546,7 +1546,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   patient.insuranceDetail?.referralNumber ||
                   patient.insuranceDetail?.franchisePercent !== undefined ||
                   patient.insuranceDetail?.annualCeiling) && (
-                  <div className="flex flex-wrap gap-2 pt-1 text-[10.5px] font-bold text-slate-600 tabular-nums">
+                  <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-bold text-slate-600 tabular-nums">
                     {patient.insuranceDetail.policyNumber && (
                       <span>شماره بیمه‌نامه: {toPersianDigits(patient.insuranceDetail.policyNumber)}</span>
                     )}
@@ -1584,7 +1584,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </span>
                 {patient.recallDateKey && (
                   <span
-                    className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black tabular-nums ${
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-black tabular-nums ${
                       patient.recallDateKey <= today
                         ? 'bg-rose-100 text-rose-700'
                         : 'bg-indigo-50 text-indigo-700'
@@ -1664,7 +1664,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </div>
 
               {patient.lastIntakeAtIso && (
-                <p className="text-[10.5px] font-bold text-emerald-700">
+                <p className="text-[11px] font-bold text-emerald-700">
                   ✓ شرح‌حال آنلاین توسط بیمار تکمیل شده ({formatAuditIsoToJalali(patient.lastIntakeAtIso)})
                 </p>
               )}
@@ -1687,7 +1687,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         triggerHaptic('success');
                         setTimeout(() => setIntakeCopied(false), 2000);
                       }}
-                      className="px-2.5 py-1 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-[10.5px] font-black flex items-center gap-1"
+                      className="px-2.5 py-1 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-[11px] font-black flex items-center gap-1"
                     >
                       {intakeCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                       {intakeCopied ? 'کپی شد' : 'کپی لینک'}
@@ -1706,7 +1706,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           customMessage: msg,
                         });
                       }}
-                      className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10.5px] font-black flex items-center gap-1"
+                      className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1"
                     >
                       <Send className="w-3 h-3" />
                       ارسال پیامک / واتساپ
@@ -1997,12 +1997,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         <span className="text-xs font-black text-slate-900">
                           {translateAuditAction(log.action)}
                         </span>
-                        <span className="text-[10.5px] font-bold text-slate-400 tabular-nums">
+                        <span className="text-[11px] font-bold text-slate-400 tabular-nums">
                           {formatAuditIsoToJalali(log.createdAtIso)}
                         </span>
                       </div>
                       <p className="text-[11.5px] font-bold text-teal-700">{log.summary}</p>
-                      <p className="text-[10.5px] text-slate-500">
+                      <p className="text-[11px] text-slate-500">
                         توسط: {log.actorName} ({log.actorEmail})
                       </p>
                     </div>
@@ -2038,7 +2038,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             </p>
                           </div>
                           <span
-                            className={`px-2 py-0.5 rounded-xl text-[10px] font-black shrink-0 ${ev.badgeCls}`}
+                            className={`px-2 py-0.5 rounded-xl text-[11px] font-black shrink-0 ${ev.badgeCls}`}
                           >
                             {ev.badgeText}
                           </span>
@@ -2093,19 +2093,19 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-2xl bg-white p-2.5 shadow-xs">
-                <span className="block text-[10px] font-bold text-slate-400">کل نوبت‌ها</span>
+                <span className="block text-[11px] font-bold text-slate-400">کل نوبت‌ها</span>
                 <span className="block text-sm font-black text-slate-900 tabular-nums mt-0.5">
                   {toPersianDigits(pAppointments.length)}
                 </span>
               </div>
               <div className="rounded-2xl bg-white p-2.5 shadow-xs">
-                <span className="block text-[10px] font-bold text-slate-400">انجام‌شده</span>
+                <span className="block text-[11px] font-bold text-slate-400">انجام‌شده</span>
                 <span className="block text-sm font-black text-emerald-600 tabular-nums mt-0.5">
                   {toPersianDigits(completedApts)}
                 </span>
               </div>
               <div className="rounded-2xl bg-white p-2.5 shadow-xs">
-                <span className="block text-[10px] font-bold text-slate-400">لغو / عدم حضور</span>
+                <span className="block text-[11px] font-bold text-slate-400">لغو / عدم حضور</span>
                 <span className="block text-sm font-black text-rose-600 tabular-nums mt-0.5">
                   {toPersianDigits(missedApts)}
                 </span>
@@ -2225,7 +2225,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => setVisitPlannerOpen(true)}
-                  className="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[10.5px] font-black flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-black flex items-center gap-1"
                 >
                   <ClipboardList className="w-3 h-3" />
                   <span>ویزیت کلی</span>
@@ -2236,7 +2236,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     openInlineNewTrt(selectedTooth);
                     setActiveTab('treatments');
                   }}
-                  className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-[10.5px] font-black"
+                  className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-[11px] font-black"
                 >
                   + درمان این دندان
                 </button>
@@ -2414,7 +2414,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   tone="violet"
                 />
                 <div>
-                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                  <span className="block text-[11px] font-bold text-slate-500 mb-1">
                     خدمت درمانی <span className="text-rose-500 font-black">*</span>
                   </span>
                   <button
@@ -2434,7 +2434,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">
                       عنوان درمان <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
@@ -2502,7 +2502,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     label="سهم بیمه پایه/تکمیلی"
                   />
                   <div>
-                    <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">
                       وضعیت مطالبه از بیمه
                     </label>
                     <RadioSelectField
@@ -2536,7 +2536,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         setTrtInsuranceShare(Math.round((netFee * insPct) / 100));
                         setTrtInsuranceClaimStatus('pending');
                       }}
-                      className="text-[10.5px] font-black text-teal-700 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-xl"
+                      className="text-[11px] font-black text-teal-700 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-xl"
                     >
                       محاسبه خودکار سهم بیمه ({toPersianDigits(100 - patient.insuranceDetail.franchisePercent)}٪ پوشش، فرانشیز {toPersianDigits(patient.insuranceDetail.franchisePercent)}٪)
                     </button>
@@ -2581,7 +2581,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         <Package className="w-3.5 h-3.5 text-cyan-600" />
                         کسر متریال مصرفی از انبار (از نزدیک‌ترین انقضا)
                         {trtConsumables.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[11px]">
                             {toPersianDigits(trtConsumables.length)} قلم
                           </span>
                         )}
@@ -2658,7 +2658,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                               onClick={() =>
                                 setTrtConsumables((prev) => prev.filter((_, i) => i !== idx))
                               }
-                              className="text-rose-600 text-[10.5px] font-black"
+                              className="text-rose-600 text-[11px] font-black"
                             >
                               حذف
                             </button>
@@ -2811,7 +2811,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <p className="text-[11.5px] font-black text-slate-900 truncate">
                   ویزیت و طرح درمان کلی (قبل از شروع درمان)
                 </p>
-                <p className="text-[10px] font-bold text-slate-500 truncate">
+                <p className="text-[11px] font-bold text-slate-500 truncate">
                   {plannedTreatments.length > 0
                     ? `${toPersianDigits(plannedTreatments.length)} خدمت در طرح درمان ثبت شده است · پیشروی مرحله‌ای`
                     : 'معاینه کل دهان و ثبت کار هر دندان پیش از درمان واقعی'}
@@ -2835,7 +2835,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     <h4 className="text-xs font-black text-sky-900">
                       طرح درمان پیشنهادی / پیش‌فاکتور ({toPersianDigits(plannedTreatments.length)})
                     </h4>
-                    <p className="text-[10.5px] font-bold text-sky-700">
+                    <p className="text-[11px] font-bold text-sky-700">
                       تا پیش از تأیید و شروع درمان، به بدهی فعال بیمار اضافه نمی‌شود.
                     </p>
                   </div>
@@ -2909,7 +2909,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 dateKey: today,
                               });
                             }}
-                            className="px-2 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black flex items-center gap-1 transition"
+                            className="px-2 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Play className="w-3 h-3" />
                             <span>شروع</span>
@@ -2926,7 +2926,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 dateKey: today,
                               });
                             }}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1 transition"
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <CheckCircle2 className="w-3 h-3" />
                             <span>انجام شد ✓</span>
@@ -2995,7 +2995,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 protocolId: detectPostOpProtocol(t.title).id,
                               });
                             }}
-                            className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-700 text-[10.5px] font-black flex items-center gap-1 transition"
+                            className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-700 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <HeartPulse className="w-3.5 h-3.5 text-teal-600 shrink-0" />
                             <span>مراقبت پس از درمان</span>
@@ -3013,7 +3013,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                     : 'pending';
                                 void upsertTreatment({ ...t, insuranceClaimStatus: nextClaim });
                               }}
-                              className={`px-2 py-1 rounded-xl text-[10px] font-black ${
+                              className={`px-2 py-1 rounded-xl text-[11px] font-black ${
                                 t.insuranceClaimStatus === 'settled'
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : t.insuranceClaimStatus === 'submitted'
@@ -3036,7 +3036,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             <button
                               type="button"
                               onClick={() => openInlineEditTrt(t)}
-                              className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-violet-700 text-[10.5px] font-black flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-violet-700 text-[11px] font-black flex items-center gap-1"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               <span>ویرایش</span>
@@ -3205,7 +3205,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">
                       روش پرداخت <span className="text-rose-500 font-black">*</span>
                     </span>
                     <RadioSelectField
@@ -3224,7 +3224,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">درمان مرتبط</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">درمان مرتبط</span>
                     <RadioSelectField
                       title="درمان مرتبط با پرداخت"
                       value={payTreatmentId}
@@ -3260,7 +3260,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 {clinicBankAccounts.length > 0 && (
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">حساب / کارتخوان</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">حساب / کارتخوان</span>
                     <RadioSelectField
                       title="حساب بانکی / کارتخوان"
                       value={payBankAccountId}
@@ -3500,7 +3500,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">مبلغ هر قسط</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">مبلغ هر قسط</span>
                     <div className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-black text-slate-700 tabular-nums">
                       {instTotal > 0 && instCount > 0
                         ? formatToman(Math.round(instTotal / instCount))
@@ -3508,7 +3508,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </div>
                   </div>
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">
                       تعداد ماه <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
@@ -3538,7 +3538,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     required
                   />
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
                     <RadioSelectField
                       title="یادآوری قبل سررسید قسط"
                       value={String(instReminderDays)}
@@ -3677,7 +3677,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           <span className="text-sm font-black text-slate-900">{inst.title}</span>
                           <div className="flex items-center gap-1.5">
                             <span
-                              className={`px-2.5 py-0.5 rounded-xl text-[10.5px] font-extrabold ${
+                              className={`px-2.5 py-0.5 rounded-xl text-[11px] font-extrabold ${
                                 inst.status === 'paid'
                                   ? 'bg-emerald-100 text-emerald-700'
                                   : 'bg-blue-100 text-blue-700'
@@ -3749,7 +3749,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           </span>
                         </div>
                         <span
-                          className={`px-2.5 py-0.5 rounded-xl text-[10.5px] font-extrabold ${
+                          className={`px-2.5 py-0.5 rounded-xl text-[11px] font-extrabold ${
                             remainingPlanAmt === 0
                               ? 'bg-emerald-100 text-emerald-700'
                               : 'bg-blue-100 text-blue-700'
@@ -3804,20 +3804,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 قسط {toPersianDigits(idx + 1)} از {toPersianDigits(totalMonths)} ·{' '}
                                 {formatJalaliDisplay(inst.dueDateKey)}
                               </span>
-                              <span className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+                              <span className="text-[11px] font-bold text-slate-500 tabular-nums">
                                 {formatToman(inst.amount)}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               {inst.status === 'paid' ? (
-                                <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 font-black text-[10px]">
+                                <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 font-black text-[11px]">
                                   پرداخت‌شده
                                 </span>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => void handlePayInstallmentStep(inst)}
-                                  className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-black text-[10px]"
+                                  className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-black text-[11px]"
                                 >
                                   ثبت پرداخت
                                 </button>
@@ -3944,7 +3944,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   <JalaliDatePicker modal value={chkDue} onChange={setChkDue} label="تاریخ سررسید" required />
                 </div>
                 <div>
-                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
+                  <span className="block text-[11px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
                   <RadioSelectField
                     title="یادآوری قبل سررسید چک"
                     value={String(chkReminderDays)}
@@ -4125,7 +4125,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         )}
                         {endorsingCheckId === c.id && (
                           <div className="space-y-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80 p-2.5">
-                            <span className="block text-[10.5px] font-black text-indigo-900">
+                            <span className="block text-[11px] font-black text-indigo-900">
                               خرج کردن این چک به چه کسی؟
                             </span>
                             <div className="flex flex-wrap gap-1">
@@ -4134,7 +4134,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                   key={preset}
                                   type="button"
                                   onClick={() => setEndorseRecipient(preset)}
-                                  className={`px-2 py-1 rounded-lg text-[10px] font-black border transition ${
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-black border transition ${
                                     endorseRecipient === preset
                                       ? 'bg-indigo-600 text-white border-indigo-600'
                                       : 'bg-white text-indigo-800 border-indigo-200'
@@ -4213,7 +4213,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             <button
                               type="button"
                               onClick={() => setAdminEditTarget({ type: 'financial', record: c })}
-                              className="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1"
+                              className="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black flex items-center gap-1"
                               title="ویرایش کامل مدیر"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
@@ -4222,7 +4222,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             <button
                               type="button"
                               onClick={() => void deleteFinancial(c.id)}
-                              className="px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-rose-600 text-[10.5px] font-black flex items-center gap-1"
+                              className="px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-rose-600 text-[11px] font-black flex items-center gap-1"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               <span>حذف چک</span>
@@ -4390,7 +4390,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           <button
                             type="button"
                             onClick={() => setAdminEditTarget({ type: 'financial', record: pr })}
-                            className="px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-black flex items-center gap-1"
                             title="ویرایش کامل مدیر"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -4399,7 +4399,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           <button
                             type="button"
                             onClick={() => void deleteFinancial(pr.id)}
-                            className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-rose-600 text-[10.5px] font-black flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-rose-600 text-[11px] font-black flex items-center gap-1"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>حذف</span>
@@ -4438,7 +4438,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">
                       نام لابراتوار <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
@@ -4457,7 +4457,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     </datalist>
                   </div>
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">
                       نوع کار <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
@@ -4479,7 +4479,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     accentHex="#EC4899"
                   />
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">رنگ</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">رنگ</span>
                     <input
                       type="text"
                       value={labShade}
@@ -4501,7 +4501,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   <TomanAmountInput value={labCost} onChange={setLabCost} placeholder="هزینه" label="هزینه لابراتوار" showReadableHint />
                 </div>
                 <div>
-                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل از تحویل</span>
+                  <span className="block text-[11px] font-bold text-slate-500 mb-1">یادآوری قبل از تحویل</span>
                   <RadioSelectField
                     title="یادآوری قبل از تحویل"
                     value={String(labReminderDays)}
@@ -4670,7 +4670,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                               }`}
                             />
                             <span
-                              className={`block text-[10px] font-bold truncate ${
+                              className={`block text-[11px] font-bold truncate ${
                                 sIdx === stageIdx ? 'text-pink-700 font-black' : 'text-slate-400'
                               }`}
                             >
@@ -4791,7 +4791,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         <button
                           type="button"
                           onClick={() => setImpMultiMode('unified')}
-                          className={`py-1.5 px-2 rounded-xl text-[10.5px] font-black transition ${
+                          className={`py-1.5 px-2 rounded-xl text-[11px] font-black transition ${
                             impMultiMode === 'unified'
                               ? 'bg-cyan-600 text-white shadow-xs'
                               : 'text-cyan-900'
@@ -4802,7 +4802,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         <button
                           type="button"
                           onClick={() => setImpMultiMode('separate')}
-                          className={`py-1.5 px-2 rounded-xl text-[10.5px] font-black transition ${
+                          className={`py-1.5 px-2 rounded-xl text-[11px] font-black transition ${
                             impMultiMode === 'separate'
                               ? 'bg-cyan-600 text-white shadow-xs'
                               : 'text-cyan-900'
@@ -4817,7 +4817,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           <span className="text-[11px] font-black text-cyan-950">
                             تنظیم اختصاصی هر ایمپلنت همزمان ({toPersianDigits(impExtraUnits.length)} دندان اضافه)
                           </span>
-                          <span className="text-[10px] font-bold text-cyan-700">
+                          <span className="text-[11px] font-bold text-cyan-700">
                             برند، سایز، قیمت دستی و بارکد جداگانه
                           </span>
                         </div>
@@ -4833,7 +4833,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                   {unit.fixtureBarcode && (
                                     <span
                                       dir="ltr"
-                                      className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md truncate max-w-[130px]"
+                                      className="text-[11px] font-mono font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md truncate max-w-[130px]"
                                     >
                                       {unit.fixtureBarcode}
                                     </span>
@@ -4843,7 +4843,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setImpScannerTarget(`extra:${unit.id}`)}
-                                    className="px-2 py-1 rounded-lg bg-cyan-600 text-white text-[10px] font-black flex items-center gap-1"
+                                    className="px-2 py-1 rounded-lg bg-cyan-600 text-white text-[11px] font-black flex items-center gap-1"
                                   >
                                     <Camera className="w-3 h-3" />
                                     <span>اسکن بارکد</span>
@@ -4917,7 +4917,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">
                       برند ایمپلنت <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
@@ -4930,7 +4930,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">سایز</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">سایز</span>
                     <input
                       type="text"
                       value={impSize}
@@ -4989,7 +4989,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     <span className="text-[11px] font-black text-slate-800">
                       امکانات و جراحی‌های مکمل (با تیک فعال کنید، قیمت و پزشک مجزا وارد کنید)
                     </span>
-                    <span className="text-[10px] font-extrabold text-cyan-700">فقط فیکسچر با مطب است</span>
+                    <span className="text-[11px] font-extrabold text-cyan-700">فقط فیکسچر با مطب است</span>
                   </div>
                   <div className="space-y-1.5">
                     {IMPLANT_ADJUNCT_PRESETS.map((preset) => {
@@ -5037,7 +5037,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 {preset.shortTitle}
                               </span>
                             </div>
-                            <span className="text-[10.5px] font-extrabold text-slate-500 tabular-nums shrink-0">
+                            <span className="text-[11px] font-extrabold text-slate-500 tabular-nums shrink-0">
                               {formatToman(activeItem ? activeItem.patientFee : preset.defaultPatientFee)}
                             </span>
                           </label>
@@ -5055,7 +5055,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 label="مبلغ بیمار (دستی)"
                               />
                               <div>
-                                <span className="block text-[10px] font-bold text-slate-500 mb-1">
+                                <span className="block text-[11px] font-bold text-slate-500 mb-1">
                                   پزشک انجام‌دهنده این مرحله
                                 </span>
                                 <RadioSelectField
@@ -5107,7 +5107,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <JalaliDatePicker modal value={impDeliveryDate} onChange={setImpDeliveryDate} label="موعد تحویل روکش" />
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری مراحل</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">یادآوری مراحل</span>
                     <RadioSelectField
                       title="یادآوری مراحل ایمپلنت"
                       value={String(impReminderDays)}
@@ -5387,7 +5387,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           <button
                             type="button"
                             onClick={() => setImpScannerTarget(im.id)}
-                            className="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-[10.5px] font-black flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 text-cyan-800 text-[11px] font-black flex items-center gap-1"
                           >
                             <QrCode className="w-3.5 h-3.5" />
                             <span>{im.barcodeCheckedOut ? 'بارکد مجدد' : 'اسکن بارکد خروجی'}</span>
@@ -5396,7 +5396,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             <button
                               type="button"
                               onClick={() => void upsertImplant({ ...im, stage: nextStage.id })}
-                              className="px-3 py-1.5 rounded-xl bg-cyan-600 text-white text-[10.5px] font-black"
+                              className="px-3 py-1.5 rounded-xl bg-cyan-600 text-white text-[11px] font-black"
                             >
                               مرحله بعد: {nextStage.label}
                             </button>
@@ -5428,7 +5428,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   >
                     <div className="space-y-2.5">
                       {/* Fixed, orderly, color-coded implant timeline dates */}
-                      <div className="grid grid-cols-2 gap-1.5 text-[10.5px] tabular-nums">
+                      <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
                         <div className="rounded-xl bg-blue-50/90 border border-blue-200/80 px-2.5 py-1.5 flex items-center justify-between gap-1">
                           <span className="font-bold text-blue-700">جراحی</span>
                           <span className="font-black text-blue-950">{formatJalaliDisplay(im.surgeryDateKey)}</span>
@@ -5451,13 +5451,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span
                             dir="ltr"
-                            className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[10px] font-mono font-bold inline-flex items-center gap-1"
+                            className="px-2 py-0.5 rounded-lg bg-slate-900 text-white text-[11px] font-mono font-bold inline-flex items-center gap-1"
                           >
                             <Barcode className="w-3 h-3 text-cyan-400" />
                             {im.fixtureBarcode}
                           </span>
                           {im.barcodeCheckedOut && (
-                            <span className="text-[10.5px] font-black text-emerald-700">
+                            <span className="text-[11px] font-black text-emerald-700">
                               خروجی انبار ثبت شد ✓
                             </span>
                           )}
@@ -5465,13 +5465,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       )}
                       {im.extraUnits && im.extraUnits.length > 0 && (
                         <div className="rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-2 space-y-1.5">
-                          <span className="text-[10.5px] font-black text-indigo-900 block">
+                          <span className="text-[11px] font-black text-indigo-900 block">
                             فیکسچرهای همزمان در این پرونده:
                           </span>
                           {im.extraUnits.map((ex) => (
                             <div
                               key={ex.id}
-                              className="rounded-lg bg-white border border-indigo-100 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                              className="rounded-lg bg-white border border-indigo-100 px-2 py-1.5 flex items-center justify-between gap-2 text-[11px]"
                             >
                               <div className="flex items-center gap-1.5 min-w-0">
                                 <PalmerBadge code={ex.toothPalmer} accentHex="#4F46E5" size="xs" />
@@ -5481,7 +5481,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                     {ex.implantSize ? ` (${ex.implantSize})` : ''}
                                   </span>
                                   {(ex.doctorName || ex.surgeryDateKey) && (
-                                    <span className="block text-[10px] font-bold text-slate-500 truncate">
+                                    <span className="block text-[11px] font-bold text-slate-500 truncate">
                                       {[ex.doctorName, ex.surgeryDateKey ? formatJalaliDisplay(ex.surgeryDateKey) : '']
                                         .filter(Boolean)
                                         .join(' · ')}
@@ -5490,7 +5490,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 </div>
                               </div>
                               {ex.fixtureBarcode && (
-                                <span dir="ltr" className="font-mono text-[10px] text-indigo-900 shrink-0">
+                                <span dir="ltr" className="font-mono text-[11px] text-indigo-900 shrink-0">
                                   {ex.fixtureBarcode}
                                 </span>
                               )}
@@ -5501,7 +5501,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
                       {im.surgeryItems && im.surgeryItems.length > 0 && (
                         <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2 space-y-1">
-                          <div className="flex items-center justify-between text-[10px] font-black text-slate-500">
+                          <div className="flex items-center justify-between text-[11px] font-black text-slate-500">
                             <span>ریز مراحل (کارکرد پزشک فقط از کار انجام‌شده)</span>
                             <span className="text-cyan-700">فقط فیکسچر با مطب</span>
                           </div>
@@ -5528,7 +5528,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                       );
                                       void upsertImplant({ ...im, surgeryItems: nextItems });
                                     }}
-                                    className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                    className={`px-2 py-0.5 rounded-md text-[11px] font-black ${
                                       isDone
                                         ? 'bg-emerald-100 text-emerald-800'
                                         : 'bg-amber-100 text-amber-800'
@@ -5543,7 +5543,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] tabular-nums">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] tabular-nums">
                         <div className="rounded-xl bg-slate-50 px-2 py-1.5">
                           <span className="block text-slate-400 font-bold">جراحی</span>
                           <span className="font-black text-slate-800">{formatJalaliDisplay(im.surgeryDateKey)}</span>
@@ -5682,7 +5682,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             {showAddRem && (
               <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
                 <div>
-                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                  <span className="block text-[11px] font-bold text-slate-500 mb-1">
                     عنوان یادآوری <span className="text-rose-500 font-black">*</span>
                   </span>
                   <input
@@ -5718,7 +5718,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     }}
                   />
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">ساعت</span>
+                    <span className="block text-[11px] font-bold text-slate-500 mb-1">ساعت</span>
                     <button
                       type="button"
                       onClick={() => setRemTimeModalOpen(true)}
@@ -6084,7 +6084,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         key={i}
                         className="flex items-start gap-2 text-xs font-bold text-slate-800 leading-relaxed"
                       >
-                        <span className="w-5 h-5 rounded-full bg-teal-50 text-teal-700 text-[10.5px] font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                        <span className="w-5 h-5 rounded-full bg-teal-50 text-teal-700 text-[11px] font-black flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
                           {toPersianDigits(i + 1)}
                         </span>
                         <span>{ins}</span>
