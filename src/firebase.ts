@@ -231,7 +231,12 @@ export interface StaffPasswordSessionUser {
 // Keep custom staff session Bearer tokens strictly in JS memory (never localStorage/sessionStorage)
 let inMemoryStaffToken: string | null = null;
 let inMemoryStaffUser: StaffPasswordSessionUser | null = null;
+let staffLogoutWarning = '';
 const staffSessionListeners = new Set<(u: StaffPasswordSessionUser | null) => void>();
+
+export function getStaffLogoutWarning(): string {
+  return staffLogoutWarning;
+}
 
 function notifyStaffSessionListeners() {
   staffSessionListeners.forEach((cb) => cb(inMemoryStaffUser));
@@ -330,6 +335,18 @@ export function getDriveAccessToken(): string | null {
   return cachedDriveAccessToken;
 }
 
+export function getCurrentClinicActorUid(): string | null {
+  const user = cachedAuthInstance?.currentUser ?? null;
+  if (user) return user.emailVerified && user.email ? user.uid : null;
+  if (inMemoryStaffToken && inMemoryStaffUser) {
+    const expMs = Date.parse(inMemoryStaffUser.expiresAtIso);
+    if (!Number.isFinite(expMs) || expMs > Date.now()) {
+      return inMemoryStaffUser.uid;
+    }
+  }
+  return null;
+}
+
 export async function getFirebaseIdToken(): Promise<string | null> {
   if (inMemoryStaffToken) {
     return inMemoryStaffToken;
@@ -346,17 +363,30 @@ export async function getFirebaseIdToken(): Promise<string | null> {
 export async function signOutClinic() {
   cachedDriveAccessToken = null;
   const hadStaffSession = Boolean(inMemoryStaffToken || inMemoryStaffUser);
+  const staffTokenToRevoke = inMemoryStaffToken;
   inMemoryStaffToken = null;
   inMemoryStaffUser = null;
   if (hadStaffSession) {
     notifyStaffSessionListeners();
     try {
-      await fetch('/api/auth/staff-logout', {
+      const headers: Record<string, string> = {};
+      if (staffTokenToRevoke) {
+        headers.Authorization = `Bearer ${staffTokenToRevoke}`;
+      }
+      const res = await fetch('/api/auth/staff-logout', {
         method: 'POST',
         credentials: 'same-origin',
+        headers,
       });
+      if (!res.ok && res.status !== 401) {
+        throw new Error('LOGOUT_NOT_CONFIRMED');
+      }
+      staffLogoutWarning = '';
     } catch {
-      // ignore network error during logout
+      staffLogoutWarning =
+        'خروج از دستگاه انجام شد، اما ابطال نشست در سرور تأیید نشد. در صورت احتمال سرقت توکن، مدیر باید رمز پرسنلی را تغییر دهد.';
+    } finally {
+      notifyStaffSessionListeners();
     }
   }
   if (cachedAuthInstance?.currentUser) {

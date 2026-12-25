@@ -23,6 +23,13 @@ import type {
   Treatment,
 } from '../types/clinic';
 
+export class SqlUnauthorizedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SqlUnauthorizedError';
+  }
+}
+
 export class SqlForbiddenError extends Error {
   constructor(message: string) {
     super(message);
@@ -231,10 +238,66 @@ export interface SqlBootstrapResponse extends ClinicSnapshotPayload {
   isOwner?: boolean;
 }
 
+export async function previewRecoveryPatientIdentities(
+  identities: Array<{ id: string; fileNumber: string; nationalId: string }>
+) {
+  return sqlFetch<{ comparisons: Array<{ status: string; matches: number }> }>(
+    '/api/sql/recovery/patient-preview',
+    { method: 'POST', cache: 'no-store', body: JSON.stringify({ identities }) }
+  );
+}
+
+export interface FinancialOperationReview {
+  operationId: string;
+  entityId: string;
+  committedAt: string;
+  reviewToken: string;
+  status: 'committed';
+  reviewed: boolean;
+  operationKind: 'upsert' | 'delete';
+  record: FinancialItem | null;
+}
+
+export async function fetchFinancialOperationReview(
+  operationId: string,
+  reviewToken?: string
+): Promise<FinancialOperationReview> {
+  return sqlFetch('/api/sql/financials/operations/' + encodeURIComponent(operationId) + '/review', {
+    cache: 'no-store',
+    ...(reviewToken === undefined
+      ? {}
+      : { method: 'POST', body: JSON.stringify({ reviewToken }) }),
+  });
+}
+
+export interface FinancialCancellationCandidate {
+  operationId: string;
+  entityId: string;
+}
+
+export interface FinancialCancellationReceipt extends FinancialCancellationCandidate {
+  status: 'cancelled';
+  cancelledAt: string;
+}
+
+export async function cancelUncommittedFinancialOperation(
+  candidate: FinancialCancellationCandidate
+): Promise<FinancialCancellationReceipt> {
+  return sqlFetch(
+    '/api/sql/financials/operations/' + encodeURIComponent(candidate.operationId) + '/cancel-uncommitted',
+    {
+      method: 'POST',
+      cache: 'no-store',
+      body: JSON.stringify({ entityId: candidate.entityId, confirm: true }),
+    }
+  );
+}
+
 export async function fetchSqlRevision(): Promise<{
   revision: string;
   serverTime: string;
   activeStaff?: StaffMember;
+  isOwner?: boolean;
 }> {
   return sqlFetch('/api/sql/revision', { cache: 'no-store' });
 }
