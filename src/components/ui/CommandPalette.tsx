@@ -125,7 +125,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="command-palette-title"
-      className="fixed inset-0 z-[120] flex items-start justify-center pt-[12vh] px-3 bg-slate-950/45 backdrop-blur-xs"
+      className="fixed inset-0 z-[120] flex items-start justify-center pt-[12vh] px-3 bg-slate-950/60"
       onClick={onClose}
       onKeyDown={handleKeyDown}
     >
