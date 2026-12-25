@@ -309,7 +309,7 @@ export const PublicBookingPortal: React.FC = () => {
                       setCopiedId(true);
                       window.setTimeout(() => setCopiedId(false), 1800);
                     }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-black text-slate-700 hover:bg-slate-100"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-black text-slate-700 hover:bg-slate-100"
                   >
                     {copiedId ? (
                       <>
@@ -388,7 +388,7 @@ export const PublicBookingPortal: React.FC = () => {
                       }`}
                     >
                       <div className="text-xs font-black text-slate-900">{doc.name}</div>
-                      <div className="text-[10px] font-bold text-slate-500 mt-0.5">
+                      <div className="text-[11px] font-bold text-slate-500 mt-0.5">
                         {doc.role === 'admin' ? 'متخصص / مدیر کلینیک' : 'دندانپزشک معالج'}
                       </div>
                     </button>
@@ -572,7 +572,7 @@ export const PublicBookingPortal: React.FC = () => {
               {submitting ? 'در حال ثبت نهایی نوبت...' : 'تأیید و ثبت نهایی نوبت'}
             </button>
 
-            <div className="flex items-center justify-center gap-1.5 text-[10px] font-bold text-slate-400">
+            <div className="flex items-center justify-center gap-1.5 text-[11px] font-bold text-slate-400">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
               <span>اطلاعات شما به صورت محرمانه در سامانه کلینیک ثبت می‌شود.</span>
             </div>

@@ -243,7 +243,7 @@ export const FinanceDebtorsPanel: React.FC<FinanceDebtorsPanelProps> = ({
                         <p className="font-black text-slate-800 dark:text-slate-100 leading-snug truncate">
                           {t.title}
                         </p>
-                        <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 leading-snug truncate">
+                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 leading-snug truncate">
                           {formatJalaliDisplay(t.dateKey)} · {t.doctorName}
                           {insShare > 0 ? ` · سهم بیمه: ${shortToman(insShare)}` : ''}
                         </p>
@@ -275,7 +275,7 @@ export const FinanceDebtorsPanel: React.FC<FinanceDebtorsPanelProps> = ({
                         <p className="font-black text-slate-800 dark:text-slate-100 leading-snug truncate">
                           پرونده ایمپلنت {im.brand} ({im.implantSize || 'استاندارد'})
                         </p>
-                        <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 leading-snug truncate">
+                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 leading-snug truncate">
                           {formatJalaliDisplay(im.surgeryDateKey)} · {im.doctorName} · دریافتی:{' '}
                           {shortToman(econ.totalPaidByPatient)}
                         </p>

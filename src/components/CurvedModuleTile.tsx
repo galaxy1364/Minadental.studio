@@ -158,7 +158,7 @@ export const CurvedModuleTile: React.FC<CurvedModuleTileProps> = ({
             <h3 className="text-[13.5px] sm:text-[14px] font-black leading-tight truncate text-slate-900">
               {theme.title}
             </h3>
-            <p className="text-[10px] sm:text-[10.5px] font-bold text-slate-600 truncate mt-0.5 leading-tight">
+            <p className="text-[11px] sm:text-[11px] font-bold text-slate-600 truncate mt-0.5 leading-tight">
               {theme.subtitle}
             </p>
           </div>
@@ -187,7 +187,7 @@ export const CurvedModuleTile: React.FC<CurvedModuleTileProps> = ({
               </span>
             ) : (
               <span
-                className="inline-flex items-center justify-center px-2 py-0.5 rounded-xl text-[10px] font-black leading-none"
+                className="inline-flex items-center justify-center px-2 py-0.5 rounded-xl text-[11px] font-black leading-none"
                 style={{
                   background: `linear-gradient(145deg, #FFFFFF 0%, ${theme.lightHex} 100%)`,
                   border: `1.2px solid ${theme.primaryHex}45`,

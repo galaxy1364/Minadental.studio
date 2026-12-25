@@ -219,7 +219,7 @@ export const GlobalAuditTrailTab: React.FC = () => {
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center flex-wrap gap-1.5">
                   <span
-                    className={`px-2 py-0.5 rounded-lg text-[10px] font-black border ${entMeta.cls}`}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-black border ${entMeta.cls}`}
                   >
                     {entMeta.label}
                   </span>
@@ -237,15 +237,15 @@ export const GlobalAuditTrailTab: React.FC = () => {
                     <UserCheck className="w-3 h-3 text-emerald-600" />
                     {item.actorName}
                   </span>
-                  <span className="text-[10px] text-slate-400 truncate max-w-[180px] dir-ltr">
+                  <span className="text-[11px] text-slate-400 truncate max-w-[180px] dir-ltr">
                     {item.actorEmail}
                   </span>
-                  <span className="text-[10px] text-slate-400 font-mono">
+                  <span className="text-[11px] text-slate-400 font-mono">
                     #{item.entityId.slice(0, 14)}
                   </span>
                 </div>
               </div>
-              <span className="text-[10px] font-bold text-slate-400 whitespace-nowrap tabular-nums shrink-0">
+              <span className="text-[11px] font-bold text-slate-400 whitespace-nowrap tabular-nums shrink-0">
                 {formatIranAuditTime(item.createdAtIso)}
               </span>
             </div>

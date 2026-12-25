@@ -664,14 +664,14 @@ export const ClinicAutoPilotPanel: React.FC<{
             <span className="block text-[11px] font-black text-emerald-300">
               {serverStatus?.durableStoreActive ? 'فعال' : 'آماده'}
             </span>
-            <span className="block text-[10px] font-bold text-violet-200/80">ذخیره‌سازی پایدار</span>
+            <span className="block text-[11px] font-bold text-violet-200/80">ذخیره‌سازی پایدار</span>
           </div>
           <div className="rounded-2xl bg-white/10 border border-white/10 px-2 py-2 tabular-nums">
             <Zap className="w-3.5 h-3.5 text-amber-300 mx-auto mb-0.5" />
             <span className="block text-[11px] font-black text-white">
               هر {toPersianDigits(serverStatus?.schedulerIntervalMin ?? 1)} دقیقه
             </span>
-            <span className="block text-[10px] font-bold text-violet-200/80">
+            <span className="block text-[11px] font-bold text-violet-200/80">
               {toPersianDigits(serverStatus?.totalClinicDevicesCount ?? 0)} دستگاه
             </span>
           </div>
@@ -680,7 +680,7 @@ export const ClinicAutoPilotPanel: React.FC<{
             <span className="block text-[11px] font-black text-white">
               {toPersianDigits(visibleActions.length)} مورد
             </span>
-            <span className="block text-[10px] font-bold text-violet-200/80">نیازمند اقدام</span>
+            <span className="block text-[11px] font-bold text-violet-200/80">نیازمند اقدام</span>
           </div>
         </div>
 
@@ -759,7 +759,7 @@ export const ClinicAutoPilotPanel: React.FC<{
                     <div className="min-w-0">
                       {act.escalationTier && (
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black mb-1 ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black mb-1 ${
                             act.severity === 'critical'
                               ? 'bg-rose-100 text-rose-800'
                               : 'bg-violet-100 text-violet-800'

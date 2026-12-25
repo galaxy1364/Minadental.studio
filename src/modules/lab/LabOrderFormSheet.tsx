@@ -342,7 +342,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     <span className="text-[11px] font-black text-pink-900 truncate">
                       پیشنهاد هوشمند: {latest.patientName} · {latest.title}
                     </span>
-                    <span className="text-[10.5px] font-black text-pink-700 shrink-0">انتخاب سریع</span>
+                    <span className="text-[11px] font-black text-pink-700 shrink-0">انتخاب سریع</span>
                   </button>
                 );
               })()}
@@ -396,7 +396,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                           className="w-full px-3 py-2 text-right hover:bg-pink-50 flex items-center justify-between gap-2 text-xs"
                         >
                           <span className="font-black text-slate-900">{rp.fullName}</span>
-                          <span className="text-[10.5px] font-bold text-slate-400 tabular-nums">
+                          <span className="text-[11px] font-bold text-slate-400 tabular-nums">
                             {toPersianDigits(rp.fileNumber)}
                           </span>
                         </button>
@@ -654,7 +654,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 </label>
                 {patTreatmentsForLab.length > 0 && (
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    <span className="text-[10px] font-black text-pink-700 shrink-0">
+                    <span className="text-[11px] font-black text-pink-700 shrink-0">
                       دندان‌های درمان‌شده:
                     </span>
                     {patTreatmentsForLab.slice(0, 6).map((t) => (
@@ -666,7 +666,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                           setLabLinkedTreatmentId(t.id);
                           if (t.doctorName) setLabDoctor(t.doctorName);
                         }}
-                        className={`shrink-0 px-2 py-1 rounded-xl border text-[10px] font-black transition ${
+                        className={`shrink-0 px-2 py-1 rounded-xl border text-[11px] font-black transition ${
                           labTooth === t.toothPalmer
                             ? 'bg-pink-600 text-white border-pink-600'
                             : 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
@@ -803,7 +803,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     labPatientSnapshot?.fullName ||
                     'بیمار'}
                 </span>
-                <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-800 text-[10.5px] font-black dir-ltr">
+                <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-800 text-[11px] font-black dir-ltr">
                   {pendingTrackingCode}
                 </span>
               </div>

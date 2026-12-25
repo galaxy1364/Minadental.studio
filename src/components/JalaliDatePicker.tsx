@@ -210,7 +210,7 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
             انتخاب فعلی: <span className="text-slate-900 font-black">{formatJalaliDisplay(value, true)}</span>
           </span>
           {selectedHoliday && (
-            <span className="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 font-extrabold text-[10.5px] shrink-0">
+            <span className="px-2 py-0.5 rounded-lg bg-rose-50 text-rose-700 font-extrabold text-[11px] shrink-0">
               {selectedHoliday}
             </span>
           )}

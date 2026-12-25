@@ -268,7 +268,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
                     <ShieldAlert className="w-4 h-4 shrink-0" />
                     <span>{al.title}</span>
                   </div>
-                  <span className={`px-2 py-0.5 rounded-lg text-[10px] font-black shrink-0 ${badgeCls}`}>
+                  <span className={`px-2 py-0.5 rounded-lg text-[11px] font-black shrink-0 ${badgeCls}`}>
                     {badgeText}
                   </span>
                 </div>
@@ -311,7 +311,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
 
         {/* Iranian E-Prescription Portal & Tracking Code */}
         <div className="rounded-xl bg-slate-50/90 border border-slate-200/80 p-2.5 space-y-2">
-          <span className="block text-[10.5px] font-black text-slate-700">
+          <span className="block text-[11px] font-black text-slate-700">
             سامانه و کد رهگیری نسخه الکترونیک (اختیاری — برای چاپ روی نسخه)
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
@@ -327,7 +327,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setEpPortal(opt.id)}
-                className={`py-1.5 px-2 rounded-xl text-[10.5px] font-black border transition ${
+                className={`py-1.5 px-2 rounded-xl text-[11px] font-black border transition ${
                   epPortal === opt.id
                     ? 'bg-emerald-600 text-white border-emerald-600'
                     : 'bg-white text-slate-700 border-slate-200'
@@ -367,7 +367,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
                 key={p.id}
                 type="button"
                 onClick={() => addPreset(p)}
-                className="px-2.5 py-1 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-900 text-[10.5px] font-extrabold transition"
+                className="px-2.5 py-1 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-900 text-[11px] font-extrabold transition"
               >
                 + {p.drugName}
               </button>
@@ -509,7 +509,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         </label>
       )}
       {!reminderPrefs.letterhead?.medicalCouncilCode?.trim() && (
-        <p className="text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+        <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
           توصیه استاندارد نظام پزشکی: برای اعتبار نسخه چاپی، شماره نظام پزشکی را در «تنظیمات ← سربرگ رسمی مطب» ثبت کنید.
         </p>
       )}

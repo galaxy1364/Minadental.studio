@@ -31,14 +31,14 @@ export const ClinicalStepHeader: React.FC<ClinicalStepHeaderProps> = ({
     <div className="flex items-center justify-between gap-2 pb-1">
       <div className="flex items-center gap-1.5 min-w-0">
         <span
-          className={`w-5 h-5 rounded-full text-[10.5px] font-black flex items-center justify-center shrink-0 tabular-nums ${cls.badge}`}
+          className={`w-5 h-5 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums ${cls.badge}`}
         >
           {toPersianDigits(step)}
         </span>
         <span className={`text-xs font-black truncate ${cls.text}`}>{title}</span>
       </div>
       {hint && (
-        <span className="text-[10px] font-bold text-slate-400 dark:text-slate-400 shrink-0">
+        <span className="text-[11px] font-bold text-slate-400 dark:text-slate-400 shrink-0">
           {hint}
         </span>
       )}
@@ -102,7 +102,7 @@ export const PatientMedicalAlertBanner: React.FC<PatientMedicalAlertBannerProps>
               {summary.flags.map((flag) => (
                 <span
                   key={flag}
-                  className="px-2 py-0.5 rounded-lg bg-white/90 dark:bg-black/25 border border-rose-200/80 text-[10px] font-black"
+                  className="px-2 py-0.5 rounded-lg bg-white/90 dark:bg-black/25 border border-rose-200/80 text-[11px] font-black"
                 >
                   {flag}
                 </span>
@@ -110,17 +110,17 @@ export const PatientMedicalAlertBanner: React.FC<PatientMedicalAlertBannerProps>
             </div>
           )}
           {summary.freeText && (
-            <p className="text-[10.5px] font-bold leading-snug">{summary.freeText}</p>
+            <p className="text-[11px] font-bold leading-snug">{summary.freeText}</p>
           )}
           {summary.medications && (
-            <p className="text-[10px] font-bold opacity-90">
+            <p className="text-[11px] font-bold opacity-90">
               داروهای مصرفی: {summary.medications}
             </p>
           )}
         </div>
       )}
       {showInsuranceBadge && insuranceText && (
-        <div className="rounded-xl bg-teal-50/90 dark:bg-teal-500/15 border border-teal-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+        <div className="rounded-xl bg-teal-50/90 dark:bg-teal-500/15 border border-teal-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
           <span className="font-black text-teal-900 dark:text-teal-200 flex items-center gap-1.5 truncate">
             <Shield className="w-3.5 h-3.5 text-teal-600 shrink-0" />
             <span className="truncate">بیمه بیمار: {insuranceText}</span>

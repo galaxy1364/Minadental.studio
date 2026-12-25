@@ -243,28 +243,28 @@ export const BuildSyncModal: React.FC<BuildSyncModalProps> = ({ open, onClose })
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="rounded-xl bg-slate-100/70 p-2 border border-slate-200">
-                  <p className="text-[10.5px] font-bold text-slate-500">اندروید (TWA / APK)</p>
+                  <p className="text-[11px] font-bold text-slate-500">اندروید (TWA / APK)</p>
                   <p className="font-black text-slate-800 tabular-nums">
                     کد {toPersianDigits(localBuild.versionCode)}
                   </p>
-                  <p className="text-[10px] text-slate-400 font-mono truncate">
+                  <p className="text-[11px] text-slate-400 font-mono truncate">
                     {localBuild.apkPackageId}
                   </p>
                 </div>
 
                 <div className="rounded-xl bg-slate-100/70 p-2 border border-slate-200">
-                  <p className="text-[10.5px] font-bold text-slate-500">آیفون (iOS IPA)</p>
+                  <p className="text-[11px] font-bold text-slate-500">آیفون (iOS IPA)</p>
                   <p className="font-black text-slate-800 tabular-nums">
                     بیلد {toPersianDigits(localBuild.ipaBuildNumber)}
                   </p>
-                  <p className="text-[10px] text-slate-400 font-mono truncate">
+                  <p className="text-[11px] text-slate-400 font-mono truncate">
                     {localBuild.ipaBundleId}
                   </p>
                 </div>
               </div>
 
               {lastChecked && (
-                <p className="text-[10px] text-slate-400 text-center font-bold tabular-nums">
+                <p className="text-[11px] text-slate-400 text-center font-bold tabular-nums">
                   آخرین استعلام زنده از سرور (تهران):{' '}
                   {toPersianDigits(
                     (() => {

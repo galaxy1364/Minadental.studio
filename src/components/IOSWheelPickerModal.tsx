@@ -324,7 +324,7 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
                             {opt.label}
                           </span>
                           {opt.subtitle && isCenter && (
-                            <span className="block text-[10px] font-bold text-slate-500 truncate">
+                            <span className="block text-[11px] font-bold text-slate-500 truncate">
                               {opt.subtitle}
                             </span>
                           )}

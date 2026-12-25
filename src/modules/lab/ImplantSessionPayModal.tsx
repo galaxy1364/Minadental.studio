@@ -283,7 +283,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                         شناسه صیادی (۱۶ رقم · اختیاری)
                       </label>
                       <span
-                        className={`text-[10.5px] font-black tabular-nums ${
+                        className={`text-[11px] font-black tabular-nums ${
                           cleanSayadi && isValidSayadiIdFormat(cleanSayadi)
                             ? 'text-emerald-700'
                             : cleanSayadi

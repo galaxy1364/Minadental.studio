@@ -714,7 +714,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                     </span>
                     <Plus className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                   </div>
-                  <span className="text-[10px] font-bold text-sky-700 tabular-nums">
+                  <span className="text-[11px] font-bold text-sky-700 tabular-nums">
                     {pr.defaultPrice > 0 ? formatToman(pr.defaultPrice) : 'برآورد دستی'}
                   </span>
                 </button>
@@ -793,7 +793,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                        <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
                           قیمت پیشنهادی دستی (تومان)
                         </label>
                         <TomanAmountInput
@@ -803,7 +803,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                        <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
                           یادداشت بالینی این دندان
                         </label>
                         <input
@@ -912,7 +912,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                           <p className="text-xs font-black text-cyan-950">
                             کاشت همزمان {toPersianDigits(plannedImplantTeeth.length)} ایمپلنت طرح‌ریزی‌شده
                           </p>
-                          <p className="text-[10.5px] font-bold text-cyan-800 mt-0.5">
+                          <p className="text-[11px] font-bold text-cyan-800 mt-0.5">
                             دندان‌ها: {plannedImplantTeeth.join('، ')}
                           </p>
                         </div>
@@ -951,7 +951,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                               {t.toothPalmer ? (
                                 <PalmerBadge code={t.toothPalmer} accentHex="#0284C7" size="xs" />
                               ) : (
-                                <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-black">
+                                <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-black">
                                   کلی
                                 </span>
                               )}
