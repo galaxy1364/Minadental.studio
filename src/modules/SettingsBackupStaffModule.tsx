@@ -486,6 +486,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     patients,
     totalCloudPatients,
     pendingOutboxCount,
+    blockedOutboxCount,
     backups,
     reminderPrefs,
     firebaseUser,
@@ -2458,6 +2459,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 </p>
               </div>
             </div>
+
+            {blockedOutboxCount > 0 && (
+              <div
+                role="status"
+                className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-xs font-bold text-amber-900 dark:text-amber-200"
+              >
+                {toPersianDigits(blockedOutboxCount)} عملیات آفلاین به‌دلیل قفل حذف یا عدم دسترسی، به‌صورت رمزنگاری‌شده نگهداری شده است و برای جلوگیری از ازبین‌رفتن داده حذف نشده است.
+              </div>
+            )}
 
             <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-sky-900">
