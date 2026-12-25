@@ -94,6 +94,7 @@ export interface LocalStorageStats {
   cachedPhoneKeys: number;
   callLogsCount: number;
   pendingOutbox: number;
+  blockedOutbox?: number;
   usageMb: number;
   quotaMb: number;
   encryptedAtRest?: boolean;
@@ -599,40 +600,36 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
     cachedPhoneKeys: 0,
     callLogsCount: 0,
     pendingOutbox: 0,
+    blockedOutbox: 0,
     usageMb: 0,
     quotaMb: 0,
     encryptedAtRest: Boolean(getSubtleCrypto()),
   };
   if (typeof indexedDB === 'undefined') return empty;
   try {
-    const [db, persisted, est] = await Promise.all([
+    const [db, persisted, est, outboxStatus] = await Promise.all([
       openClinicDb(),
       navigator.storage?.persisted?.().catch(() => false) ?? Promise.resolve(false),
       navigator.storage?.estimate?.().catch(() => ({ usage: 0, quota: 0 })) ??
         Promise.resolve({ usage: 0, quota: 0 }),
+      idbReadOutboxStatus(),
     ]);
     const counts = await new Promise<{
       patients: number;
       phones: number;
       calls: number;
-      outbox: number;
     }>((resolve) => {
-      const tx = db.transaction(
-        [PATIENTS_STORE, PHONE_DIR_STORE, CALL_LOG_STORE, OUTBOX_STORE],
-        'readonly'
-      );
+      const tx = db.transaction([PATIENTS_STORE, PHONE_DIR_STORE, CALL_LOG_STORE], 'readonly');
       const rP = tx.objectStore(PATIENTS_STORE).count();
       const rPh = tx.objectStore(PHONE_DIR_STORE).count();
       const rC = tx.objectStore(CALL_LOG_STORE).count();
-      const rO = tx.objectStore(OUTBOX_STORE).count();
       tx.oncomplete = () =>
         resolve({
           patients: rP.result || 0,
           phones: rPh.result || 0,
           calls: rC.result || 0,
-          outbox: rO.result || 0,
         });
-      tx.onerror = () => resolve({ patients: 0, phones: 0, calls: 0, outbox: 0 });
+      tx.onerror = () => resolve({ patients: 0, phones: 0, calls: 0 });
     });
     return {
       supported: true,
@@ -640,7 +637,8 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
       cachedPatients: counts.patients,
       cachedPhoneKeys: counts.phones,
       callLogsCount: counts.calls,
-      pendingOutbox: counts.outbox,
+      pendingOutbox: outboxStatus.pending,
+      blockedOutbox: outboxStatus.blocked,
       usageMb: Math.round(((est.usage || 0) / (1024 * 1024)) * 100) / 100,
       quotaMb: Math.round(((est.quota || 0) / (1024 * 1024)) * 10) / 10,
       encryptedAtRest: true,
