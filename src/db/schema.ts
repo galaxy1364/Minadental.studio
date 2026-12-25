@@ -71,6 +71,8 @@ export const patients = pgTable(
     createdByUid: text('created_by_uid').default('').notNull(),
     isLocked: boolean('is_locked').default(true).notNull(),
     archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
@@ -114,6 +116,9 @@ export const appointments = pgTable(
     status: text('status').default('scheduled').notNull(),
     reminderDaysBefore: integer('reminder_days_before').default(1).notNull(),
     notes: text('notes').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -146,6 +151,9 @@ export const treatments = pgTable(
     status: text('status').default('completed').notNull(),
     priceLocked: boolean('price_locked').default(true).notNull(),
     notes: text('notes').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -177,6 +185,9 @@ export const labOrders = pgTable(
     stage: text('stage').default('sent').notNull(),
     reminderDaysBefore: integer('reminder_days_before').default(1).notNull(),
     notes: text('notes').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -205,6 +216,9 @@ export const implantCases = pgTable(
     stage: text('stage').default('surgery').notNull(),
     reminderDaysBefore: integer('reminder_days_before').default(2).notNull(),
     notes: text('notes').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -232,6 +246,9 @@ export const financialItems = pgTable(
     checkNumber: text('check_number').default('').notNull(),
     reminderDaysBefore: integer('reminder_days_before').default(3).notNull(),
     notes: text('notes').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -255,6 +272,9 @@ export const inventoryItems = pgTable(
     unit: text('unit').default('عدد').notNull(),
     expiryKey: text('expiry_key').default('').notNull(),
     supplier: text('supplier').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [index('inventory_clinic_updated_idx').on(table.clinicId, table.updatedAt)]
@@ -279,6 +299,9 @@ export const clinicReminders = pgTable(
     assignedToStaffId: text('assigned_to_staff_id').default('').notNull(),
     assignedToName: text('assigned_to_name').default('').notNull(),
     completedAtKey: text('completed_at_key').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -310,6 +333,9 @@ export const clinicMessages = pgTable(
     body: text('body').notNull(),
     sentDateKey: text('sent_date_key').notNull(),
     status: text('status').default('sent').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -367,6 +393,9 @@ export const patientAttachments = pgTable(
     notes: text('notes').default('').notNull(),
     createdByEmail: text('created_by_email').default('').notNull(),
     createdAtIso: text('created_at_iso').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [index('pat_att_clinic_patient_idx').on(table.clinicId, table.patientId)]
@@ -419,6 +448,9 @@ export const patientConsents = pgTable(
     checkboxesAccepted: boolean('checkboxes_accepted').default(false).notNull(),
     clinicTitleSnapshot: text('clinic_title_snapshot').default('').notNull(),
     clinicPhoneSnapshot: text('clinic_phone_snapshot').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
@@ -448,6 +480,9 @@ export const patientIntakes = pgTable(
     submittedAtIso: text('submitted_at_iso').default('').notNull(),
     submittedPatientId: text('submitted_patient_id').default('').notNull(),
     submittedIpHash: text('submitted_ip_hash').default('').notNull(),
+    archivedAt: timestamp('archived_at'),
+    deletedByUid: text('deleted_by_uid'),
+    deleteReason: text('delete_reason'),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => [
