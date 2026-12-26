@@ -55,6 +55,7 @@ import { ClinicalStepHeader } from './ClinicalStepHeader';
 import { WorkflowProgressionRail } from './WorkflowProgressionRail';
 import { resolveCheckLifecycleState } from '../config/clinicWorkflowHierarchy';
 import { DoctorLockField } from './DoctorLockField';
+import { Badge, EmptyState, StatCard } from './ui';
 import {
   Appointment,
   ImplantExtraUnit,
@@ -1457,38 +1458,38 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         {/* TAB 1: اطلاعات */}
         {activeTab === 'info' && (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
               <a
                 href={buildTelHref(patient.phone)}
-                className="rounded-[20px] bg-white p-3.5 block hover:bg-emerald-50/40 transition"
+                className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/80 p-3.5 block hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               >
-                <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5" />
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <Phone className="w-3.5 h-3.5" aria-hidden="true" />
                   تلفن
                 </span>
-                <span className="block text-sm font-black text-slate-900 tabular-nums mt-1 dir-ltr text-right">
+                <span className="block text-sm font-black text-slate-900 dark:text-slate-100 tabular-nums mt-1 dir-ltr text-right">
                   {toPersianDigits(patient.phone)}
                 </span>
               </a>
-              <div className="rounded-[20px] bg-white p-3.5">
-                <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                  <FileText className="w-3.5 h-3.5" />
+              <div className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/80 p-3.5">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                   {patient.idType === 'foreign'
                     ? 'کد فراگیر / گذرنامه'
                     : patient.idType === 'infant'
                     ? 'نوزاد / شناسنامه'
                     : 'کد ملی'}
                 </span>
-                <span className="block text-sm font-black text-slate-900 tabular-nums mt-1">
+                <span className="block text-sm font-black text-slate-900 dark:text-slate-100 tabular-nums mt-1">
                   {patient.nationalId ? toPersianDigits(patient.nationalId) : '—'}
                 </span>
               </div>
-              <div className="rounded-[20px] bg-white p-3.5">
-                <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5" />
+              <div className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/80 p-3.5">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
                   سال تولد و سن
                 </span>
-                <span className="block text-sm font-black text-slate-900 tabular-nums mt-1">
+                <span className="block text-sm font-black text-slate-900 dark:text-slate-100 tabular-nums mt-1">
                   {patient.birthDay && patient.birthMonth
                     ? `${toPersianDigits(patient.birthDay)} ${PERSIAN_MONTHS[patient.birthMonth - 1]} `
                     : ''}
@@ -1497,31 +1498,31 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   {patient.gender ? ` · ${patient.gender === 'female' ? 'خانم' : 'آقا'}` : ''}
                 </span>
                 {isPediatric && (
-                  <span className="inline-block mt-1 px-2 py-0.5 rounded-lg bg-pink-100 text-pink-800 text-[11px] font-black">
+                  <Badge tone="info" className="mt-1">
                     بیمار کودک (اطفال)
-                  </span>
+                  </Badge>
                 )}
               </div>
               {patient.secondaryPhone ? (
                 <a
                   href={buildTelHref(patient.secondaryPhone)}
-                  className="rounded-[20px] bg-white p-3.5 block hover:bg-emerald-50/40 transition"
+                  className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/80 p-3.5 block hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 >
-                  <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5" />
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
                     تلفن دوم / منزل
                   </span>
-                  <span className="block text-sm font-black text-slate-900 tabular-nums mt-1 dir-ltr text-right">
+                  <span className="block text-sm font-black text-slate-900 dark:text-slate-100 tabular-nums mt-1 dir-ltr text-right">
                     {toPersianDigits(patient.secondaryPhone)}
                   </span>
                 </a>
               ) : (
-                <div className="rounded-[20px] bg-white p-3.5">
-                  <span className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5" />
+                <div className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/80 p-3.5">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
                     تلفن دوم / منزل
                   </span>
-                  <span className="block text-sm font-black text-slate-900 mt-1">—</span>
+                  <span className="block text-sm font-black text-slate-900 dark:text-slate-100 mt-1">—</span>
                 </div>
               )}
 
@@ -1977,32 +1978,29 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             ) : historyFilter === 'audit' ? (
               <div className="space-y-2">
                 {auditLoading ? (
-                  <p className="text-center text-xs font-bold text-slate-500 py-8">
+                  <p role="status" aria-live="polite" className="text-center text-xs font-bold text-slate-500 dark:text-slate-400 py-8">
                     در حال بارگذاری گزارش تغییرات ثبت‌شده روی سرور...
                   </p>
                 ) : auditLogs.length === 0 ? (
-                  <div className="rounded-[20px] bg-white p-4 text-center space-y-1">
-                    <UserCheck className="w-6 h-6 mx-auto text-slate-400" />
-                    <p className="text-xs font-black text-slate-700">
-                      هنوز گزارش تغییر سروری برای این پرونده ثبت یا دریافت نشده است
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      تغییرات کاربران بعد از اتصال حساب ابری در پایگاه‌داده ثبت و نمایش داده می‌شود.
-                    </p>
-                  </div>
+                  <EmptyState
+                    compact
+                    icon={<UserCheck className="w-5 h-5" strokeWidth={1.75} />}
+                    title="هنوز گزارش تغییر سروری برای این پرونده ثبت یا دریافت نشده است"
+                    description="تغییرات کاربران بعد از اتصال حساب ابری در پایگاه‌داده ثبت و نمایش داده می‌شود."
+                  />
                 ) : (
                   auditLogs.map((log) => (
-                    <div key={log.id} className="rounded-[20px] bg-white p-3 space-y-1 shadow-xs">
+                    <div key={log.id} className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/80 p-3 space-y-1 shadow-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-black text-slate-900">
+                        <span className="text-xs font-black text-slate-900 dark:text-slate-100">
                           {translateAuditAction(log.action)}
                         </span>
-                        <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                           {formatAuditIsoToJalali(log.createdAtIso)}
                         </span>
                       </div>
-                      <p className="text-[11.5px] font-bold text-teal-700">{log.summary}</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11.5px] font-bold text-teal-700 dark:text-teal-300">{log.summary}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         توسط: {log.actorName} ({log.actorEmail})
                       </p>
                     </div>
@@ -2084,38 +2082,25 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     onClose();
                     onNavigate('appointments');
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-sky-600 text-white text-[11px] font-black"
+                  className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                 >
                   مشاهده در نوبت‌دهی
                 </button>
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-2xl bg-white p-2.5 shadow-xs">
-                <span className="block text-[11px] font-bold text-slate-400">کل نوبت‌ها</span>
-                <span className="block text-sm font-black text-slate-900 tabular-nums mt-0.5">
-                  {toPersianDigits(pAppointments.length)}
-                </span>
-              </div>
-              <div className="rounded-2xl bg-white p-2.5 shadow-xs">
-                <span className="block text-[11px] font-bold text-slate-400">انجام‌شده</span>
-                <span className="block text-sm font-black text-emerald-600 tabular-nums mt-0.5">
-                  {toPersianDigits(completedApts)}
-                </span>
-              </div>
-              <div className="rounded-2xl bg-white p-2.5 shadow-xs">
-                <span className="block text-[11px] font-bold text-slate-400">لغو / عدم حضور</span>
-                <span className="block text-sm font-black text-rose-600 tabular-nums mt-0.5">
-                  {toPersianDigits(missedApts)}
-                </span>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <StatCard label="کل نوبت‌ها" value={toPersianDigits(pAppointments.length)} tone="neutral" />
+              <StatCard label="انجام‌شده" value={toPersianDigits(completedApts)} tone="success" />
+              <StatCard label="لغو / عدم حضور" value={toPersianDigits(missedApts)} tone="danger" />
             </div>
 
             {pAppointments.length === 0 ? (
-              <p className="text-center text-xs font-bold text-slate-500 py-8">
-                نوبتی برای این بیمار ثبت نشده است
-              </p>
+              <EmptyState
+                compact
+                icon={<Calendar className="w-5 h-5" strokeWidth={1.75} />}
+                title="نوبتی برای این بیمار ثبت نشده است"
+              />
             ) : (
               pAppointments.map((a) => {
                 const st = APT_STATUS_LABELS[a.status] || APT_STATUS_LABELS.scheduled;
@@ -2249,8 +2234,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               const toothImps = pImplants.filter((im) => im.toothPalmer === selectedTooth);
               if (toothTrts.length === 0 && toothLabs.length === 0 && toothImps.length === 0) {
                 return (
-                  <p className="text-center text-xs font-bold text-slate-500 py-3">
-                    هنوز سابقه‌ای روی دندان <PalmerInline code={selectedTooth} className="text-slate-800" /> ثبت نشده است.
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className="text-center text-xs font-bold text-slate-500 dark:text-slate-400 py-3"
+                  >
+                    هنوز سابقه‌ای روی دندان <PalmerInline code={selectedTooth} className="text-slate-800 dark:text-slate-100" /> ثبت نشده است.
                   </p>
                 );
               }
@@ -2259,11 +2248,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   {toothTrts.map((t) => (
                     <div
                       key={t.id}
-                      className="rounded-[20px] bg-white p-3 flex items-center justify-between gap-2"
+                      className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/80 p-3 flex items-center justify-between gap-2"
                     >
                       <div>
-                        <p className="text-xs font-black text-slate-900">{t.title}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
+                        <p className="text-xs font-black text-slate-900 dark:text-slate-100">{t.title}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                           {t.doctorName} · {formatJalaliDisplay(t.dateKey)}
                         </p>
                       </div>
