@@ -5,6 +5,7 @@ import { JalaliDatePicker } from '../../components/JalaliDatePicker';
 import { PalmerBadge } from '../../components/PalmerBadge';
 import { RadioSelectField } from '../../components/RadioListPickerModal';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
+import { StatCard } from '../../components/ui';
 import { MinaCard } from '../../components/UnifiedRecordCard';
 import { getAllImplantBrandPresets } from '../../data/implantCatalog';
 import type {
@@ -69,41 +70,38 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2 text-xs tabular-nums">
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500">هزینه کل ایمپلنت‌ها</span>
-          <span className="font-black text-cyan-600">
-            {shortToman(
-              implants.reduce(
-                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPatientFee,
-                0
-              )
-            )}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500">دریافتی واقعی مطب</span>
-          <span className="font-black text-emerald-600">
-            {shortToman(
-              implants.reduce(
-                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPaidByPatient,
-                0
-              )
-            )}
-          </span>
-        </div>
-        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
-          <span className="font-bold text-slate-500">مانده بدهی بیماران به مطب</span>
-          <span className="font-black text-rose-600">
-            {shortToman(
-              implants.reduce(
-                (s, im) =>
-                  s + computeImplantCaseEconomics(im, doctorShareRules).remainingPatientBalance,
-                0
-              )
-            )}
-          </span>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+        <StatCard
+          label="هزینه کل ایمپلنت‌ها"
+          value={shortToman(
+            implants.reduce(
+              (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPatientFee,
+              0
+            )
+          )}
+          tone="info"
+        />
+        <StatCard
+          label="دریافتی واقعی مطب"
+          value={shortToman(
+            implants.reduce(
+              (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPaidByPatient,
+              0
+            )
+          )}
+          tone="success"
+        />
+        <StatCard
+          label="مانده بدهی بیماران به مطب"
+          value={shortToman(
+            implants.reduce(
+              (s, im) =>
+                s + computeImplantCaseEconomics(im, doctorShareRules).remainingPatientBalance,
+              0
+            )
+          )}
+          tone="danger"
+        />
       </div>
 
       <div className="space-y-2">
