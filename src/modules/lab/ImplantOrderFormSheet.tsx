@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
@@ -14,6 +15,7 @@ import {
   Tag,
   Trash2,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import { ClinicalStepHeader, PatientMedicalAlertBanner } from '../../components/ClinicalStepHeader';
 import { CustomImplantBrandSheet } from '../../components/CustomImplantBrandSheet';
@@ -47,6 +49,9 @@ import {
 import { CUSTOM_OTHER_VALUE } from '../../data/labCatalog';
 import {
   CustomImplantBrand,
+  ImplantCollaboratorMode,
+  ImplantCollaboratorRole,
+  ImplantDoctorShareAllocation,
   ImplantExtraUnit,
   ImplantPreOpChecklist,
   ImplantSessionPayment,
@@ -57,6 +62,11 @@ import {
   StaffMember,
   Treatment,
 } from '../../types/clinic';
+import {
+  computeSingleImplantItemShare,
+  IMPLANT_COLLABORATOR_MODE_LABELS,
+  IMPLANT_COLLABORATOR_ROLE_LABELS,
+} from '../../utils/implantShareCalc';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatToman, toEnglishDigits, toPersianDigits } from '../../utils/jalali';
 import { IMPLANT_STEPS, shortToman } from './constants';
@@ -1294,51 +1304,121 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               const isFixtureItem = it.category === 'fixture_surgery';
               const isDone = it.done !== false;
               const isExpanded = editingSurgeryItemId === it.id;
+              const itemSharePreview = computeSingleImplantItemShare(it, doctors);
+              const existingAllocs: ImplantDoctorShareAllocation[] =
+                Array.isArray(it.doctorAllocations) && it.doctorAllocations.length > 0
+                  ? it.doctorAllocations
+                  : [];
+              const isMultiDoc = existingAllocs.length > 1;
+              const updateAllocs = (nextAllocs: ImplantDoctorShareAllocation[]) => {
+                if (nextAllocs.length <= 1) {
+                  const lead = nextAllocs[0];
+                  onUpdateSurgeryItem(it.id, {
+                    doctorName: lead?.doctorName || it.doctorName || doctors[0]?.name || '',
+                    doctorAllocations: undefined,
+                  });
+                } else {
+                  onUpdateSurgeryItem(it.id, {
+                    doctorName: nextAllocs[0].doctorName || it.doctorName,
+                    doctorAllocations: nextAllocs,
+                  });
+                }
+              };
+              const addCollaborator = () => {
+                triggerHaptic('selection');
+                const baseList: ImplantDoctorShareAllocation[] =
+                  existingAllocs.length > 0
+                    ? existingAllocs.map((a) => ({ ...a }))
+                    : [
+                        {
+                          id: `${it.id}-doc-1`,
+                          doctorName: it.doctorName || doctors[0]?.name || '',
+                          role: 'lead_surgeon',
+                          mode:
+                            typeof it.fixedDoctorFeeOverride === 'number' &&
+                            it.fixedDoctorFeeOverride > 0
+                              ? 'fixed'
+                              : 'formula',
+                          fixedAmount:
+                            typeof it.fixedDoctorFeeOverride === 'number' &&
+                            it.fixedDoctorFeeOverride > 0
+                              ? it.fixedDoctorFeeOverride
+                              : undefined,
+                        },
+                      ];
+                const usedNames = new Set(baseList.map((a) => a.doctorName));
+                const nextDoc =
+                  doctors.find((d) => !usedNames.has(d.name))?.name ||
+                  doctors[0]?.name ||
+                  it.doctorName ||
+                  '';
+                const nextRole: ImplantCollaboratorRole =
+                  baseList.length === 1 ? 'assistant' : 'co_surgeon';
+                baseList.push({
+                  id: `${it.id}-doc-${Date.now()}-${baseList.length + 1}`,
+                  doctorName: nextDoc,
+                  role: nextRole,
+                  mode: nextRole === 'assistant' ? 'fixed' : 'formula',
+                  fixedAmount: nextRole === 'assistant' ? 0 : undefined,
+                });
+                updateAllocs(baseList);
+              };
 
               return (
                 <div
                   key={it.id}
-                  className={`rounded-2xl bg-white border transition ${
+                  className={`rounded-2xl bg-white dark:bg-slate-900/90 border transition ${
                     isExpanded
-                      ? 'border-cyan-400 ring-2 ring-cyan-100'
-                      : 'border-slate-200/85 hover:border-cyan-300'
+                      ? 'border-cyan-400 ring-2 ring-cyan-100 dark:ring-cyan-900/50'
+                      : 'border-slate-200/85 dark:border-slate-700/80 hover:border-cyan-300'
                   }`}
                 >
                   {/* Item Summary Header */}
                   <button
                     type="button"
+                    aria-expanded={isExpanded}
                     onClick={() => {
                       triggerHaptic('selection');
                       setEditingSurgeryItemId(isExpanded ? null : it.id);
                     }}
-                    className="w-full text-right p-3 space-y-2"
+                    className="w-full text-right p-3 space-y-2 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-black text-slate-900 truncate">
+                        <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                           {it.title}
                           {(it.quantity || 1) > 1
                             ? ` × ${toPersianDigits(it.quantity || 1)}`
                             : ''}
                         </p>
-                        <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
-                          {it.doctorName || 'پزشک تعیین نشده'}
-                        </p>
+                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
+                            {isMultiDoc
+                              ? existingAllocs.map((a) => a.doctorName).filter(Boolean).join(' · ')
+                              : it.doctorName || 'پزشک تعیین نشده'}
+                          </p>
+                          {isMultiDoc && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/70 text-[11px] font-black">
+                              <Users className="w-3 h-3" aria-hidden="true" />
+                              تیم {toPersianDigits(existingAllocs.length)} پزشک
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span
                           className={`px-2 py-0.5 rounded-lg text-[11px] font-black ${
                             isDone
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-amber-50 text-amber-700'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                           }`}
                         >
                           {isDone ? 'انجام شد' : 'در انتظار'}
                         </span>
                         {isExpanded ? (
-                          <ChevronUp className="w-4 h-4 text-cyan-600" />
+                          <ChevronUp className="w-4 h-4 text-cyan-600" aria-hidden="true" />
                         ) : (
-                          <ChevronDown className="w-4 h-4 text-slate-400" />
+                          <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden="true" />
                         )}
                       </div>
                     </div>
@@ -1433,9 +1513,17 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                               value: d.name,
                               label: d.name,
                             }))}
-                            onChange={(val) =>
-                              onUpdateSurgeryItem(it.id, { doctorName: val })
-                            }
+                            onChange={(val) => {
+                              if (isMultiDoc) {
+                                updateAllocs(
+                                  existingAllocs.map((a, idx) =>
+                                    idx === 0 ? { ...a, doctorName: val } : a
+                                  )
+                                );
+                              } else {
+                                onUpdateSurgeryItem(it.id, { doctorName: val });
+                              }
+                            }}
                           />
                         </div>
                       </div>
@@ -1443,7 +1531,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {isFixtureItem && (
                           <div>
-                            <label className="block text-[11px] font-bold text-amber-800 mb-1">
+                            <label className="block text-[11px] font-bold text-amber-800 dark:text-amber-300 mb-1">
                               هزینه فیکسچر مطب (تومان)
                             </label>
                             <TomanAmountInput
@@ -1456,7 +1544,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                           </div>
                         )}
                         <div>
-                          <label className="block text-[11px] font-bold text-pink-800 mb-1">
+                          <label className="block text-[11px] font-bold text-pink-800 dark:text-pink-300 mb-1">
                             هزینه لابراتوار (تومان)
                           </label>
                           <TomanAmountInput
@@ -1465,6 +1553,271 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                             inputClassName="rounded-xl py-2 text-xs bg-pink-50/50 border-pink-200"
                           />
                         </div>
+                      </div>
+
+                      {/* ==================== MULTI-DOCTOR TEAM & SHARE SPLIT ==================== */}
+                      <div className="rounded-2xl border border-violet-200/80 dark:border-violet-800/70 bg-violet-50/40 dark:bg-violet-950/25 p-2.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5">
+                            <Users
+                              className="w-3.5 h-3.5 text-violet-700 dark:text-violet-300 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="text-[11px] font-black text-violet-900 dark:text-violet-200">
+                              تیم جراحی / تقسیم سهم چند پزشک
+                            </span>
+                            {isMultiDoc && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-violet-100 dark:bg-violet-900/60 text-violet-800 dark:text-violet-200 text-[11px] font-black tabular-nums">
+                                {toPersianDigits(existingAllocs.length)} نفر
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={addCollaborator}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                          >
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              {isMultiDoc ? 'افزودن پزشک سوم / بعدی' : 'افزودن پزشک همکار / دستیار'}
+                            </span>
+                          </button>
+                        </div>
+
+                        {!isMultiDoc ? (
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 bg-white/80 dark:bg-slate-900/60 rounded-xl px-2.5 py-1.5 border border-slate-200/70 dark:border-slate-700/70">
+                            <span className="font-bold truncate">
+                              {itemSharePreview.formulaLabel}
+                            </span>
+                            <span className="font-black text-emerald-700 dark:text-emerald-300 tabular-nums shrink-0">
+                              سهم: {formatToman(itemSharePreview.projectedDoctorShareWhenDone)}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {existingAllocs.map((alloc, allocIdx) => {
+                              const shareDetail = itemSharePreview.doctorShares[allocIdx];
+                              const mode: ImplantCollaboratorMode = alloc.mode || 'formula';
+                              return (
+                                <div
+                                  key={alloc.id}
+                                  className="rounded-xl bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700/80 p-2.5 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-black text-slate-700 dark:text-slate-200">
+                                      پزشک {toPersianDigits(allocIdx + 1)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      aria-label={`حذف پزشک ${allocIdx + 1}`}
+                                      onClick={() => {
+                                        triggerHaptic('warning');
+                                        updateAllocs(existingAllocs.filter((a) => a.id !== alloc.id));
+                                      }}
+                                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <RadioSelectField
+                                      title="پزشک همکار"
+                                      value={alloc.doctorName}
+                                      placeholder="— انتخاب پزشک —"
+                                      accentHex="#7C3AED"
+                                      stackLevel={2}
+                                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+                                      options={doctors.map((d) => ({
+                                        value: d.name,
+                                        label: d.name,
+                                      }))}
+                                      onChange={(val) =>
+                                        updateAllocs(
+                                          existingAllocs.map((a) =>
+                                            a.id === alloc.id ? { ...a, doctorName: val } : a
+                                          )
+                                        )
+                                      }
+                                    />
+
+                                    <RadioSelectField
+                                      title="نقش در جراحی"
+                                      value={alloc.role}
+                                      accentHex="#7C3AED"
+                                      stackLevel={2}
+                                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
+                                      options={(
+                                        Object.keys(
+                                          IMPLANT_COLLABORATOR_ROLE_LABELS
+                                        ) as ImplantCollaboratorRole[]
+                                      ).map((roleKey) => ({
+                                        value: roleKey,
+                                        label: IMPLANT_COLLABORATOR_ROLE_LABELS[roleKey],
+                                      }))}
+                                      onChange={(val) =>
+                                        updateAllocs(
+                                          existingAllocs.map((a) =>
+                                            a.id === alloc.id
+                                              ? { ...a, role: val as ImplantCollaboratorRole }
+                                              : a
+                                          )
+                                        )
+                                      }
+                                    />
+                                  </div>
+
+                                  <div
+                                    role="radiogroup"
+                                    aria-label="مدل محاسبه سهم پزشک"
+                                    className="grid grid-cols-3 gap-1"
+                                  >
+                                    {(
+                                      ['formula', 'fixed', 'percent'] as ImplantCollaboratorMode[]
+                                    ).map((m) => {
+                                      const active = mode === m;
+                                      return (
+                                        <button
+                                          key={m}
+                                          type="button"
+                                          role="radio"
+                                          aria-checked={active}
+                                          onClick={() => {
+                                            triggerHaptic('selection');
+                                            updateAllocs(
+                                              existingAllocs.map((a) =>
+                                                a.id === alloc.id ? { ...a, mode: m } : a
+                                              )
+                                            );
+                                          }}
+                                          className={`px-2 py-1.5 rounded-xl text-[11px] font-black border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
+                                            active
+                                              ? 'bg-violet-600 border-violet-600 text-white'
+                                              : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-violet-300'
+                                          }`}
+                                        >
+                                          {IMPLANT_COLLABORATOR_MODE_LABELS[m]}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {mode === 'fixed' && (
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                                        دستمزد ثابت توافقی (تومان)
+                                      </label>
+                                      <TomanAmountInput
+                                        value={alloc.fixedAmount || 0}
+                                        onChange={(v) =>
+                                          updateAllocs(
+                                            existingAllocs.map((a) =>
+                                              a.id === alloc.id ? { ...a, fixedAmount: v } : a
+                                            )
+                                          )
+                                        }
+                                        inputClassName="rounded-xl py-2 text-xs bg-white dark:bg-slate-900 border-violet-200 dark:border-violet-800"
+                                      />
+                                    </div>
+                                  )}
+
+                                  {mode === 'percent' && (
+                                    <div>
+                                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                                        درصد از خالص مرحله (۰ تا ۱۰۰)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        value={toPersianDigits(alloc.percent ?? 0)}
+                                        onChange={(e) => {
+                                          const digits = toEnglishDigits(e.target.value).replace(
+                                            /[^0-9]/g,
+                                            ''
+                                          );
+                                          const pct = digits
+                                            ? Math.max(0, Math.min(100, Number(digits)))
+                                            : 0;
+                                          updateAllocs(
+                                            existingAllocs.map((a) =>
+                                              a.id === alloc.id ? { ...a, percent: pct } : a
+                                            )
+                                          );
+                                        }}
+                                        className="w-full rounded-xl border border-violet-200 dark:border-violet-800 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-black text-center tabular-nums text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                                      />
+                                    </div>
+                                  )}
+
+                                  <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-slate-100 dark:border-slate-800">
+                                    <span className="font-bold text-slate-500 dark:text-slate-400 truncate">
+                                      {shareDetail?.formulaLabel ||
+                                        IMPLANT_COLLABORATOR_MODE_LABELS[mode]}
+                                    </span>
+                                    <span
+                                      className={`font-black tabular-nums shrink-0 ${
+                                        shareDetail?.wasClamped
+                                          ? 'text-rose-600 dark:text-rose-400'
+                                          : 'text-emerald-700 dark:text-emerald-300'
+                                      }`}
+                                    >
+                                      {isDone ? 'سهم: ' : 'برآورد: '}
+                                      {formatToman(shareDetail?.projectedDoctorShareWhenDone || 0)}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {/* Live Allocation Summary */}
+                            <div className="rounded-xl bg-white/90 dark:bg-slate-900/70 border border-violet-200/70 dark:border-violet-800/60 px-2.5 py-2 text-[11px] space-y-1 tabular-nums">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-slate-500 dark:text-slate-400">
+                                  خالص قابل تقسیم (پس از لابراتوار)
+                                </span>
+                                <span className="font-black text-slate-900 dark:text-slate-100">
+                                  {formatToman(itemSharePreview.netAfterLab)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-slate-500 dark:text-slate-400">
+                                  مجموع سهم پزشکان
+                                </span>
+                                <span className="font-black text-emerald-700 dark:text-emerald-300">
+                                  {formatToman(itemSharePreview.projectedDoctorShareWhenDone)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold text-slate-500 dark:text-slate-400">
+                                  باقیمانده خالص مطب (پس از فیکسچر)
+                                </span>
+                                <span className="font-black text-indigo-700 dark:text-indigo-300">
+                                  {formatToman(
+                                    itemSharePreview.clinicUnallocatedRemainderAfterFixture
+                                  )}
+                                </span>
+                              </div>
+                            </div>
+
+                            {itemSharePreview.allocationOverflowAmount > 0 && (
+                              <div
+                                role="alert"
+                                className="flex items-start gap-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 px-2.5 py-2 text-[11px] font-bold text-rose-700 dark:text-rose-300"
+                              >
+                                <AlertTriangle
+                                  className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  مجموع تخصیص‌ها به میزان{' '}
+                                  {formatToman(itemSharePreview.allocationOverflowAmount)} از خالص
+                                  این مرحله بیشتر است؛ پرداخت به‌صورت خودکار به خالص مرحله سقف‌گذاری
+                                  شد.
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-1">

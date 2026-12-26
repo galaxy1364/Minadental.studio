@@ -750,6 +750,31 @@ export type ImplantSurgeryCategory =
   | 'custom'
   | 'other';
 
+export type ImplantCollaboratorMode = 'formula' | 'fixed' | 'percent';
+
+export type ImplantCollaboratorRole =
+  | 'lead_surgeon'
+  | 'assistant'
+  | 'co_surgeon'
+  | 'prosthodontist'
+  | 'other';
+
+export interface ImplantDoctorShareAllocation {
+  id: string;
+  doctorName: string;
+  role: ImplantCollaboratorRole;
+  /**
+   * - 'formula': طبق فرمول استاندارد قرارداد پزشک در سیستم
+   * - 'fixed': دستمزد ثابت توافقی (مبلغ تومان برای همین ردیف/جراحی)
+   * - 'percent': درصد دلخواه از خالص این مرحله پس از کسر لابراتوار
+   */
+  mode: ImplantCollaboratorMode;
+  /** فقط وقتی mode === 'percent' استفاده می‌شود (۰ تا ۱۰۰) */
+  percent?: number;
+  /** فقط وقتی mode === 'fixed' استفاده می‌شود (تومان) */
+  fixedAmount?: number;
+}
+
 export interface ImplantSurgeryItem {
   id: string;
   presetId?: string;
@@ -769,6 +794,8 @@ export interface ImplantSurgeryItem {
   doctorName: string;
   /** دستمزد ثابت اختیاری پزشک برای این جراحی (اگر مدل پزشک ثابت یا توافقی باشد) */
   fixedDoctorFeeOverride?: number;
+  /** مشارکت چند پزشک (تا ۳+ پزشک) روی همین جراحی/مرحله با امکان ترکیب فرمولی و دستمزدی */
+  doctorAllocations?: ImplantDoctorShareAllocation[];
   dateKey: string;
   stageTag?: ImplantStage;
   stage?: ImplantStage;

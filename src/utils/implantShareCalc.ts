@@ -1,5 +1,8 @@
 import {
   ImplantCase,
+  ImplantCollaboratorMode,
+  ImplantCollaboratorRole,
+  ImplantDoctorShareAllocation,
   ImplantStage,
   ImplantSurgeryItem,
   LabOrder,
@@ -7,6 +10,39 @@ import {
   StaffMember,
   Treatment,
 } from '../types/clinic';
+
+export const IMPLANT_COLLABORATOR_ROLE_LABELS: Record<ImplantCollaboratorRole, string> = {
+  lead_surgeon: 'جراح اصلی',
+  assistant: 'دستیار جراح',
+  co_surgeon: 'پزشک همکار / جراح دوم',
+  prosthodontist: 'متخصص پروتز',
+  other: 'سایر همکاران',
+};
+
+export const IMPLANT_COLLABORATOR_MODE_LABELS: Record<ImplantCollaboratorMode, string> = {
+  formula: 'فرمولی (قرارداد)',
+  fixed: 'دستمزدی (ثابت)',
+  percent: 'درصد دلخواه',
+};
+
+export interface ImplantItemDoctorShareDetail {
+  id: string;
+  doctorName: string;
+  role: ImplantCollaboratorRole;
+  roleLabel: string;
+  mode: ImplantCollaboratorMode;
+  isOwnerDoctor: boolean;
+  isLead: boolean;
+  /** سهم قطعی پزشک از کار انجام‌شده (اگر هنوز انجام نشده باشد ۰ است) */
+  doctorShare: number;
+  /** سهم برآوردی پزشک پس از انجام این مرحله */
+  projectedDoctorShareWhenDone: number;
+  /** مبلغ خام درخواستی پیش از سقف‌گذاری به باقی‌مانده خالص مرحله */
+  rawRequestedShare: number;
+  /** آیا سهم به‌دلیل تجاوز مجموع تخصیص‌ها از خالص مرحله محدود شد؟ */
+  wasClamped: boolean;
+  formulaLabel: string;
+}
 
 export interface ImplantItemShareRow {
   item: ImplantSurgeryItem;
@@ -28,15 +64,25 @@ export interface ImplantItemShareRow {
   labCost: number;
   /** خالص مرحله پس از کسر لابراتوار (پایه محاسبه سهم پزشک) */
   netAfterLab: number;
-  /** سهم قطعی پزشک از کار انجام‌شده (اگر هنوز انجام نشده باشد ۰ است؛ مستقل از بدهی/چک/اقساط بیمار) */
+  /** سهم قطعی کل پزشک(ها) از کار انجام‌شده (اگر هنوز انجام نشده باشد ۰ است؛ مستقل از بدهی/چک/اقساط بیمار) */
   doctorShare: number;
-  /** سهم برآوردی پزشک پس از انجام این مرحله (برای نمایش مراحل آتی) */
+  /** سهم برآوردی کل پزشک(ها) پس از انجام این مرحله (برای نمایش مراحل آتی) */
   projectedDoctorShareWhenDone: number;
   /** سهم ناخالص مالک پیش از کسر فیکسچر */
   ownerShareBeforeFixture: number;
   /** سهم خالص مطب/مالک (مهدی امیری) از کار انجام‌شده پس از کسر هزینه فیکسچر */
   ownerNetShareAfterFixture: number;
   ownerNetShare: number;
+  /** سود خالص باقیمانده مطب پس از پرداخت تمام تخصیص‌های پزشکان و کسر فیکسچر (برای مواردی که مالک دستمزدی/درصدی است یا شریک نشده) */
+  clinicUnallocatedRemainderAfterFixture: number;
+  /** آیا این ردیف به‌صورت چندپزشکی (۲ یا ۳+ پزشک) تعریف شده است؟ */
+  isMultiDoctor: boolean;
+  /** تفکیک دقیق سهم هر پزشک همکار در این مرحله */
+  doctorShares: ImplantItemDoctorShareDetail[];
+  /** مجموع مبالغ خام درخواستی پزشکان پیش از سقف‌گذاری به خالص مرحله */
+  totalRequestedDoctorsShare: number;
+  /** مبلغ سرریز تخصیص در صورت بیشتر بودن مجموع سهم‌ها از خالص مرحله */
+  allocationOverflowAmount: number;
   formulaLabel: string;
 }
 
@@ -214,16 +260,56 @@ export function ensureImplantSurgeryItems(im: ImplantCase): ImplantSurgeryItem[]
   ];
 }
 
+function findStaffByName(staffList: StaffMember[], docName: string): StaffMember | undefined {
+  const trimmed = docName.trim();
+  if (!trimmed) return undefined;
+  return staffList.find((s) => s.name.trim() === trimmed || trimmed.includes(s.name.trim()));
+}
+
+function isOwnerStaffMember(staffMember: StaffMember | undefined): boolean {
+  return !staffMember || staffMember.shareModel === 'owner_full' || staffMember.role === 'admin';
+}
+
+function computeFormulaRawShare(
+  staffMember: StaffMember | undefined,
+  netAfterLab: number,
+  isFixtureRow: boolean,
+  labCost: number
+): { amount: number; label: string } {
+  if (!staffMember || staffMember.shareModel === 'owner_full' || staffMember.role === 'admin') {
+    return {
+      amount: netAfterLab,
+      label: isFixtureRow ? 'باقیمانده مالک (کسر فیکسچر از مطب)' : 'باقیمانده مالک کلینیک',
+    };
+  }
+  if (staffMember.shareModel === 'net_half') {
+    return {
+      amount: Math.round(netAfterLab / 2),
+      label: isFixtureRow
+        ? '۵۰٪ کارکرد کاشت (فیکسچر با مطب)'
+        : labCost > 0
+        ? '(تعرفه پروتز − هزینه لابراتوار) ÷ ۲'
+        : '۵۰٪ کارکرد جراحی انجام‌شده',
+    };
+  }
+  if (staffMember.shareModel === 'percent') {
+    const pct = Math.min(100, Math.max(0, staffMember.sharePercent ?? 50));
+    return {
+      amount: Math.round((netAfterLab * pct) / 100),
+      label: `${pct}٪ خالص کار انجام‌شده${isFixtureRow ? ' (فیکسچر با مطب)' : ''}`,
+    };
+  }
+  return {
+    amount: Math.max(0, Math.round(staffMember.fixedSurgeryFee || 0)),
+    label: 'دستمزد ثابت جراحی پزشک',
+  };
+}
+
 export function computeSingleImplantItemShare(
   item: ImplantSurgeryItem,
   staffList: StaffMember[]
 ): ImplantItemShareRow {
-  const docName = (item.doctorName || 'دکتر مهدی امیری').trim();
   const safeStaff = Array.isArray(staffList) ? staffList : [];
-  const staffMember = safeStaff.find(
-    (s) => s.name.trim() === docName || docName.includes(s.name.trim())
-  );
-
   const patientFee = Math.max(0, Number(item.patientFee || 0));
   // طبق دستور صریح مالک: «فقط فیکسچر با من یعنی مطب است»
   const isFixtureRow = item.category === 'fixture_surgery';
@@ -234,6 +320,206 @@ export function computeSingleImplantItemShare(
   // هزینه فیکسچر با مطب (مهدی امیری) است و از پایه کارکرد پزشک کسر نمی‌شود؛
   // فقط هزینه لابراتوار (در مرحله پروتز/روکش) مثل قبل از کارکرد کسر می‌گردد.
   const netAfterLab = Math.max(0, patientFee - labCost);
+  const isPerformed = item.done !== false;
+  const resolvedStage = item.stageTag || item.stage || 'surgery';
+
+  const validAllocations = Array.isArray(item.doctorAllocations)
+    ? item.doctorAllocations.filter((a) => a && a.doctorName && a.doctorName.trim().length > 0)
+    : [];
+
+  // ==================== MULTI-DOCTOR ALLOCATION MODE ====================
+  if (validAllocations.length > 0) {
+    const isMultiDoctor = validAllocations.length > 1;
+    const leadDocName = validAllocations[0].doctorName.trim();
+
+    interface PendingAlloc {
+      idx: number;
+      alloc: ImplantDoctorShareAllocation;
+      docName: string;
+      staffMember: StaffMember | undefined;
+      isOwnerDoc: boolean;
+      role: ImplantCollaboratorRole;
+      mode: ImplantCollaboratorMode;
+      rawRequested: number;
+      formulaLabel: string;
+      allocatedBeforeFixture: number;
+      finalProjectedShare: number;
+      wasClamped: boolean;
+    }
+
+    const entries: PendingAlloc[] = validAllocations.map((alloc, idx) => {
+      const docName = alloc.doctorName.trim();
+      const staffMember = findStaffByName(safeStaff, docName);
+      const isOwnerDoc = isOwnerStaffMember(staffMember);
+      const role: ImplantCollaboratorRole = alloc.role || (idx === 0 ? 'lead_surgeon' : 'assistant');
+      const mode: ImplantCollaboratorMode = alloc.mode || 'formula';
+
+      let rawRequested = 0;
+      let formulaLabel = '';
+
+      if (mode === 'fixed') {
+        rawRequested = Math.max(0, Math.round(Number(alloc.fixedAmount || 0)));
+        formulaLabel = 'دستمزد ثابت توافقی';
+      } else if (mode === 'percent') {
+        const pct = Math.min(100, Math.max(0, Number(alloc.percent ?? 0)));
+        rawRequested = Math.round((netAfterLab * pct) / 100);
+        formulaLabel = `${pct}٪ خالص مرحله${isFixtureRow ? ' (فیکسچر با مطب)' : ''}`;
+      } else {
+        const f = computeFormulaRawShare(staffMember, netAfterLab, isFixtureRow, labCost);
+        rawRequested = f.amount;
+        formulaLabel = f.label;
+      }
+
+      return {
+        idx,
+        alloc,
+        docName,
+        staffMember,
+        isOwnerDoc,
+        role,
+        mode,
+        rawRequested,
+        formulaLabel,
+        allocatedBeforeFixture: 0,
+        finalProjectedShare: 0,
+        wasClamped: false,
+      };
+    });
+
+    // تفکیک غیرمالک‌ها (یا مالک‌هایی که دستمزدی/درصدی صریح گرفته‌اند) از مالکِ فرمولی (دریافت‌کننده باقیمانده)
+    const explicitFixed = entries.filter((e) => e.mode === 'fixed');
+    const explicitPercent = entries.filter((e) => e.mode === 'percent');
+    const nonOwnerFormula = entries.filter((e) => e.mode === 'formula' && !e.isOwnerDoc);
+    const ownerFormula = entries.filter((e) => e.mode === 'formula' && e.isOwnerDoc);
+
+    let remainingPool = netAfterLab;
+    let totalRequestedDoctorsShare = 0;
+
+    const allocateGroup = (group: PendingAlloc[]) => {
+      for (const e of group) {
+        totalRequestedDoctorsShare += e.rawRequested;
+        const granted = Math.min(e.rawRequested, remainingPool);
+        if (granted < e.rawRequested) e.wasClamped = true;
+        e.allocatedBeforeFixture = granted;
+        e.finalProjectedShare = granted;
+        remainingPool = Math.max(0, remainingPool - granted);
+      }
+    };
+
+    // ترتیب استاندارد حسابداری: ابتدا دستمزد ثابت، سپس درصد دلخواه، سپس فرمول همکاران غیرمالک
+    allocateGroup(explicitFixed);
+    allocateGroup(explicitPercent);
+    allocateGroup(nonOwnerFormula);
+
+    // مالک(های) با حالت فرمولی: باقیمانده خالص مرحله پس از پرداخت سایر همکاران، منهای هزینه فیکسچر
+    let ownerFormulaPreFixtureSum = 0;
+    if (ownerFormula.length > 0) {
+      const shareEach = Math.floor(remainingPool / ownerFormula.length);
+      let rem = remainingPool - shareEach * ownerFormula.length;
+      for (const e of ownerFormula) {
+        const preFixture = shareEach + (rem > 0 ? 1 : 0);
+        if (rem > 0) rem -= 1;
+        e.allocatedBeforeFixture = preFixture;
+        e.rawRequested = preFixture;
+        totalRequestedDoctorsShare += preFixture;
+        ownerFormulaPreFixtureSum += preFixture;
+        e.finalProjectedShare = Math.max(0, preFixture - ownerFixtureOrMaterialCost);
+      }
+      remainingPool = 0;
+    }
+
+    const totalAllocatedBeforeFixture = entries.reduce((s, e) => s + e.allocatedBeforeFixture, 0);
+    const allocationOverflowAmount = Math.max(0, totalRequestedDoctorsShare - netAfterLab);
+
+    const doctorShares: ImplantItemDoctorShareDetail[] = entries.map((e) => ({
+      id: e.alloc.id,
+      doctorName: e.docName,
+      role: e.role,
+      roleLabel: IMPLANT_COLLABORATOR_ROLE_LABELS[e.role] || 'همکار',
+      mode: e.mode,
+      isOwnerDoctor: e.isOwnerDoc,
+      isLead: e.idx === 0,
+      doctorShare: isPerformed ? e.finalProjectedShare : 0,
+      projectedDoctorShareWhenDone: e.finalProjectedShare,
+      rawRequestedShare: e.rawRequested,
+      wasClamped: e.wasClamped,
+      formulaLabel: e.formulaLabel,
+    }));
+
+    const projectedTotalDoctorsShare = doctorShares.reduce(
+      (s, d) => s + d.projectedDoctorShareWhenDone,
+      0
+    );
+    const doctorShare = isPerformed ? projectedTotalDoctorsShare : 0;
+
+    // باقیمانده مطب پیش از کسر فیکسچر (فقط از محل مبالغی که به پزشکان غیرمالک یا مالک دستمزدی/درصدی اختصاص نیافته + سهم مالک فرمولی)
+    const nonOwnerAllocated = entries
+      .filter((e) => !e.isOwnerDoc)
+      .reduce((s, e) => s + e.allocatedBeforeFixture, 0);
+    const ownerShareBeforeFixture = isPerformed
+      ? Math.max(0, netAfterLab - nonOwnerAllocated)
+      : 0;
+    const ownerNetShareAfterFixture = isPerformed
+      ? Math.max(0, ownerShareBeforeFixture - ownerFixtureOrMaterialCost)
+      : 0;
+
+    // سود خالص مطب که هنوز در سهم هیچ تخصیصی (حتی مالک فرمولی) لحاظ نشده است
+    const clinicUnallocatedRemainderAfterFixture = isPerformed
+      ? ownerFormulaPreFixtureSum > 0
+        ? 0
+        : Math.max(0, netAfterLab - totalAllocatedBeforeFixture - ownerFixtureOrMaterialCost)
+      : 0;
+
+    const formulaLabel = isMultiDoctor
+      ? `تیم ${validAllocations.length} پزشک (${entries
+          .map((e) => `${e.docName}: ${IMPLANT_COLLABORATOR_MODE_LABELS[e.mode]}`)
+          .join(' + ')})`
+      : entries[0].formulaLabel;
+
+    const normalizedItem: ImplantSurgeryItem = {
+      ...item,
+      doctorName: leadDocName,
+      doctorAllocations: validAllocations.map((a) => ({ ...a, doctorName: a.doctorName.trim() })),
+      materialOwnerCost: ownerFixtureOrMaterialCost,
+      stageTag: resolvedStage,
+      stage: resolvedStage,
+      done: isPerformed,
+      brandOrDetail: item.brandOrDetail ?? item.brandOrSpec,
+      brandOrSpec: item.brandOrSpec ?? item.brandOrDetail,
+    };
+
+    return {
+      item: normalizedItem,
+      itemId: item.id,
+      title: item.title,
+      category: item.category,
+      stageTag: resolvedStage,
+      doctorName: leadDocName,
+      dateKey: item.dateKey,
+      done: isPerformed,
+      isPerformed,
+      patientFee,
+      ownerFixtureOrMaterialCost,
+      fixtureOwnerCost: ownerFixtureOrMaterialCost,
+      labCost,
+      netAfterLab,
+      doctorShare,
+      projectedDoctorShareWhenDone: projectedTotalDoctorsShare,
+      ownerShareBeforeFixture,
+      ownerNetShareAfterFixture,
+      ownerNetShare: ownerNetShareAfterFixture,
+      clinicUnallocatedRemainderAfterFixture,
+      isMultiDoctor,
+      doctorShares,
+      totalRequestedDoctorsShare,
+      allocationOverflowAmount,
+      formulaLabel,
+    };
+  }
+
+  // ==================== LEGACY SINGLE-DOCTOR MODE ====================
+  const docName = (item.doctorName || 'دکتر مهدی امیری').trim();
+  const staffMember = findStaffByName(safeStaff, docName);
 
   let rawShareWhenDone = 0;
   let formulaLabel = '';
@@ -262,9 +548,7 @@ export function computeSingleImplantItemShare(
     formulaLabel = 'دستمزد ثابت جراحی پزشک';
   }
 
-  const isPerformed = item.done !== false;
-  const isOwnerDoctor =
-    !staffMember || staffMember.shareModel === 'owner_full' || staffMember.role === 'admin';
+  const isOwnerDoctor = isOwnerStaffMember(staffMember);
 
   // مهم: کارکرد و سهم پزشک فقط از روی کار انجام‌شده (done === true) محاسبه می‌شود!
   const doctorShare = isPerformed ? rawShareWhenDone : 0;
@@ -281,7 +565,12 @@ export function computeSingleImplantItemShare(
       : Math.max(0, ownerShareBeforeFixture - ownerFixtureOrMaterialCost)
     : 0;
 
-  const resolvedStage = item.stageTag || item.stage || 'surgery';
+  const clinicUnallocatedRemainderAfterFixture = isPerformed
+    ? isOwnerDoctor
+      ? 0
+      : ownerNetShareAfterFixture
+    : 0;
+
   const normalizedItem: ImplantSurgeryItem = {
     ...item,
     doctorName: docName,
@@ -292,6 +581,11 @@ export function computeSingleImplantItemShare(
     brandOrDetail: item.brandOrDetail ?? item.brandOrSpec,
     brandOrSpec: item.brandOrSpec ?? item.brandOrDetail,
   };
+
+  const singleMode: ImplantCollaboratorMode =
+    typeof item.fixedDoctorFeeOverride === 'number' && item.fixedDoctorFeeOverride > 0
+      ? 'fixed'
+      : 'formula';
 
   return {
     item: normalizedItem,
@@ -313,6 +607,26 @@ export function computeSingleImplantItemShare(
     ownerShareBeforeFixture,
     ownerNetShareAfterFixture,
     ownerNetShare: ownerNetShareAfterFixture,
+    clinicUnallocatedRemainderAfterFixture,
+    isMultiDoctor: false,
+    doctorShares: [
+      {
+        id: `${item.id}-lead`,
+        doctorName: docName,
+        role: 'lead_surgeon',
+        roleLabel: IMPLANT_COLLABORATOR_ROLE_LABELS.lead_surgeon,
+        mode: singleMode,
+        isOwnerDoctor,
+        isLead: true,
+        doctorShare,
+        projectedDoctorShareWhenDone: rawShareWhenDone,
+        rawRequestedShare: rawShareWhenDone,
+        wasClamped: false,
+        formulaLabel,
+      },
+    ],
+    totalRequestedDoctorsShare: rawShareWhenDone,
+    allocationOverflowAmount: 0,
     formulaLabel,
   };
 }
@@ -350,49 +664,59 @@ export function computeImplantCaseEconomics(
 
   const byDoctorMap = new Map<string, ImplantDoctorBreakdown>();
   itemRows.forEach((row) => {
-    const existing = byDoctorMap.get(row.doctorName) || {
-      doctorName: row.doctorName,
-      itemsCount: 0,
-      performedItemsCount: 0,
-      pendingItemsCount: 0,
-      performedCount: 0,
-      pendingCount: 0,
-      grossPatientFee: 0,
-      grossRevenue: 0,
-      pendingPlannedRevenue: 0,
-      labCostAssigned: 0,
-      labDeduction: 0,
-      doctorShareTotal: 0,
-      doctorShare: 0,
-      projectedPendingShare: 0,
-      ownerFixtureCostBorne: 0,
-      ownerNetFromThisDoctorStages: 0,
-      stagesSummary: [],
-      items: [],
-    };
-    existing.itemsCount += 1;
-    if (row.done) {
-      existing.performedItemsCount += 1;
-      existing.performedCount += 1;
-      existing.grossPatientFee += row.patientFee;
-      existing.grossRevenue += row.patientFee;
-      existing.labCostAssigned += row.labCost;
-      existing.labDeduction += row.labCost;
-      existing.doctorShareTotal += row.doctorShare;
-      existing.doctorShare += row.doctorShare;
-      existing.ownerFixtureCostBorne += row.ownerFixtureOrMaterialCost;
-      existing.ownerNetFromThisDoctorStages += row.ownerNetShareAfterFixture;
-    } else {
-      existing.pendingItemsCount += 1;
-      existing.pendingCount += 1;
-      existing.pendingPlannedRevenue += row.patientFee;
-      existing.projectedPendingShare += row.projectedDoctorShareWhenDone;
-    }
-    existing.items.push(row);
-    if (!existing.stagesSummary.includes(row.title)) {
-      existing.stagesSummary.push(row.title);
-    }
-    byDoctorMap.set(row.doctorName, existing);
+    const shares = row.doctorShares.length > 0 ? row.doctorShares : [];
+    shares.forEach((ds) => {
+      const existing = byDoctorMap.get(ds.doctorName) || {
+        doctorName: ds.doctorName,
+        itemsCount: 0,
+        performedItemsCount: 0,
+        pendingItemsCount: 0,
+        performedCount: 0,
+        pendingCount: 0,
+        grossPatientFee: 0,
+        grossRevenue: 0,
+        pendingPlannedRevenue: 0,
+        labCostAssigned: 0,
+        labDeduction: 0,
+        doctorShareTotal: 0,
+        doctorShare: 0,
+        projectedPendingShare: 0,
+        ownerFixtureCostBorne: 0,
+        ownerNetFromThisDoctorStages: 0,
+        stagesSummary: [],
+        items: [],
+      };
+      existing.itemsCount += 1;
+      if (row.done) {
+        existing.performedItemsCount += 1;
+        existing.performedCount += 1;
+        if (ds.isLead) {
+          existing.grossPatientFee += row.patientFee;
+          existing.grossRevenue += row.patientFee;
+          existing.labCostAssigned += row.labCost;
+          existing.labDeduction += row.labCost;
+          existing.ownerFixtureCostBorne += row.ownerFixtureOrMaterialCost;
+          existing.ownerNetFromThisDoctorStages += row.ownerNetShareAfterFixture;
+        }
+        existing.doctorShareTotal += ds.doctorShare;
+        existing.doctorShare += ds.doctorShare;
+      } else {
+        existing.pendingItemsCount += 1;
+        existing.pendingCount += 1;
+        if (ds.isLead) {
+          existing.pendingPlannedRevenue += row.patientFee;
+        }
+        existing.projectedPendingShare += ds.projectedDoctorShareWhenDone;
+      }
+      if (!existing.items.includes(row)) {
+        existing.items.push(row);
+      }
+      const summaryLabel = row.isMultiDoctor ? `${row.title} (${ds.roleLabel})` : row.title;
+      if (!existing.stagesSummary.includes(summaryLabel)) {
+        existing.stagesSummary.push(summaryLabel);
+      }
+      byDoctorMap.set(ds.doctorName, existing);
+    });
   });
 
   const totalDoctorsShare = itemRows.reduce((s, r) => s + r.doctorShare, 0);

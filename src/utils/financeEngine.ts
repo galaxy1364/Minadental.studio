@@ -579,6 +579,11 @@ export interface DoctorImplantStageEntry {
   toothPalmer: string;
   brand: string;
   row: ImplantItemShareRow;
+  /** سهم اختصاصی همین پزشک در صورت چندپزشکی بودن ردیف */
+  allocatedDoctorShare?: number;
+  allocatedFormulaLabel?: string;
+  allocatedRoleLabel?: string;
+  isPrimaryAllocation?: boolean;
 }
 
 export interface DoctorShareReportRow {
@@ -790,36 +795,38 @@ export function computeDoctorSharesReport(params: {
     };
   });
 
-  // Pre-bucket implant stage entries by doctor name and compute owner aggregate fixture/associate stats once O(I * items)
+  // Pre-bucket implant stage entries by doctor name and compute owner aggregate fixture/remainder stats once O(I * items)
   const implantItemsByDoc = new Map<string, DoctorImplantStageEntry[]>();
   let totalPeriodOwnerFixtureCostBorne = 0;
-  const totalOwnerShareExcludingDoc = new Map<string, number>();
-  let grandTotalPerformedOwnerNet = 0;
+  let totalClinicUnallocatedRemainder = 0;
 
   for (const { im, econ } of allImplantEconomics) {
     for (const r of econ.itemRows) {
       const itemDk = r.dateKey || im.surgeryDateKey;
       if (!inPeriod(itemDk)) continue;
-      const dName = r.item.doctorName.trim();
-      let arr = implantItemsByDoc.get(dName);
-      if (!arr) {
-        arr = [];
-        implantItemsByDoc.set(dName, arr);
-      }
-      arr.push({
-        caseId: im.id,
-        patientName: im.patientName,
-        toothPalmer: im.toothPalmer,
-        brand: im.brand,
-        row: r,
-      });
       if (r.isPerformed) {
         totalPeriodOwnerFixtureCostBorne += r.fixtureOwnerCost;
-        grandTotalPerformedOwnerNet += r.ownerNetShare;
-        totalOwnerShareExcludingDoc.set(
-          dName,
-          (totalOwnerShareExcludingDoc.get(dName) || 0) + r.ownerNetShare
-        );
+        totalClinicUnallocatedRemainder += r.clinicUnallocatedRemainderAfterFixture;
+      }
+      const shares = r.doctorShares;
+      for (const ds of shares) {
+        const dName = ds.doctorName.trim();
+        let arr = implantItemsByDoc.get(dName);
+        if (!arr) {
+          arr = [];
+          implantItemsByDoc.set(dName, arr);
+        }
+        arr.push({
+          caseId: im.id,
+          patientName: im.patientName,
+          toothPalmer: im.toothPalmer,
+          brand: im.brand,
+          row: r,
+          allocatedDoctorShare: ds.doctorShare,
+          allocatedFormulaLabel: ds.formulaLabel,
+          allocatedRoleLabel: ds.roleLabel,
+          isPrimaryAllocation: ds.isLead,
+        });
       }
     }
   }
@@ -945,22 +952,27 @@ export function computeDoctorSharesReport(params: {
     let ownerOwnFixtureCost = 0;
 
     for (const x of docImplantItems) {
+      const isPrimary = x.isPrimaryAllocation !== false;
+      const entryShare =
+        typeof x.allocatedDoctorShare === 'number' ? x.allocatedDoctorShare : x.row.doctorShare;
       if (x.row.isPerformed) {
         performedCount += 1;
-        implantGross += x.row.patientFee;
-        implantLab += x.row.labCost;
-        implantDoctorShare += x.row.doctorShare;
-        if (isOwnerDoc) ownerOwnFixtureCost += x.row.fixtureOwnerCost;
+        if (isPrimary) {
+          implantGross += x.row.patientFee;
+          implantLab += x.row.labCost;
+          if (isOwnerDoc) ownerOwnFixtureCost += x.row.fixtureOwnerCost;
+        }
+        implantDoctorShare += entryShare;
       } else {
         pendingCount += 1;
-        pendingImplantGross += x.row.patientFee;
+        if (isPrimary) {
+          pendingImplantGross += x.row.patientFee;
+        }
       }
     }
 
     const ownerFixtureCostBorne = isOwnerDoc ? totalPeriodOwnerFixtureCostBorne : 0;
-    const ownerShareFromAssociateImplants = isOwnerDoc
-      ? grandTotalPerformedOwnerNet - (totalOwnerShareExcludingDoc.get(docNameTrim) || 0)
-      : 0;
+    const ownerShareFromAssociateImplants = isOwnerDoc ? totalClinicUnallocatedRemainder : 0;
 
     const completedCount = completedTrts.length + performedCount;
     const inProgressCount = inProgressTrts.length + pendingCount;

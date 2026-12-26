@@ -828,20 +828,27 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
                   {perDocList.map((d) => (
                     <div
                       key={d.doctorName}
-                      className="rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-3 py-2 space-y-1 text-[11px] tabular-nums"
+                      className="rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/60 px-3 py-2 space-y-1 text-[11px] tabular-nums"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-black text-slate-900">{d.doctorName}</span>
-                        <span className="font-black text-emerald-700">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-slate-900 dark:text-slate-100">
+                          {d.doctorName}
+                        </span>
+                        <span className="font-black text-emerald-700 dark:text-emerald-300 shrink-0">
                           سهم: {shortToman(d.doctorShare)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
-                        <span>کارکرد انجام‌شده</span>
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        <span>کارکرد انجام‌شده (سرپرست)</span>
                         <span>{shortToman(d.grossRevenue)}</span>
                       </div>
+                      {d.stagesSummary.length > 0 && (
+                        <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
+                          مراحل: {d.stagesSummary.join(' · ')}
+                        </p>
+                      )}
                       {d.labDeduction > 0 && (
-                        <div className="flex items-center justify-between text-[11px] font-bold text-pink-600">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-pink-600 dark:text-pink-400">
                           <span>کسر لابراتوار</span>
                           <span>{shortToman(d.labDeduction)}</span>
                         </div>
