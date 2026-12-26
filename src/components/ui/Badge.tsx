@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type BadgeTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+export type BadgeTone = 'neutral' | 'brand' | 'info' | 'success' | 'warning' | 'danger';
 
 export interface BadgeProps {
   tone?: BadgeTone;
@@ -12,6 +12,8 @@ export interface BadgeProps {
 const TONE_CLASSES: Record<BadgeTone, string> = {
   neutral:
     'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200/80 dark:border-slate-700/80',
+  brand:
+    'bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 border-violet-200/80 dark:border-violet-800/70',
   info:
     'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200 border-sky-200/80 dark:border-sky-800/70',
   success:
