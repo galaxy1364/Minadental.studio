@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { PalmerBadge } from '../../components/PalmerBadge';
 import type { PrintSlipData } from '../../components/PrintSlipModal';
+import { StatCard } from '../../components/ui';
 import { WorkflowProgressionRail } from '../../components/WorkflowProgressionRail';
 import type { LabCatalogItem, LabOrder } from '../../types/clinic';
 import { triggerHaptic } from '../../utils/haptics';
@@ -361,9 +362,9 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                 setSelectedAnchorKey((prev) => addJalaliMonths(prev, -1));
               }}
               aria-label="ماه قبل"
-              className="min-w-[40px] min-h-[40px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"
+              className="min-w-[40px] min-h-[40px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
             </button>
 
             <div className="min-w-0 text-center leading-tight">
@@ -382,46 +383,37 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
                 setSelectedAnchorKey((prev) => addJalaliMonths(prev, 1));
               }}
               aria-label="ماه بعد"
-              className="min-w-[40px] min-h-[40px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0"
+              className="min-w-[40px] min-h-[40px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         )}
       </div>
 
-      {/* Fixed-Position Vertical Colored Lab Accounting Summary */}
-      <div className="rounded-[20px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 p-3 space-y-1.5 text-xs tabular-nums">
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500 dark:text-slate-400">
-            جمع کارکرد {periodScope === 'month' ? selectedMonthLabel : 'کل دوره'}
-          </span>
-          <span className="font-black text-cyan-700 dark:text-cyan-300">
-            {formatToman(filteredSummary.totalAll)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500 dark:text-slate-400">تسویه‌شده</span>
-          <span className="font-black text-emerald-700 dark:text-emerald-300">
-            {formatToman(filteredSummary.totalPaid)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500 dark:text-slate-400">مانده بدهی</span>
-          <span
-            className={`font-black ${
-              filteredSummary.totalUnpaid > 0
-                ? 'text-rose-600 dark:text-rose-400'
-                : 'text-emerald-700 dark:text-emerald-300'
-            }`}
-          >
-            {filteredSummary.totalUnpaid > 0
+      {/* Responsive Lab Accounting KPI Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+        <StatCard
+          label={`جمع کارکرد ${periodScope === 'month' ? selectedMonthLabel : 'کل دوره'}`}
+          value={formatToman(filteredSummary.totalAll)}
+          tone="info"
+        />
+        <StatCard
+          label="تسویه‌شده"
+          value={formatToman(filteredSummary.totalPaid)}
+          tone="success"
+        />
+        <StatCard
+          label="مانده بدهی"
+          value={
+            filteredSummary.totalUnpaid > 0
               ? formatToman(filteredSummary.totalUnpaid)
               : filteredSummary.totalAll > 0
               ? 'تسویه کامل'
-              : formatToman(0)}
-          </span>
-        </div>
+              : formatToman(0)
+          }
+          tone={filteredSummary.totalUnpaid > 0 ? 'danger' : 'success'}
+        />
       </div>
 
       {/* Per-Lab Partner Accounting Cards */}
