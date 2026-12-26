@@ -508,6 +508,21 @@ export async function searchRemindersSqlApi(q: string): Promise<CustomReminder[]
   return res.reminders ?? [];
 }
 
+export function buildDeleteSecurityHeaders(opts: {
+  unlockToken?: string;
+  idempotencyKey?: string;
+  reason?: string;
+}): Record<string, string> | undefined {
+  const headers: Record<string, string> = {};
+  const unlock = String(opts.unlockToken || '').trim();
+  if (unlock) headers['X-MinaDental-Delete-Unlock'] = unlock;
+  const idem = String(opts.idempotencyKey || '').trim();
+  if (idem) headers['X-Idempotency-Key'] = idem;
+  const cleanReason = String(opts.reason || '').trim().slice(0, 300);
+  if (cleanReason) headers['X-MinaDental-Delete-Reason'] = encodeURIComponent(cleanReason);
+  return Object.keys(headers).length ? headers : undefined;
+}
+
 export async function deleteSqlEntity(
   entityType: string,
   id: string,
@@ -516,16 +531,12 @@ export async function deleteSqlEntity(
   reason?: string
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
-  const headers: Record<string, string> = {};
-  if (unlockToken) headers['X-MinaDental-Delete-Unlock'] = unlockToken;
-  if (idempotencyKey) headers['X-Idempotency-Key'] = idempotencyKey;
-  const cleanReason = String(reason || '').trim().slice(0, 300);
-  if (cleanReason) headers['X-MinaDental-Delete-Reason'] = encodeURIComponent(cleanReason);
+  const headers = buildDeleteSecurityHeaders({ unlockToken, idempotencyKey, reason });
   const res = await sqlFetch<{ ok: boolean; revision: string; serverTime: string }>(
     `/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`,
     {
       method: 'DELETE',
-      headers: Object.keys(headers).length ? headers : undefined,
+      headers,
     }
   );
   entityUpdatedAtCache.delete(`${entityType}:${id}`);
@@ -634,13 +645,9 @@ export async function deletePatientAttachmentSqlApi(
   reason?: string
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
-  const headers: Record<string, string> = {};
-  if (unlockToken) headers['X-MinaDental-Delete-Unlock'] = unlockToken;
-  const cleanReason = String(reason || '').trim().slice(0, 300);
-  if (cleanReason) headers['X-MinaDental-Delete-Reason'] = encodeURIComponent(cleanReason);
   return sqlFetch(`/api/sql/attachments/${encodeURIComponent(id)}`, {
     method: 'DELETE',
-    headers: Object.keys(headers).length ? headers : undefined,
+    headers: buildDeleteSecurityHeaders({ unlockToken, reason }),
   });
 }
 
@@ -709,13 +716,9 @@ export async function deletePatientConsentSqlApi(
   reason?: string
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
-  const headers: Record<string, string> = {};
-  if (unlockToken) headers['X-MinaDental-Delete-Unlock'] = unlockToken;
-  const cleanReason = String(reason || '').trim().slice(0, 300);
-  if (cleanReason) headers['X-MinaDental-Delete-Reason'] = encodeURIComponent(cleanReason);
   return sqlFetch(`/api/sql/consents/${encodeURIComponent(id)}`, {
     method: 'DELETE',
-    headers: Object.keys(headers).length ? headers : undefined,
+    headers: buildDeleteSecurityHeaders({ unlockToken, reason }),
   });
 }
 
