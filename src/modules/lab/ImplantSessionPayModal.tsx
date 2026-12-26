@@ -103,29 +103,29 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
       onClose={onClose}
       title="ثبت دریافتی"
       accentHex="#10B981"
-      icon={<Wallet className="w-5 h-5" />}
+      icon={<Wallet className="w-5 h-5" aria-hidden="true" />}
     >
       {targetCase && (
         <form onSubmit={onSubmit} className="space-y-3">
           {(() => {
             const econ = computeImplantCaseEconomics(targetCase, doctorShareRules);
             return (
-              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-1 text-xs tabular-nums">
+              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 space-y-1 text-xs tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">هزینه کل</span>
-                  <span className="font-black text-cyan-600">
+                  <span className="font-bold text-slate-500 dark:text-slate-400">هزینه کل</span>
+                  <span className="font-black text-cyan-600 dark:text-cyan-400">
                     {shortToman(econ.totalPatientFee)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">دریافتی</span>
-                  <span className="font-black text-emerald-600">
+                  <span className="font-bold text-slate-500 dark:text-slate-400">دریافتی</span>
+                  <span className="font-black text-emerald-600 dark:text-emerald-400">
                     {shortToman(econ.totalPaidByPatient)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">مانده</span>
-                  <span className="font-black text-rose-600">
+                  <span className="font-bold text-slate-500 dark:text-slate-400">مانده</span>
+                  <span className="font-black text-rose-600 dark:text-rose-400">
                     {shortToman(econ.remainingPatientBalance)}
                   </span>
                 </div>
@@ -134,7 +134,9 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
           })()}
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">نوع سند</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              نوع سند
+            </label>
             <RadioSelectField
               title="نوع سند دریافتی"
               value={docKind}
@@ -171,7 +173,9 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">مرحله</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                مرحله
+              </label>
               <RadioSelectField
                 title="مرحله ایمپلنت"
                 value={stage}
@@ -190,7 +194,9 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">پزشک</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                پزشک
+              </label>
               <RadioSelectField
                 title="پزشک دریافتی"
                 value={doctor}
@@ -206,18 +212,20 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
               />
             </div>
             <div className="col-span-2">
-              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                مبلغ (تومان)
+              </label>
               <TomanAmountInput
                 value={amount}
                 onChange={setAmount}
-                inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
+                inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50 dark:bg-slate-800/70"
               />
             </div>
 
             {docKind === 'payment' ? (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  روش پرداخت <span className="text-rose-600">*</span>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  روش پرداخت <span className="text-rose-600 dark:text-rose-400">*</span>
                 </label>
                 <RadioSelectField
                   title="روش پرداخت"
@@ -235,7 +243,9 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
               </div>
             ) : docKind === 'installment' ? (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">تعداد قسط</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  تعداد قسط
+                </label>
                 <RadioSelectField
                   title="تعداد قسط ماهانه"
                   value={String(installmentMonths)}
@@ -251,13 +261,15 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">بانک</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  بانک
+                </label>
                 <input
                   type="text"
                   value={bankName}
                   onChange={(e) => setBankName(e.target.value)}
                   placeholder="ملت، ملی..."
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 />
               </div>
             )}
@@ -265,7 +277,9 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             {(docKind === 'check' || docKind === 'guarantee_check') && (
               <>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">شماره چک</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    شماره چک
+                  </label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -273,22 +287,22 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                     onChange={(e) => setCheckNumber(toEnglishDigits(e.target.value))}
                     dir={checkNumber ? 'ltr' : 'rtl'}
                     placeholder="شماره..."
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold text-right tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                   />
                 </div>
                 {setSayadiId && (
                   <div className="col-span-2">
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-bold text-slate-600">
+                      <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                         شناسه صیادی (۱۶ رقم · اختیاری)
                       </label>
                       <span
                         className={`text-[11px] font-black tabular-nums ${
                           cleanSayadi && isValidSayadiIdFormat(cleanSayadi)
-                            ? 'text-emerald-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : cleanSayadi
-                            ? 'text-rose-600'
-                            : 'text-slate-500'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {toPersianDigits(cleanSayadi.length)}/۱۶
@@ -298,16 +312,17 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                       type="text"
                       inputMode="numeric"
                       maxLength={16}
+                      aria-invalid={sayadiInvalid}
                       value={cleanSayadi ? toPersianDigits(cleanSayadi) : ''}
                       onChange={(e) => setSayadiId(normalizeSayadiId(e.target.value))}
                       dir={cleanSayadi ? 'ltr' : 'rtl'}
                       placeholder="شناسه ۱۶ رقمی صیادی چک..."
-                      className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
+                      className={`w-full rounded-2xl border bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold text-right tabular-nums focus-visible:outline-none focus-visible:ring-2 ${
                         sayadiInvalid
-                          ? 'border-rose-400'
+                          ? 'border-rose-400 focus-visible:ring-rose-500'
                           : cleanSayadi && isValidSayadiIdFormat(cleanSayadi)
-                          ? 'border-emerald-400'
-                          : 'border-slate-200'
+                          ? 'border-emerald-400 focus-visible:ring-emerald-500'
+                          : 'border-slate-200 dark:border-slate-700 focus-visible:ring-emerald-500'
                       }`}
                     />
                   </div>
@@ -316,18 +331,22 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             )}
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                تاریخ
+              </label>
               <JalaliDatePicker value={date} onChange={setDate} />
             </div>
 
             {docKind !== 'payment' && (
               <>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">سررسید</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    سررسید
+                  </label>
                   <JalaliDatePicker value={dueDate} onChange={setDueDate} />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                     یادآور (روز قبل)
                   </label>
                   <input
@@ -338,26 +357,35 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                       const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                       setReminderDays(d ? Math.max(0, Math.min(30, Number(d))) : 0);
                     }}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-black tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                   />
                 </div>
               </>
             )}
 
             <div className="col-span-2">
-              <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                یادداشت
+              </label>
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="یادداشت..."
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               />
             </div>
           </div>
 
           {!canSubmit && (
-            <p className={`text-[11px] font-bold text-center ${sayadiInvalid ? 'text-rose-600' : 'text-slate-500'}`}>
+            <p
+              role={sayadiInvalid ? 'alert' : 'status'}
+              className={`text-[11px] font-bold text-center ${
+                sayadiInvalid
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
               {sayadiInvalid
                 ? 'شناسه صیادی باید دقیقاً ۱۶ رقم معتبر و غیرتکراری باشد.'
                 : 'برای ثبت، مبلغ، پزشک و روش پرداخت (در پرداخت نقدی) را مشخص کنید.'}
@@ -366,7 +394,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
           <button
             type="submit"
             disabled={!canSubmit}
-            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md transition"
+            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           >
             ثبت
           </button>
