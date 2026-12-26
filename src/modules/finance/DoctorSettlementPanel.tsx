@@ -16,6 +16,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PalmerBadge } from '../../components/PalmerBadge';
+import { Badge, StatCard } from '../../components/ui';
 import { RadioSelectField } from '../../components/RadioListPickerModal';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
 import type {
@@ -880,48 +881,19 @@ export const DoctorSettlementPanel: React.FC<DoctorSettlementPanelProps> = ({
                     </span>
                   </div>
                 </div>
-                <span
-                  className={`px-2 py-0.5 rounded-md border text-[11px] font-black whitespace-nowrap shrink-0 ${
-                    isLabSettled
-                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300'
-                      : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300'
-                  }`}
-                >
+                <Badge tone={isLabSettled ? 'success' : 'danger'} className="shrink-0">
                   {isLabSettled ? 'تسویه کامل' : 'دارای مانده'}
-                </span>
+                </Badge>
               </div>
 
-              <div className="rounded-xl bg-pink-50/60 dark:bg-pink-950/35 border border-pink-100 dark:border-pink-800/60 p-2.5 grid grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
-                <div>
-                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    جمع کل
-                  </span>
-                  <strong className="font-black text-slate-900 dark:text-slate-100">
-                    {shortToman(stats.totalCost)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    پرداخت‌شده
-                  </span>
-                  <strong className="font-black text-emerald-700 dark:text-emerald-300">
-                    {shortToman(stats.paidCost)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                    مانده بدهی
-                  </span>
-                  <strong
-                    className={`font-black ${
-                      stats.unpaidCost > 0
-                        ? 'text-rose-600 dark:text-rose-400'
-                        : 'text-emerald-700 dark:text-emerald-300'
-                    }`}
-                  >
-                    {stats.unpaidCost > 0 ? shortToman(stats.unpaidCost) : 'تسویه'}
-                  </strong>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <StatCard label="جمع کل" value={shortToman(stats.totalCost)} tone="neutral" />
+                <StatCard label="پرداخت‌شده" value={shortToman(stats.paidCost)} tone="success" />
+                <StatCard
+                  label="مانده بدهی"
+                  value={stats.unpaidCost > 0 ? shortToman(stats.unpaidCost) : 'تسویه'}
+                  tone={stats.unpaidCost > 0 ? 'danger' : 'success'}
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
