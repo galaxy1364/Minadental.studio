@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronDown, ChevronUp, Printer, Stethoscope } from 'lucide-react';
 import { PalmerBadge } from '../../components/PalmerBadge';
 import type { PrintSlipData } from '../../components/PrintSlipModal';
+import { Badge, StatCard } from '../../components/ui';
 import { triggerHaptic } from '../../utils/haptics';
 import type { DoctorLabLedgerSummary } from '../../utils/implantShareCalc';
 import { formatJalaliDisplay, formatToman, toPersianDigits } from '../../utils/jalali';
@@ -24,31 +25,27 @@ export const DoctorLabLedgerTab: React.FC<DoctorLabLedgerTabProps> = ({
 }) => {
   return (
     <div className="space-y-3">
-      <div className="rounded-[20px] bg-white/95 border border-slate-200/80 p-3.5 space-y-1.5 text-[11.5px] font-bold tabular-nums">
-        <div className="flex items-center justify-between">
-          <span className="text-slate-500">هزینه لابراتوار</span>
-          <span className="font-black text-pink-600">
-            {shortToman(perDoctorLabLedger.reduce((s, d) => s + d.totalLabSettlementCost, 0))}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-slate-500">تعرفه بیماران</span>
-          <span className="font-black text-cyan-700">
-            {shortToman(perDoctorLabLedger.reduce((s, d) => s + d.totalPatientProstheticCharge, 0))}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-slate-500">سهم کسر پزشکان</span>
-          <span className="font-black text-amber-600">
-            {shortToman(perDoctorLabLedger.reduce((s, d) => s + d.doctorShareDeductionImpact, 0))}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-slate-500">سهم کسر مطب</span>
-          <span className="font-black text-indigo-600">
-            {shortToman(perDoctorLabLedger.reduce((s, d) => s + d.ownerShareDeductionImpact, 0))}
-          </span>
-        </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <StatCard
+          label="هزینه لابراتوار"
+          value={shortToman(perDoctorLabLedger.reduce((s, d) => s + d.totalLabSettlementCost, 0))}
+          tone="danger"
+        />
+        <StatCard
+          label="تعرفه بیماران"
+          value={shortToman(perDoctorLabLedger.reduce((s, d) => s + d.totalPatientProstheticCharge, 0))}
+          tone="info"
+        />
+        <StatCard
+          label="سهم کسر پزشکان"
+          value={shortToman(perDoctorLabLedger.reduce((s, d) => s + d.doctorShareDeductionImpact, 0))}
+          tone="warning"
+        />
+        <StatCard
+          label="سهم کسر مطب"
+          value={shortToman(perDoctorLabLedger.reduce((s, d) => s + d.ownerShareDeductionImpact, 0))}
+          tone="neutral"
+        />
       </div>
 
       <div className="space-y-2">
@@ -198,15 +195,9 @@ export const DoctorLabLedgerTab: React.FC<DoctorLabLedgerTabProps> = ({
                                 تعرفه بیمار: {shortToman(ord.patientCharge)}
                               </span>
                             ) : null}
-                            <span
-                              className={`px-2 py-0.5 rounded-lg text-[11px] font-black ${
-                                ord.paymentStatus === 'paid'
-                                  ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-amber-50 text-amber-800'
-                              }`}
-                            >
+                            <Badge tone={ord.paymentStatus === 'paid' ? 'success' : 'warning'}>
                               {ord.paymentStatus === 'paid' ? 'تسویه ✓' : 'بدهکار به لابراتوار'}
-                            </span>
+                            </Badge>
                           </div>
                         </div>
                       ))}
