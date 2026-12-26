@@ -3576,34 +3576,36 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             pageSize={30}
             emptyState={
               <div
-                className={`rounded-[24px] border p-6 text-center space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)] ${
+                role="status"
+                aria-live="polite"
+                className={`rounded-[24px] border p-6 text-center space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] ${
                   activeChip === 'overdue'
-                    ? 'bg-emerald-50/70 border-emerald-200/80'
-                    : 'bg-white/95 border-slate-200/80'
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-800/70'
+                    : 'bg-white/95 dark:bg-slate-900/95 border-slate-200/80 dark:border-slate-700/80'
                 }`}
               >
                 <div
                   className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
                     activeChip === 'overdue'
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-pink-50 text-pink-600'
+                      ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-pink-50 dark:bg-pink-950/60 text-pink-600 dark:text-pink-300'
                   }`}
                 >
                   {activeChip === 'overdue' ? (
-                    <CheckCircle2 className="w-6 h-6" />
+                    <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
                   ) : (
-                    <FlaskConical className="w-6 h-6" />
+                    <FlaskConical className="w-6 h-6" aria-hidden="true" />
                   )}
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {activeChip === 'overdue'
                       ? 'هیچ کار لابراتوار تأخیرداری وجود ندارد'
                       : searchQuery.trim()
                       ? 'سفارشی با این جستجو یافت نشد'
                       : 'سفارش لابراتواری در این بخش ثبت نشده است'}
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     {activeChip === 'overdue'
                       ? 'همه کارهای پروتز و لابراتوار مطابق زمان‌بندی در حال پیگیری هستند.'
                       : 'با ثبت سفارش، مراحل تحویل پیک، رنگ دندان و حساب لابراتوار یکپارچه مدیریت می‌شود.'}
@@ -3617,7 +3619,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         setActiveChip('all');
                         setSearchQuery('');
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                     >
                       نمایش همه سفارش‌ها
                     </button>
@@ -3626,9 +3628,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     <button
                       type="button"
                       onClick={openNewLabOrderSheet}
-                      className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                      className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 dark:bg-pink-500 dark:hover:bg-pink-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>سفارش لابراتوار جدید</span>
                     </button>
                   )}
@@ -4245,17 +4247,21 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           items={filteredImplants}
           pageSize={30}
           emptyState={
-            <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-50 text-cyan-600 flex items-center justify-center mx-auto">
-                <Stethoscope className="w-6 h-6" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-300 flex items-center justify-center mx-auto">
+                <Stethoscope className="w-6 h-6" aria-hidden="true" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-black text-slate-800">
+                <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                   {searchQuery.trim()
                     ? 'پرونده ایمپلنتی با این جستجو یافت نشد'
                     : 'هنوز پرونده ایمپلنتی ثبت نشده است'}
                 </p>
-                <p className="text-xs font-bold text-slate-500">
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                   مراحل جراحی، بارکد فیکسچر، پروتز، گارانتی و دریافتی‌های مرحله‌ای در این بخش ثبت می‌شوند.
                 </p>
               </div>
@@ -4264,7 +4270,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                   >
                     پاک کردن جستجو
                   </button>
@@ -4273,9 +4279,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   <button
                     type="button"
                     onClick={openNewImplantSheet}
-                    className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>ثبت پرونده ایمپلنت</span>
                   </button>
                 )}
