@@ -15,7 +15,7 @@ interface ClinicModuleIconProps {
 export const ClinicModuleIcon: React.FC<ClinicModuleIconProps> = ({
   moduleId,
   className = 'w-5 h-5',
-  strokeWidth = 2,
+  strokeWidth = 1.75,
 }) => {
   const iconClass = `md-scalable-icon ${className}`;
   switch (moduleId) {
