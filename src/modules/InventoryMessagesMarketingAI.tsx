@@ -1370,12 +1370,16 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               items={filteredInventory}
               pageSize={30}
               emptyState={
-                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-                    <Package className="w-6 h-6" />
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center mx-auto">
+                    <Package className="w-6 h-6" aria-hidden="true" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-sm font-black text-slate-800">
+                    <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                       {activeChip === 'low'
                         ? 'هیچ کالایی در وضعیت کمبود موجودی نیست'
                         : activeChip === 'expiring'
@@ -1386,7 +1390,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         ? 'کالایی با این جستجو یافت نشد'
                         : 'هنوز کالایی در انبار ثبت نشده است'}
                     </p>
-                    <p className="text-xs font-bold text-slate-500">
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                       {activeChip === 'low' || activeChip === 'expiring'
                         ? 'وضعیت موجودی و تاریخ انقضای انبار مطب مطلوب است.'
                         : 'مواد مصرفی و فیکسچرها را ثبت کنید تا هشدار کسری و انقضا فعال شود.'}
@@ -1400,7 +1404,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           setActiveChip('stock');
                           setSearchQuery('');
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                       >
                         نمایش کل انبار
                       </button>
@@ -1408,9 +1412,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     <button
                       type="button"
                       onClick={openNewInvSheet}
-                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>افزودن کالای جدید</span>
                     </button>
                   </div>
@@ -1772,14 +1776,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               items={filteredKardex}
               pageSize={30}
               emptyState={
-                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-2.5">
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
-                    <ArrowLeftRight className="w-6 h-6" />
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-2.5"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 flex items-center justify-center mx-auto">
+                    <ArrowLeftRight className="w-6 h-6" aria-hidden="true" />
                   </div>
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     هنوز تراکنش ورود یا خروج انباری ثبت نشده است
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     هر خرید، مصرف درمانی، انتقال بین یونیت‌ها و انبارگردانی به صورت خودکار در کاردکس ثبت می‌شود.
                   </p>
                 </div>
@@ -2430,19 +2438,23 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             })}
             pageSize={30}
             emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
-                  <Mail className="w-6 h-6" />
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 flex items-center justify-center mx-auto">
+                  <Mail className="w-6 h-6" aria-hidden="true" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {msgFilter === 'unread'
                       ? 'پیام خوانده‌نشده‌ای وجود ندارد'
                       : searchQuery.trim()
                       ? 'پیامی با این جستجو یافت نشد'
                       : 'هنوز پیامی ثبت نشده است'}
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     پیام‌های داخلی تیم مطب و مکاتبات ثبت‌شده در این بخش نگهداری می‌شوند.
                   </p>
                 </div>
@@ -2454,7 +2466,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         setMsgFilter('all');
                         setSearchQuery('');
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                     >
                       نمایش همه پیام‌ها
                     </button>
@@ -2462,9 +2474,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   <button
                     type="button"
                     onClick={() => setMsgModalOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>ارسال پیام جدید</span>
                   </button>
                 </div>
@@ -2657,14 +2669,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               items={messages.filter((m) => m.category === 'campaign')}
               pageSize={30}
               emptyState={
-                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-2.5">
-                  <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-                    <Megaphone className="w-6 h-6" />
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-2.5"
+                >
+                  <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 flex items-center justify-center mx-auto">
+                    <Megaphone className="w-6 h-6" aria-hidden="true" />
                   </div>
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     هنوز کمپین پیامکی ارسال نشده است
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     از بخش بالا پیام کمپین یا تبریک دوره‌ای را برای بیماران هدف ارسال کنید تا سوابق اینجا ذخیره شود.
                   </p>
                 </div>
