@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 200 200" fill="none">
+  <defs>
+    <radialGradient id="enamel-surprised" cx="35%" cy="22%" r="74%" fx="30%" fy="18%">
+      <stop offset="0%" stop-color="#FAF5FF"/>
+      <stop offset="48%" stop-color="#EDE9FE"/>
+      <stop offset="84%" stop-color="#C4B5FD"/>
+      <stop offset="100%" stop-color="#7C3AED" stop-opacity="0.62"/>
+    </radialGradient>
+    <linearGradient id="gloss-surprised" x1="52" y1="26" x2="112" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bounce-surprised" x1="100" y1="115" x2="100" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0.38"/>
+    </linearGradient>
+    <radialGradient id="eye-surprised" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#334155"/>
+      <stop offset="65%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+    <linearGradient id="tear-surprised" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="60%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <radialGradient id="cheek-surprised" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.64"/>
+      <stop offset="100%" stop-color="#FB7185" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  
+  <g transform="translate(-6.000000000000005 -6.000000000000005) scale(1.06)">
+    <ellipse cx="100" cy="183" rx="46" ry="8.5" fill="rgba(124, 58, 237, 0.25)"/>
+    
+        <path d="M26 46 L29.5 53 L36.5 56.5 L29.5 60 L26 67 L22.5 60 L15.5 56.5 L22.5 53 Z" fill="#8B5CF6"/>
+        <path d="M172 36 L176 45 L185 49 L176 53 L172 62 L168 53 L159 49 L168 45 Z" fill="#38BDF8"/>
+      
+    <path d="M66 26 C42 26 28 47 29 76 C30 107 46 127 52 156 C56 173 66 179 75 179 C84 179 90 157 96 143 C98 138 102 138 104 143 C110 157 116 179 125 179 C134 179 144 173 148 156 C154 127 170 107 171 76 C172 47 158 26 134 26 C120 26 111 35 100 35 C89 35 80 26 66 26 Z" fill="url(#enamel-surprised)" stroke="#7C3AED" stroke-opacity="0.52" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M66 26 C42 26 28 47 29 76 C30 107 46 127 52 156 C56 173 66 179 75 179 C84 179 90 157 96 143 C98 138 102 138 104 143 C110 157 116 179 125 179 C134 179 144 173 148 156 C154 127 170 107 171 76 C172 47 158 26 134 26 C120 26 111 35 100 35 C89 35 80 26 66 26 Z" fill="url(#bounce-surprised)"/>
+    <path d="M47 51 C47 39 58 33 70 34 C78 35 84 39 86 45 C72 46 58 53 52 66 C47 62 46 56 47 51 Z" fill="url(#gloss-surprised)"/>
+    <ellipse cx="133" cy="43" rx="12" ry="6" transform="rotate(24 133 43)" fill="#FFFFFF" opacity="0.86"/>
+    <ellipse cx="55" cy="101" rx="13.5" ry="8" fill="url(#cheek-surprised)"/>
+    <ellipse cx="145" cy="101" rx="13.5" ry="8" fill="url(#cheek-surprised)"/>
+    
+        <path d="M56 56 Q71 46 85 54" stroke="#4C1D95" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M115 54 Q129 46 144 56" stroke="#4C1D95" stroke-width="5.5" stroke-linecap="round"/>
+        <circle cx="72" cy="82" r="16" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="3"/>
+        <circle cx="128" cy="82" r="16" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="3"/>
+        <circle cx="73" cy="82" r="11.2" fill="url(#eye-surprised)"/>
+        <circle cx="127" cy="82" r="11.2" fill="url(#eye-surprised)"/>
+        <circle cx="69" cy="77" r="4.6" fill="#FFFFFF"/>
+        <circle cx="77" cy="86" r="2.1" fill="#FFFFFF" opacity="0.88"/>
+        <circle cx="123" cy="77" r="4.6" fill="#FFFFFF"/>
+        <circle cx="131" cy="86" r="2.1" fill="#FFFFFF" opacity="0.88"/>
+        <ellipse cx="100" cy="114" rx="11" ry="13.5" fill="#E11D48" stroke="#1E1B4B" stroke-width="4.2"/>
+        <ellipse cx="100" cy="120" rx="6.8" ry="5.2" fill="#FDA4AF"/>
+      
+  </g>
+</svg>
