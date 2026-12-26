@@ -2191,17 +2191,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             onLoadMoreCloud={loadMorePatientsCloud}
             loadingMoreCloud={loadingMorePatients}
             emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
-                  <Users className="w-6 h-6" />
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-300 flex items-center justify-center mx-auto">
+                  <Users className="w-6 h-6" aria-hidden="true" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {searchQuery.trim() || patientListFilter !== 'all'
                       ? 'بیماری با این جستجو یا فیلتر یافت نشد'
                       : 'هنوز پرونده بیماری ثبت نشده است'}
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     {searchQuery.trim() || patientListFilter !== 'all'
                       ? 'فیلترها را پاک کنید یا پرونده جدید تشکیل دهید.'
                       : 'با ثبت اولین بیمار، چارت پالمر، نوبت‌ها و حساب مالی او یکجا مدیریت می‌شود.'}
@@ -2215,7 +2219,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         setSearchQuery('');
                         setPatientListFilter('all');
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                     >
                       نمایش همه بیماران
                     </button>
@@ -2223,9 +2227,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   <button
                     type="button"
                     onClick={openNewPatientSheet}
-                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                   >
-                    <UserPlus className="w-3.5 h-3.5" />
+                    <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>ثبت بیمار جدید</span>
                   </button>
                 </div>
@@ -3396,17 +3400,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             loadingMoreCloud={loadingMoreTreatments}
             onLoadMoreCloud={loadMoreTreatmentsCloud}
             emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mx-auto">
-                  <Stethoscope className="w-6 h-6" />
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto">
+                  <Stethoscope className="w-6 h-6" aria-hidden="true" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {searchQuery.trim() || trtStatusFilter !== 'all'
                       ? 'درمانی با این فیلتر یا عبارت یافت نشد'
                       : 'هنوز درمانی ثبت نشده است'}
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     {searchQuery.trim() || trtStatusFilter !== 'all'
                       ? 'فیلتر وضعیت را روی همه بگذارید یا درمان جدید ثبت کنید.'
                       : 'برای شروع طرح درمان، تعرفه و محاسبه خودکار سهم پزشک، اولین درمان را ثبت کنید.'}
@@ -3420,7 +3428,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         setSearchQuery('');
                         setTrtStatusFilter('all');
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                     >
                       نمایش همه درمان‌ها
                     </button>
@@ -3428,9 +3436,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   <button
                     type="button"
                     onClick={() => openNewTreatmentSheet()}
-                    className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>ثبت درمان جدید</span>
                   </button>
                 </div>
