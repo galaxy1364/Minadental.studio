@@ -18,6 +18,7 @@ import {
 } from '../../components/MonthlyViewPrimitives';
 import { PaginatedCardList } from '../../components/PaginatedCardList';
 import type { SmartSmsTarget } from '../../components/SmartSmsModal';
+import { Badge, StatCard } from '../../components/ui';
 import { MinaCard } from '../../components/UnifiedRecordCard';
 import type { FinancialItem } from '../../types/clinic';
 import { formatJalaliDisplay, formatPersianNumber } from '../../utils/jalali';
@@ -115,9 +116,7 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
             <span className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-50">
               {currentMonthLabel}
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              نمای کلی مالی
-            </span>
+            <Badge tone="neutral">نمای کلی مالی</Badge>
           </div>
           <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 px-2.5 py-1 rounded-full">
             <span className="text-[11px] font-bold text-emerald-800/80 dark:text-emerald-300/80">
@@ -129,56 +128,30 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
         </div>
 
         {/* Primary KPI Cards (2x2 on mobile, 4-col on desktop) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 tabular-nums">
-          <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 p-3 space-y-1">
-            <span className="text-[11px] font-bold text-emerald-800/80 dark:text-emerald-300 flex items-center gap-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span>درآمد کل</span>
-            </span>
-            <strong className="block text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 truncate">
-              {shortToman(totalCollected)}
-            </strong>
-          </div>
-
-          <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-800/60 p-3 space-y-1">
-            <span className="text-[11px] font-bold text-rose-800/80 dark:text-rose-300 flex items-center gap-1.5">
-              <TrendingDown className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-              <span>هزینه کل</span>
-            </span>
-            <strong className="block text-sm sm:text-base font-black text-rose-700 dark:text-rose-300 truncate">
-              {shortToman(totalExpenses)}
-            </strong>
-          </div>
-
-          <div
-            className={`rounded-2xl border p-3 space-y-1 ${
-              netBalance >= 0
-                ? 'bg-sky-50/70 dark:bg-sky-950/40 border-sky-200/70 dark:border-sky-800/60'
-                : 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200/70 dark:border-rose-800/60'
-            }`}
-          >
-            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              سود / زیان خالص
-            </span>
-            <strong
-              className={`block text-sm sm:text-base font-black truncate ${
-                netBalance >= 0
-                  ? 'text-sky-700 dark:text-sky-300'
-                  : 'text-rose-700 dark:text-rose-300'
-              }`}
-            >
-              {shortToman(netBalance)}
-            </strong>
-          </div>
-
-          <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/70 p-3 space-y-1">
-            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              دریافتی امروز
-            </span>
-            <strong className="block text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-300 truncate">
-              {shortToman(cashflow.todayCollected)}
-            </strong>
-          </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <StatCard
+            label="درآمد کل"
+            value={shortToman(totalCollected)}
+            tone="success"
+            icon={<TrendingUp className="w-3.5 h-3.5" strokeWidth={1.75} />}
+          />
+          <StatCard
+            label="هزینه کل"
+            value={shortToman(totalExpenses)}
+            tone="danger"
+            icon={<TrendingDown className="w-3.5 h-3.5" strokeWidth={1.75} />}
+          />
+          <StatCard
+            label="سود / زیان خالص"
+            value={shortToman(netBalance)}
+            tone={netBalance >= 0 ? 'info' : 'danger'}
+          />
+          <StatCard
+            label="دریافتی امروز"
+            value={shortToman(cashflow.todayCollected)}
+            tone="neutral"
+            icon={<Wallet className="w-3.5 h-3.5" strokeWidth={1.75} />}
+          />
         </div>
 
         {/* Secondary Financial Snapshot Row */}
@@ -212,12 +185,16 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
               روند دریافتی هفتگی ماه
             </span>
             <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
               دریافتی (تومان)
             </span>
           </div>
           {monthlyWeeklyStats.monthTotal <= 0 ? (
-            <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-dashed border-slate-200 dark:border-slate-700 py-5 px-4 text-center">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-dashed border-slate-200 dark:border-slate-700 py-5 px-4 text-center"
+            >
               <p className="text-xs font-black text-slate-600 dark:text-slate-300">
                 هنوز دریافتی‌ای در {currentMonthLabel} ثبت نشده است
               </p>
