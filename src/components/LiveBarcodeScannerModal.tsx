@@ -733,6 +733,9 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="اسکنر بارکد ایمپلنت و انبار"
       className="fixed inset-0 z-[120] bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
       dir="rtl"
     >

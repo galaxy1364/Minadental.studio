@@ -316,7 +316,12 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
     <>
       <AnimatePresence>
         {open && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="تماس ورودی بیمار"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4"
+          >
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
