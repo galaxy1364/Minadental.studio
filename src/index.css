@@ -95,17 +95,27 @@
     --md-icon-scale: 1;
     --surface-base: #edf2f9;
     --surface-elevated: #ffffff;
+    --surface-muted: #f1f5f9;
     --text-primary: #0f172a;
     --text-secondary: #475569;
     --border-subtle: rgba(148, 163, 184, 0.28);
+    --border-strong: rgba(100, 116, 139, 0.36);
+    --accent-primary: #0284c7;
+    --accent-primary-hover: #0369a1;
+    --focus-ring: #0284c7;
   }
 
   html.dark {
     --surface-base: #0b1220;
     --surface-elevated: #0f172a;
+    --surface-muted: #1e293b;
     --text-primary: #f1f5f9;
     --text-secondary: #94a3b8;
     --border-subtle: rgba(148, 163, 184, 0.2);
+    --border-strong: rgba(148, 163, 184, 0.32);
+    --accent-primary: #0ea5e9;
+    --accent-primary-hover: #38bdf8;
+    --focus-ring: #38bdf8;
   }
 
   html[data-icon-scale="standard"] {
