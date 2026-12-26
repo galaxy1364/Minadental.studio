@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import {
   validateAppointmentMandatoryFields,
   validateImplantDomainRules,
+  validateInventoryDomainRules,
+  validateLabOrderDomainRules,
   validatePatientDomainRules,
+  validateTreatmentDomainRules,
 } from '../src/domain/clinicRules.ts';
 
 test('MD-DOM-PAT-01: accepts valid Iranian patient with Persian digits and valid national ID checksum', () => {
@@ -118,5 +121,93 @@ test('MD-DOM-APT-02: rejects active appointment missing patient/doctor/unit whil
       status: 'cancelled',
     }).ok,
     true
+  );
+});
+
+test('MD-DOM-TRT-01: accepts valid treatment and computes gross/final price', () => {
+  const res = validateTreatmentDomainRules(
+    {
+      patientName: 'مریم رضایی',
+      doctorName: 'دکتر کریمی',
+      title: 'ترمیم کامپوزیت',
+      dateKey: '1405-10-04',
+      basePrice: 3000000,
+      discount: 200000,
+      finalPrice: 2800000,
+      paidAmount: 1000000,
+    },
+    { isAdmin: false, maxSecretaryDiscountPercent: 10 }
+  );
+  assert.equal(res.ok, true);
+});
+
+test('MD-DOM-TRT-02: rejects missing required fields and excessive secretary discount', () => {
+  assert.equal(
+    validateTreatmentDomainRules(
+      { patientName: '', doctorName: 'دکتر کریمی', title: 'عصب‌کشی', basePrice: 1000000 },
+      { isAdmin: true }
+    ).ok,
+    false
+  );
+  const badDisc = validateTreatmentDomainRules(
+    {
+      patientName: 'رضا احمدی',
+      doctorName: 'دکتر کریمی',
+      title: 'ایمپلنت',
+      dateKey: '1405-10-04',
+      basePrice: 10000000,
+      discount: 3000000,
+      finalPrice: 7000000,
+    },
+    { isAdmin: false, maxSecretaryDiscountPercent: 10 }
+  );
+  assert.equal(badDisc.ok, false);
+  if (!badDisc.ok) assert.equal(badDisc.code, 'FORBIDDEN_DISCOUNT_LIMIT');
+});
+
+test('MD-DOM-INV-01: accepts valid inventory item with non-negative stock and Jalali expiry', () => {
+  assert.equal(
+    validateInventoryDomainRules({
+      name: 'کامپوزیت A2',
+      quantity: 12,
+      minQuantity: 3,
+      expiryKey: '1407-06-15',
+    }).ok,
+    true
+  );
+});
+
+test('MD-DOM-INV-02: rejects missing item name, negative quantity, or invalid Jalali expiry', () => {
+  assert.equal(validateInventoryDomainRules({ name: '', quantity: 5, minQuantity: 1 }).ok, false);
+  assert.equal(validateInventoryDomainRules({ name: 'گاز استریل', quantity: -1, minQuantity: 2 }).ok, false);
+  assert.equal(
+    validateInventoryDomainRules({ name: 'لیدوکائین', quantity: 10, minQuantity: 2, expiryKey: '1406-13-45' }).ok,
+    false
+  );
+});
+
+test('MD-DOM-LAB-01: accepts valid lab order with required patient/workType and valid Jalali dates', () => {
+  assert.equal(
+    validateLabOrderDomainRules({
+      patientName: 'سارا کریمی',
+      workType: 'روکش زیرکونیا',
+      cost: 4500000,
+      sendDateKey: '1405-10-01',
+      dueDateKey: '1405-10-08',
+    }).ok,
+    true
+  );
+});
+
+test('MD-DOM-LAB-02: rejects missing workType, negative cost, or invalid Jalali date', () => {
+  assert.equal(validateLabOrderDomainRules({ patientName: 'سارا کریمی', workType: '' }).ok, false);
+  assert.equal(validateLabOrderDomainRules({ patientName: 'سارا کریمی', workType: 'روکش', cost: -500 }).ok, false);
+  assert.equal(
+    validateLabOrderDomainRules({
+      patientName: 'سارا کریمی',
+      workType: 'روکش',
+      dueDateKey: '1405-15-99',
+    }).ok,
+    false
   );
 });
