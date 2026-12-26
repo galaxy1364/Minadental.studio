@@ -1363,6 +1363,40 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 });
                 updateAllocs(baseList);
               };
+              const applyTeamPreset = (
+                preset: 'lead_formula_asst_fixed' | 'lead_fixed_peer_formula' | 'both_formula' | 'three_doc_team'
+              ) => {
+                triggerHaptic('selection');
+                const pickDoc = (idx: number, fallback: string) =>
+                  doctors[idx]?.name || doctors[0]?.name || fallback;
+                const d1 = it.doctorName || pickDoc(0, '');
+                const otherDocs = doctors.filter((d) => d.name !== d1);
+                const d2 = otherDocs[0]?.name || pickDoc(1, d1);
+                const d3 = otherDocs[1]?.name || otherDocs[0]?.name || pickDoc(2, d2);
+                const stamp = Date.now();
+                if (preset === 'lead_formula_asst_fixed') {
+                  updateAllocs([
+                    { id: `${it.id}-p1-${stamp}`, doctorName: d1, role: 'lead_surgeon', mode: 'formula' },
+                    { id: `${it.id}-p2-${stamp}`, doctorName: d2, role: 'assistant', mode: 'fixed', fixedAmount: 0 },
+                  ]);
+                } else if (preset === 'lead_fixed_peer_formula') {
+                  updateAllocs([
+                    { id: `${it.id}-p1-${stamp}`, doctorName: d1, role: 'assistant', mode: 'fixed', fixedAmount: 0 },
+                    { id: `${it.id}-p2-${stamp}`, doctorName: d2, role: 'lead_surgeon', mode: 'formula' },
+                  ]);
+                } else if (preset === 'both_formula') {
+                  updateAllocs([
+                    { id: `${it.id}-p1-${stamp}`, doctorName: d1, role: 'lead_surgeon', mode: 'formula' },
+                    { id: `${it.id}-p2-${stamp}`, doctorName: d2, role: 'co_surgeon', mode: 'formula' },
+                  ]);
+                } else {
+                  updateAllocs([
+                    { id: `${it.id}-p1-${stamp}`, doctorName: d1, role: 'lead_surgeon', mode: 'percent', percent: 40 },
+                    { id: `${it.id}-p2-${stamp}`, doctorName: d2, role: 'co_surgeon', mode: 'percent', percent: 25 },
+                    { id: `${it.id}-p3-${stamp}`, doctorName: d3, role: 'assistant', mode: 'fixed', fixedAmount: 0 },
+                  ]);
+                }
+              };
 
               return (
                 <div
@@ -1582,6 +1616,30 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                               {isMultiDoc ? 'افزودن پزشک سوم / بعدی' : 'افزودن پزشک همکار / دستیار'}
                             </span>
                           </button>
+                        </div>
+
+                        <div
+                          role="group"
+                          aria-label="الگوهای آماده تیم جراحی"
+                          className="grid grid-cols-2 gap-1.5"
+                        >
+                          {(
+                            [
+                              ['lead_formula_asst_fixed', 'من فرمولی + دستیار دستمزدی'],
+                              ['lead_fixed_peer_formula', 'من دستمزدی + همکار فرمولی'],
+                              ['both_formula', 'هر دو پزشک فرمولی'],
+                              ['three_doc_team', 'تیم ۳ نفره (۲ درصدی + دستیار)'],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => applyTeamPreset(key)}
+                              className="px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900/70 hover:bg-violet-100/70 dark:hover:bg-violet-900/40 border border-violet-200/80 dark:border-violet-800/60 text-[11px] font-bold text-violet-900 dark:text-violet-200 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                            >
+                              {label}
+                            </button>
+                          ))}
                         </div>
 
                         {!isMultiDoc ? (
