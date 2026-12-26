@@ -344,10 +344,11 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                 <ClinicModuleIcon
                   moduleId={theme.id}
                   className={isKeyboardOpen ? 'w-4 h-4' : 'w-4.5 h-4.5'}
+                  aria-hidden="true"
                 />
               </div>
               <div className="min-w-0">
-                <h1 className="text-[15px] sm:text-base font-black text-slate-900 truncate leading-tight">
+                <h1 className="text-[15px] sm:text-base font-black text-slate-900 dark:text-slate-100 truncate leading-tight">
                   {theme.title}
                 </h1>
                 {!isKeyboardOpen && (
@@ -362,6 +363,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
               {headerAction}
               <button
                 type="button"
+                aria-expanded={searchOpen}
                 onClick={() => {
                   triggerHaptic('selection');
                   setSearchOpen((prev) => {
@@ -369,14 +371,14 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     return !prev;
                   });
                 }}
-                className={`w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-transform duration-100 active:scale-90 ${
+                className={`w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-transform duration-100 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
                   searchOpen
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50 shadow-2xs'
+                    ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs'
                 }`}
                 aria-label="جستجو"
               >
-                {searchOpen ? <X className="w-4.5 h-4.5" /> : <Search className="w-4.5 h-4.5" />}
+                {searchOpen ? <X className="w-4.5 h-4.5" aria-hidden="true" /> : <Search className="w-4.5 h-4.5" aria-hidden="true" />}
               </button>
               {showBack && onBack && (
                 <button
@@ -385,10 +387,10 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     triggerHaptic('light');
                     onBack();
                   }}
-                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50 shadow-2xs flex items-center justify-center transition-transform duration-100 active:scale-90"
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs flex items-center justify-center transition-transform duration-100 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                   aria-label="بازگشت"
                 >
-                  <ArrowRight className="w-4.5 h-4.5" />
+                  <ArrowRight className="w-4.5 h-4.5" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -396,14 +398,15 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
 
           {searchOpen && (
             <div className="relative flex items-center animate-ios27-view">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-3.5 pointer-events-none" aria-hidden="true" />
               <input
                 type="text"
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="w-full rounded-2xl bg-white py-2.5 pr-9.5 pl-4 text-xs sm:text-sm font-semibold text-slate-800 border border-slate-200/80 focus:outline-none focus:border-slate-400 shadow-inner"
+                aria-label={searchPlaceholder}
+                className="w-full rounded-2xl bg-white dark:bg-slate-800 py-2.5 pr-9.5 pl-4 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200/80 dark:border-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus:border-slate-400 dark:focus:border-sky-400 shadow-inner"
               />
             </div>
           )}

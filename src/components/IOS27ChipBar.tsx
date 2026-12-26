@@ -80,9 +80,9 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
           type="button"
           onClick={() => scrollByStep('prev')}
           aria-label="تب‌های قبلی"
-          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white shadow-2xs"
+          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
-          <ChevronRight className="w-3.5 h-3.5" />
+          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
       <div
@@ -127,13 +127,14 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
                   isSmall
                     ? 'px-2.5 py-1.5 rounded-[12px] text-[11px] min-h-[32px]'
                     : 'px-3 py-1.5 rounded-[13px] text-[11.5px] min-h-[36px]'
-                } font-extrabold whitespace-nowrap shrink-0 transition-transform duration-100 active:scale-95 flex items-center justify-center gap-1.5 ${
+                } font-extrabold whitespace-nowrap shrink-0 transition-transform duration-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-inset flex items-center justify-center gap-1.5 ${
                   isActive
                     ? 'ios27-active-pill text-slate-900 dark:text-slate-50'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <span
+                  aria-hidden="true"
                   className="relative z-10 flex items-center justify-center shrink-0"
                   style={{ color: chip.color }}
                 >
@@ -184,9 +185,9 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
           type="button"
           onClick={() => scrollByStep('next')}
           aria-label="تب‌های بعدی"
-          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white shadow-2xs"
+          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
-          <ChevronLeft className="w-3.5 h-3.5" />
+          <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
     </div>
