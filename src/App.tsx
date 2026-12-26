@@ -224,7 +224,7 @@ function getInitialModule(): ModuleId {
 }
 
 const MinaDentalShell: React.FC = () => {
-  const { canAccessModule, firebaseUser } = useClinic();
+  const { canAccessModule, firebaseUser, patients } = useClinic();
   const [activeModule, setActiveModule] = useState<ModuleId>(() => getInitialModule());
   const [previousMenu, setPreviousMenu] = useState<'dashboard' | 'more'>('dashboard');
   const [navStack, setNavStack] = useState<ModuleId[]>([]);
@@ -568,6 +568,26 @@ const MinaDentalShell: React.FC = () => {
         onClose={() => setCommandPaletteOpen(false)}
         onNavigate={navigate}
         canAccessModule={canAccessModule}
+        patients={patients}
+        onOpenPatientDossier={(patientId, patientName) => {
+          sessionStorage.setItem(
+            'minadental_focus_patient_module',
+            JSON.stringify({
+              patientId,
+              patientName,
+              targetModule: 'patients',
+              openDossier: true,
+              initialTab: 'info',
+            })
+          );
+          startTransition(() => {
+            if (activeModule !== 'patients') {
+              setNavStack((prev) => [...prev.slice(-6), activeModule]);
+            }
+            setActiveModule('patients');
+          });
+          syncModuleUrl('patients', activeModule === 'patients' ? 'replace' : 'push');
+        }}
       />
 
       {incomingCallOpen && (
