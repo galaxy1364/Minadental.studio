@@ -36,6 +36,7 @@ import { AIAgentWorkspace } from '../components/AIAgentWorkspace';
 import { CustomImplantBrandSheet } from '../components/CustomImplantBrandSheet';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
+import { StatCard } from '../components/ui';
 import type { ScannedImplantBarcodeResult } from '../components/LiveBarcodeScannerModal';
 
 const LiveBarcodeScannerModal = lazy(() =>
@@ -1130,52 +1131,29 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               }}
             />
 
-            <div className="grid grid-cols-3 gap-2">
-              <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-1.5">
-                <div className="min-w-0">
-                  <span className="text-[11px] font-bold text-slate-500">اقلام / کل واحد</span>
-                  <p className="text-base font-black text-slate-900 tabular-nums mt-0.5 truncate">
-                    {toPersianDigits(inventory.length)} / {toPersianDigits(valuation.totalUnits)}
-                  </p>
-                </div>
-                <div className="w-9 h-9 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                  <Package className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-1.5">
-                <div className="min-w-0">
-                  <span className="text-[11px] font-bold text-slate-500">ارزش کل موجودی</span>
-                  <p className="text-sm font-black text-emerald-700 tabular-nums mt-0.5 truncate">
-                    {valuation.totalStockValueToman > 0
-                      ? formatToman(valuation.totalStockValueToman)
-                      : 'ثبت‌نشده'}
-                  </p>
-                </div>
-                <div className="w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                  <DollarSign className="w-4 h-4" />
-                </div>
-              </div>
-              <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-1.5">
-                <div className="min-w-0">
-                  <span className="text-[11px] font-bold text-slate-500">کمبود / انقضا</span>
-                  <p
-                    className={`text-base font-black tabular-nums mt-0.5 ${
-                      lowStockItems.length + expiringItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'
-                    }`}
-                  >
-                    {toPersianDigits(lowStockItems.length)} / {toPersianDigits(expiringItems.length)}
-                  </p>
-                </div>
-                <div
-                  className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${
-                    lowStockItems.length + expiringItems.length > 0
-                      ? 'bg-rose-50 text-rose-600'
-                      : 'bg-emerald-50 text-emerald-600'
-                  }`}
-                >
-                  <AlertTriangle className="w-4 h-4" />
-                </div>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+              <StatCard
+                label="اقلام / کل واحد"
+                value={`${toPersianDigits(inventory.length)} / ${toPersianDigits(valuation.totalUnits)}`}
+                tone="warning"
+                icon={<Package className="w-3.5 h-3.5" strokeWidth={1.75} />}
+              />
+              <StatCard
+                label="ارزش کل موجودی"
+                value={
+                  valuation.totalStockValueToman > 0
+                    ? formatToman(valuation.totalStockValueToman)
+                    : 'ثبت‌نشده'
+                }
+                tone="success"
+                icon={<DollarSign className="w-3.5 h-3.5" strokeWidth={1.75} />}
+              />
+              <StatCard
+                label="کمبود / انقضا"
+                value={`${toPersianDigits(lowStockItems.length)} / ${toPersianDigits(expiringItems.length)}`}
+                tone={lowStockItems.length + expiringItems.length > 0 ? 'danger' : 'success'}
+                icon={<AlertTriangle className="w-3.5 h-3.5" strokeWidth={1.75} />}
+              />
             </div>
 
             {/* Unit Sub-store Filter & Quick Transfer */}
