@@ -50,35 +50,35 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
           : undefined
       }
       accentHex="#EC4899"
-      icon={<ShieldCheck className="w-5 h-5" />}
+      icon={<ShieldCheck className="w-5 h-5" aria-hidden="true" />}
     >
       {stageMoveModal && (
         <div className="space-y-3">
           {/* Step Transition Summary */}
-          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2 text-xs">
+          <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-3 flex items-center justify-between gap-2 text-xs">
             <div>
-              <span className="block text-[11px] font-bold text-slate-400">مرحله مقصد خط روند</span>
-              <span className="font-black text-pink-700">
+              <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">مرحله مقصد خط روند</span>
+              <span className="font-black text-pink-700 dark:text-pink-300">
                 {toPersianDigits(stageMoveModal.targetSubIdx + 1)}. {stageMoveModal.targetStep.label}
               </span>
             </div>
             <div className="text-left">
-              <span className="block text-[11px] font-bold text-slate-400">کد تأیید تحویل</span>
-              <span className="font-black text-slate-900 tabular-nums tracking-wider">
+              <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">کد تأیید تحویل</span>
+              <span className="font-black text-slate-900 dark:text-slate-100 tabular-nums tracking-wider">
                 {toPersianDigits(stageMoveModal.handoverPin)}
               </span>
             </div>
           </div>
 
           {/* Stage-Specific Safety Checklist */}
-          <div className="rounded-2xl bg-white border border-pink-200 p-3 space-y-2">
-            <p className="text-[11px] font-black text-pink-800">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-pink-200 dark:border-pink-800/70 p-3 space-y-2">
+            <p className="text-[11px] font-black text-pink-800 dark:text-pink-300">
               مرحله ۱ از ۲: چک‌لیست کنترل کیفیت این مرحله را تأیید کنید
             </p>
             {stageMoveModal.targetStep.checklist.map((item, idx) => (
               <label
                 key={item}
-                className="flex items-start gap-2 text-xs font-bold text-slate-700 cursor-pointer"
+                className="flex items-start gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 <input
                   type="checkbox"
@@ -96,7 +96,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                         : null
                     );
                   }}
-                  className="mt-0.5 rounded accent-pink-600 w-4 h-4"
+                  className="mt-0.5 rounded accent-pink-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
                 />
                 <span>{item}</span>
               </label>
@@ -106,10 +106,10 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
           {/* Courier SMS Section (Automatically shown when moving to Sent / Courier step) */}
           {(stageMoveModal.targetStep.triggersCourierSms ||
             stageMoveModal.targetStep.stage === 'sent') && (
-            <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-3 space-y-2">
-              <label className="flex items-center justify-between gap-2 text-xs font-black text-amber-900 cursor-pointer">
+            <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 p-3 space-y-2">
+              <label className="flex items-center justify-between gap-2 text-xs font-black text-amber-900 dark:text-amber-200 cursor-pointer">
                 <span className="flex items-center gap-1.5">
-                  <Truck className="w-4 h-4 text-amber-600" />
+                  <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
                   <span>ارسال پیامک فراخوان به پیک لابراتوار</span>
                 </span>
                 <input
@@ -120,7 +120,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                       prev ? { ...prev, sendCourierSms: e.target.checked } : null
                     )
                   }
-                  className="rounded accent-amber-600 w-4 h-4"
+                  className="rounded accent-amber-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 />
               </label>
               {stageMoveModal.sendCourierSms && (
@@ -134,7 +134,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                       )
                     }
                     placeholder="نام پیک"
-                    className="rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                    className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   />
                   <input
                     type="tel"
@@ -145,7 +145,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                       )
                     }
                     placeholder="موبایل پیک (۰۹...)"
-                    className="rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                    className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   />
                 </div>
               )}
@@ -153,7 +153,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
           )}
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت ثبت در تاریخچه (اختیاری)</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">یادداشت ثبت در تاریخچه (اختیاری)</label>
             <input
               type="text"
               value={stageMoveModal.note}
@@ -161,7 +161,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                 setStageMoveModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
               }
               placeholder="مثلاً: مارجین چک شد، رنگ عالی..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
             />
           </div>
 
@@ -169,7 +169,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
           {!stageMoveModal.step1Confirmed ? (
             <div className="space-y-1.5">
               {!allChecked && (
-                <p className="text-[11px] font-bold text-amber-700 text-center">
+                <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300 text-center">
                   برای فعال‌شدن دکمه، تمام موارد چک‌لیست کنترل کیفیت را تیک بزنید.
                 </p>
               )}
@@ -180,22 +180,22 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                   triggerHaptic('selection');
                   setStageMoveModal((prev) => (prev ? { ...prev, step1Confirmed: true } : null));
                 }}
-                className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
+                className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
               >
                 تأیید مرحله اول (آماده ثبت نهایی)
               </button>
             </div>
           ) : (
             <div className="space-y-2">
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-black text-emerald-800 text-center">
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-3 py-2 text-[11px] font-black text-emerald-800 dark:text-emerald-200 text-center">
                 مرحله اول تأیید شد ✓ — برای جلوگیری از خطا، روی دکمه زیر کلیک نهایی کنید
               </div>
               <button
                 type="button"
                 onClick={() => void onConfirmStageMove()}
-                className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5"
+                className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
               >
-                <CheckCircle2 className="w-4 h-4" />
+                <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>
                   {stageMoveModal.sendCourierSms &&
                   (stageMoveModal.targetStep.triggersCourierSms ||
@@ -250,17 +250,17 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
       title={remakeOrder ? `برگشت جهت اصلاح — ${remakeOrder.patientName}` : 'برگشت جهت اصلاح'}
       subtitle={remakeOrder ? `${remakeOrder.workType} · ${remakeOrder.labName}` : undefined}
       accentHex="#F59E0B"
-      icon={<RotateCcw className="w-5 h-5" />}
+      icon={<RotateCcw className="w-5 h-5" aria-hidden="true" />}
     >
       <form onSubmit={onSubmit} className="space-y-3">
         <div>
-          <label className="block text-xs font-bold text-slate-600 mb-1">علت برگشت</label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">علت برگشت</label>
           <RadioSelectField
             title="علت برگشت جهت اصلاح"
             value={remakeReasonInput}
             accentHex="#F59E0B"
             stackLevel={1}
-            className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+            className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
             options={REMAKE_REASONS.map((r) => ({ value: r, label: r }))}
             onChange={(val) => {
               setRemakeReasonInput(val);
@@ -270,46 +270,46 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-600 mb-1">موعد تحویل مجدد</label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">موعد تحویل مجدد</label>
           <JalaliDatePicker value={remakeNewDueDate} onChange={setRemakeNewDueDate} />
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-600 mb-1">توضیحات تکمیلی برای تکنسین</label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">توضیحات تکمیلی برای تکنسین</label>
           <textarea
             rows={2}
             value={remakeCustomNote}
             onChange={(e) => setRemakeCustomNote(e.target.value)}
             placeholder="مثلاً: یک درجه روشن‌تر شود یا کانتکت مزیال بسته شود..."
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-sm"
+            className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3.5 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           />
         </div>
 
-        <label className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs font-black text-amber-900 cursor-pointer">
+        <label className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 px-3 py-2.5 text-xs font-black text-amber-900 dark:text-amber-200 cursor-pointer">
           <span className="flex items-center gap-1.5">
-            <Truck className="w-4 h-4 text-amber-600" />
+            <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
             <span>ارسال پیامک فراخوان پیک جهت تحویل بسته اصلاحی</span>
           </span>
           <input
             type="checkbox"
             checked={remakeSendCourierSms}
             onChange={(e) => setRemakeSendCourierSms(e.target.checked)}
-            className="rounded accent-amber-600 w-4 h-4"
+            className="rounded accent-amber-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           />
         </label>
 
         {remakeStep1Done && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800 text-center">
+          <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200 text-center">
             تأیید مرحله اول انجام شد — برای ثبت نهایی برگشت اصلاح و ارسال مجدد کلیک کنید
           </div>
         )}
 
         <button
           type="submit"
-          className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md transition ${
+          className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
             remakeStep1Done
-              ? 'bg-emerald-600 hover:bg-emerald-700'
-              : 'bg-amber-500 hover:bg-amber-600'
+              ? 'bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500'
+              : 'bg-amber-500 hover:bg-amber-600 focus-visible:ring-amber-500'
           }`}
         >
           {remakeStep1Done
