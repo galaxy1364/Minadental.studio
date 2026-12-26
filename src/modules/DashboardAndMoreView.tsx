@@ -923,7 +923,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     theme={theme}
                     badgeCount={badge}
                     onClick={() => onNavigate(id)}
-                    icon={<ClinicModuleIcon moduleId={id} className="w-6.5 h-6.5" strokeWidth={2.2} />}
+                    icon={<ClinicModuleIcon moduleId={id} className="w-6.5 h-6.5" strokeWidth={1.75} />}
                   />
                 );
               })}
@@ -933,24 +933,26 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
             {/* Carousel Controls + Page Indicator */}
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-black text-slate-700">
+                <span className="text-[11px] font-black text-slate-700 dark:text-slate-200">
                   {tilePage === 0 ? 'بخش‌های اصلی (۱ تا ۴)' : 'بخش‌های تکمیلی (۵ تا ۸)'}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     aria-label="۴ کاشی اول"
+                    aria-current={tilePage === 0 ? 'true' : undefined}
                     onClick={() => scrollToTilePage(0)}
-                    className={`h-2 rounded-full transition-all ${
-                      tilePage === 0 ? 'w-5 bg-slate-900' : 'w-2 bg-slate-300'
+                    className={`h-2 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
+                      tilePage === 0 ? 'w-5 bg-slate-900 dark:bg-slate-100' : 'w-2 bg-slate-300 dark:bg-slate-600'
                     }`}
                   />
                   <button
                     type="button"
                     aria-label="۴ کاشی دوم"
+                    aria-current={tilePage === 1 ? 'true' : undefined}
                     onClick={() => scrollToTilePage(1)}
-                    className={`h-2 rounded-full transition-all ${
-                      tilePage === 1 ? 'w-5 bg-slate-900' : 'w-2 bg-slate-300'
+                    className={`h-2 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
+                      tilePage === 1 ? 'w-5 bg-slate-900 dark:bg-slate-100' : 'w-2 bg-slate-300 dark:bg-slate-600'
                     }`}
                   />
                 </div>
@@ -959,16 +961,16 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               <button
                 type="button"
                 onClick={() => scrollToTilePage(tilePage === 0 ? 1 : 0)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 border border-slate-200/80 text-[11px] font-black text-slate-700 hover:bg-slate-50 shadow-2xs active:scale-95 transition"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 text-[11px] font-black text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-2xs active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
               >
                 {tilePage === 0 ? (
                   <>
                     <span>۴ بخش بعدی</span>
-                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   </>
                 ) : (
                   <>
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>۴ بخش اول</span>
                   </>
                 )}
@@ -997,7 +999,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       theme={theme}
                       badgeCount={badge}
                       onClick={() => onNavigate(id)}
-                      icon={<ClinicModuleIcon moduleId={id} className="w-6.5 h-6.5" strokeWidth={2.2} />}
+                      icon={<ClinicModuleIcon moduleId={id} className="w-6.5 h-6.5" strokeWidth={1.75} />}
                     />
                   );
                 })}
@@ -1014,7 +1016,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       theme={theme}
                       badgeCount={badge}
                       onClick={() => onNavigate(id)}
-                      icon={<ClinicModuleIcon moduleId={id} className="w-6.5 h-6.5" strokeWidth={2.2} />}
+                      icon={<ClinicModuleIcon moduleId={id} className="w-6.5 h-6.5" strokeWidth={1.75} />}
                     />
                   );
                 })}
@@ -1024,12 +1026,12 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
         )}
 
         <div className="pt-3 pb-4 text-center">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white/80 border border-slate-200/90 text-[11px] font-bold text-slate-600 shadow-2xs">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/10 text-[11px] font-bold text-slate-600 dark:text-slate-300 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>مینادنتال — مدیریت یکپارچه کلینیک</span>
             {canAccessModule('settings') && (
               <>
-                <span className="text-slate-300">·</span>
+                <span className="text-slate-300 dark:text-slate-600">·</span>
                 <button
                   type="button"
                   onClick={() => onNavigate('settings')}
