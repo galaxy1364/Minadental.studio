@@ -385,6 +385,34 @@ function setBoundedRateBucket(
   map.set(key, value);
 }
 
+function isDeleteUnlockAuthorized(
+  token: string,
+  uid: string,
+  entityType: string,
+  entityId: string
+): boolean {
+  const clean = token.trim();
+  if (!clean) return false;
+  return (
+    verifyScopedDeleteUnlockToken(clean, uid, entityType, entityId) ||
+    verifyDeleteUnlockToken(clean, uid)
+  );
+}
+
+function decodeDeleteReasonFromRequest(req: AuthRequest): string {
+  const rawReason = String(
+    req.headers['x-minadental-delete-reason'] ||
+      (req.body as { reason?: string } | undefined)?.reason ||
+      ''
+  ).trim();
+  if (!rawReason) return '';
+  try {
+    return decodeURIComponent(rawReason).trim().slice(0, 300);
+  } catch {
+    return rawReason.slice(0, 300);
+  }
+}
+
 export async function createClinicApiApp(): Promise<express.Express> {
   isServerShuttingDown = false;
   const app = express();
@@ -1645,24 +1673,14 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
-      const authorized =
-        Boolean(unlockToken) &&
-        (verifyScopedDeleteUnlockToken(unlockToken, req.user.uid, 'reminder', id) ||
-          verifyDeleteUnlockToken(unlockToken, req.user.uid));
-      if (!authorized) {
+      if (!isDeleteUnlockAuthorized(unlockToken, req.user.uid, 'reminder', id)) {
         res.status(423).json({
           error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.',
           code: 'DELETE_LOCKED',
         });
         return;
       }
-      const rawReason = String(req.headers['x-minadental-delete-reason'] || (req.body as { reason?: string } | undefined)?.reason || '').trim();
-      let reason = rawReason;
-      try {
-        reason = rawReason ? decodeURIComponent(rawReason) : '';
-      } catch {
-        reason = rawReason;
-      }
+      const reason = decodeDeleteReasonFromRequest(req);
       const rev = await deleteEntitySql({
         entityType: 'reminder',
         id,
@@ -2062,21 +2080,11 @@ export async function createClinicApiApp(): Promise<express.Express> {
       }
       const targetId = String(req.params.id || '');
       const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
-      const authorized =
-        Boolean(unlockToken) &&
-        (verifyScopedDeleteUnlockToken(unlockToken, req.user.uid, 'patientAttachment', targetId) ||
-          verifyDeleteUnlockToken(unlockToken, req.user.uid));
-      if (!authorized) {
+      if (!isDeleteUnlockAuthorized(unlockToken, req.user.uid, 'patientAttachment', targetId)) {
         res.status(423).json({ error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.' });
         return;
       }
-      const rawReason = String(req.headers['x-minadental-delete-reason'] || (req.body as { reason?: string } | undefined)?.reason || '').trim();
-      let reason = rawReason;
-      try {
-        reason = rawReason ? decodeURIComponent(rawReason) : '';
-      } catch {
-        reason = rawReason;
-      }
+      const reason = decodeDeleteReasonFromRequest(req);
       const rev = await deletePatientAttachmentSql({
         id: targetId,
         actorUid: req.user.uid,
@@ -2253,21 +2261,11 @@ export async function createClinicApiApp(): Promise<express.Express> {
       }
       const targetId = String(req.params.id || '');
       const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
-      const authorized =
-        Boolean(unlockToken) &&
-        (verifyScopedDeleteUnlockToken(unlockToken, req.user.uid, 'patientConsent', targetId) ||
-          verifyDeleteUnlockToken(unlockToken, req.user.uid));
-      if (!authorized) {
+      if (!isDeleteUnlockAuthorized(unlockToken, req.user.uid, 'patientConsent', targetId)) {
         res.status(423).json({ error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.' });
         return;
       }
-      const rawReason = String(req.headers['x-minadental-delete-reason'] || (req.body as { reason?: string } | undefined)?.reason || '').trim();
-      let reason = rawReason;
-      try {
-        reason = rawReason ? decodeURIComponent(rawReason) : '';
-      } catch {
-        reason = rawReason;
-      }
+      const reason = decodeDeleteReasonFromRequest(req);
       const rev = await deletePatientConsentSql({
         id: targetId,
         actorUid: req.user.uid,
@@ -2654,24 +2652,14 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       const unlockToken = String(req.headers['x-minadental-delete-unlock'] || '').trim();
-      const authorized =
-        Boolean(unlockToken) &&
-        (verifyScopedDeleteUnlockToken(unlockToken, req.user.uid, entityType, id) ||
-          verifyDeleteUnlockToken(unlockToken, req.user.uid));
-      if (!authorized) {
+      if (!isDeleteUnlockAuthorized(unlockToken, req.user.uid, entityType, id)) {
         res.status(423).json({
           error: 'حذف قفل است. ابتدا رمز قفل حذف مدیر را وارد کنید.',
           code: 'DELETE_LOCKED',
         });
         return;
       }
-      const rawReason = String(req.headers['x-minadental-delete-reason'] || (req.body as { reason?: string } | undefined)?.reason || '').trim();
-      let reason = rawReason;
-      try {
-        reason = rawReason ? decodeURIComponent(rawReason) : '';
-      } catch {
-        reason = rawReason;
-      }
+      const reason = decodeDeleteReasonFromRequest(req);
       const rev = await deleteEntitySql({
         entityType,
         id,
