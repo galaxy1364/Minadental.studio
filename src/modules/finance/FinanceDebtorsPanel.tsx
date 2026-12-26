@@ -3,6 +3,7 @@ import { CheckCircle2, MessageSquareText } from 'lucide-react';
 import { PaginatedCardList } from '../../components/PaginatedCardList';
 import { PalmerBadge } from '../../components/PalmerBadge';
 import type { SmartSmsTarget } from '../../components/SmartSmsModal';
+import { EmptyState } from '../../components/ui';
 import { MinaCard } from '../../components/UnifiedRecordCard';
 import type { PatientDebtSummary } from '../../context/ClinicContext';
 import type { ImplantCase, ModuleId, Patient, StaffMember, Treatment } from '../../types/clinic';
@@ -60,32 +61,21 @@ export const FinanceDebtorsPanel: React.FC<FinanceDebtorsPanelProps> = ({
       items={debtors}
       pageSize={30}
       emptyState={
-        <div className="rounded-[24px] bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/70 shadow-[0_3px_14px_rgba(16,185,129,0.06)] p-6 text-center space-y-2.5">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-          <p className="text-sm font-black text-emerald-950 dark:text-emerald-100">
-            {searchQuery.trim()
+        <EmptyState
+          icon={<CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" strokeWidth={1.75} />}
+          title={
+            searchQuery.trim()
               ? 'بدهکاری با این جستجو یافت نشد'
-              : 'بیمار بدهکاری وجود ندارد — همه حساب‌ها تسویه هستند'}
-          </p>
-          <p className="text-xs font-bold text-emerald-700/90 dark:text-emerald-300/90">
-            {searchQuery.trim()
+              : 'بیمار بدهکاری وجود ندارد — همه حساب‌ها تسویه هستند'
+          }
+          description={
+            searchQuery.trim()
               ? 'عبارت جستجو را پاک کنید تا فهرست کامل بدهکاران نمایش داده شود.'
-              : 'در حال حاضر هیچ مانده پرداخت‌نشده‌ای در پرونده بیماران ثبت نشده است.'}
-          </p>
-          {searchQuery.trim() && (
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="min-h-[38px] px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-black transition hover:bg-emerald-50 dark:hover:bg-emerald-950/60"
-              >
-                پاک کردن جستجو
-              </button>
-            </div>
-          )}
-        </div>
+              : 'در حال حاضر هیچ مانده پرداخت‌نشده‌ای در پرونده بیماران ثبت نشده است.'
+          }
+          actionLabel={searchQuery.trim() ? 'پاک کردن جستجو' : undefined}
+          onAction={searchQuery.trim() ? () => setSearchQuery('') : undefined}
+        />
       }
       renderItem={(d) => {
         const isOpen = expandedDebtors[d.patient.id] ?? false;
