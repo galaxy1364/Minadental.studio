@@ -447,7 +447,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   onClick={(ev) => onSave(ev, { allowPartial: true })}
                   className="flex-1 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-xs sm:text-sm font-black shadow-md flex items-center justify-center gap-1.5 transition"
                 >
-                  <Save className="w-4 h-4" />
+                  <Save className="w-4 h-4" aria-hidden="true" />
                   <span>ذخیره نیمه‌کاره</span>
                 </button>
               )}
@@ -455,7 +455,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 type="submit"
                 form="implant-main-form"
                 disabled={!canSaveImplant}
-                className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
+                className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
               >
                 {editingImplantId ? 'به‌روزرسانی پرونده' : 'ثبت نهایی ایمپلنت'}
               </button>
@@ -466,8 +466,11 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
         <form id="implant-main-form" onSubmit={(ev) => onSave(ev)} className="space-y-2.5">
           {/* Auto-Saved Unfinished Draft Banner */}
           {impDraftRestored && !editingImplantId && (
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-              <span className="font-black text-amber-900">
+            <div
+              role="status"
+              className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+            >
+              <span className="font-black text-amber-900 dark:text-amber-200">
                 مرحله نیمه‌کاره قبلی به‌طور خودکار بازیابی شد
               </span>
               <button
@@ -476,16 +479,16 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   triggerHaptic('light');
                   onResetDraft();
                 }}
-                className="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-amber-900 text-[11px] font-black flex items-center gap-1 shrink-0 hover:bg-amber-100 transition"
+                className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-black flex items-center gap-1 shrink-0 hover:bg-amber-100 dark:hover:bg-amber-900/50 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
                 <span>شروع فرم تازه</span>
               </button>
             </div>
           )}
 
           {/* Core Clinical Fields */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5">
             <ClinicalStepHeader
               step={1}
               title="انتخاب بیمار و بررسی هشدارهای پیش از جراحی"
@@ -503,37 +506,37 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     if (matchedPat) setImpPatientSnapshot(matchedPat);
                     if (latest.toothPalmer && !impTooth) setImpTooth(latest.toothPalmer);
                   }}
-                  className="w-full rounded-2xl bg-cyan-50/90 border border-cyan-200/80 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
+                  className="w-full rounded-2xl bg-cyan-50/90 dark:bg-cyan-950/40 border border-cyan-200/80 dark:border-cyan-800/70 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                 >
-                  <span className="text-[11px] font-black text-cyan-900 truncate">
+                  <span className="text-[11px] font-black text-cyan-900 dark:text-cyan-200 truncate">
                     پیشنهاد هوشمند: {latest.patientName} · {latest.title}
                   </span>
-                  <span className="text-[11px] font-black text-cyan-700 shrink-0">انتخاب سریع</span>
+                  <span className="text-[11px] font-black text-cyan-700 dark:text-cyan-300 shrink-0">انتخاب سریع</span>
                 </button>
               );
             })()}
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-600">
-                بیمار <span className="text-rose-600">*</span>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                بیمار <span className="text-rose-600 dark:text-rose-400">*</span>
               </label>
               <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                 <input
                   type="text"
                   value={impPatientSearch}
                   onChange={(e) => setImpPatientSearch(e.target.value)}
                   placeholder="جستجوی نام، موبایل یا شماره پرونده..."
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 pr-9 pl-3 py-2 text-xs font-bold"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 pr-9 pl-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                 />
               </div>
               {impPatientSearch.trim().length >= 2 && (
-                <div className="rounded-2xl border border-cyan-200/80 bg-white max-h-32 overflow-y-auto divide-y divide-slate-100">
+                <div className="rounded-2xl border border-cyan-200/80 dark:border-cyan-800/70 bg-white dark:bg-slate-900 max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                   {impPatientLookupBusy ? (
-                    <p className="text-[11px] font-bold text-slate-400 p-2 text-center">
+                    <p role="status" className="text-[11px] font-bold text-slate-400 p-2 text-center">
                       در حال جستجو...
                     </p>
                   ) : impRemotePatients.length === 0 ? (
-                    <p className="text-[11px] font-bold text-slate-400 p-2 text-center">
+                    <p role="status" className="text-[11px] font-bold text-slate-400 p-2 text-center">
                       یافت نشد
                     </p>
                   ) : (
@@ -557,9 +560,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                             setImpDoctor(latest.doctorName);
                           }
                         }}
-                        className="w-full px-3 py-2 text-right hover:bg-cyan-50 flex items-center justify-between gap-2 text-xs"
+                        className="w-full px-3 py-2 text-right hover:bg-cyan-50 dark:hover:bg-cyan-950/40 flex items-center justify-between gap-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                       >
-                        <span className="font-black text-slate-900">{rp.fullName}</span>
+                        <span className="font-black text-slate-900 dark:text-slate-100">{rp.fullName}</span>
                         <span className="text-[11px] font-bold text-slate-400 tabular-nums">
                           {toPersianDigits(rp.fileNumber)}
                         </span>
@@ -625,18 +628,18 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             />
 
             {/* Multi-Tooth Implant Palmer Selection */}
-            <div className="space-y-1.5 pt-1 border-t border-slate-100">
+            <div className="space-y-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
               <ClinicalStepHeader
                 step={2}
                 title="انتخاب دندان‌ها، برند ایمپلنت و جراح"
                 tone="cyan"
               />
               <div className="flex items-center justify-between gap-2">
-                <label className="block text-xs font-bold text-slate-600">
-                  شماره دندان(ها) برای ایمپلنت <span className="text-rose-600">*</span>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  شماره دندان(ها) برای ایمپلنت <span className="text-rose-600 dark:text-rose-400">*</span>
                 </label>
                 {totalSelectedTeethCount > 0 && (
-                  <span className="text-[11px] font-black text-cyan-700 tabular-nums">
+                  <span className="text-[11px] font-black text-cyan-700 dark:text-cyan-300 tabular-nums">
                     {toPersianDigits(totalSelectedTeethCount)} دندان انتخاب‌شده
                   </span>
                 )}
@@ -650,7 +653,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   if (impPatTrts.length === 0) return null;
                   return (
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                      <span className="text-[11px] font-black text-cyan-800 shrink-0">
+                      <span className="text-[11px] font-black text-cyan-800 dark:text-cyan-300 shrink-0">
                         دندان‌های پرونده/ویزیت:
                       </span>
                       {impPatTrts.map((t) => {
@@ -665,10 +668,10 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                               onToggleImplantTooth(t.toothPalmer);
                               if (t.doctorName && !impDoctor) setImpDoctor(t.doctorName);
                             }}
-                            className={`shrink-0 px-2 py-1 rounded-xl border text-[11px] font-black transition ${
+                            className={`shrink-0 px-2 py-1 rounded-xl border text-[11px] font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
                               isPicked
                                 ? 'bg-cyan-600 text-white border-cyan-600'
-                                : 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'
+                                : 'bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-800 hover:bg-cyan-100 dark:hover:bg-cyan-900/50'
                             }`}
                           >
                             {formatPalmerUnicode(t.toothPalmer)} · {t.title}
@@ -689,14 +692,14 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
 
               {impExtraUnits.length > 0 && !editingImplantId && (
                 <div className="space-y-2.5">
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 text-[11px] font-black">
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-black">
                     <button
                       type="button"
                       onClick={() => setImpCreateSeparateCases(false)}
-                      className={`flex-1 py-1.5 px-2 rounded-lg transition ${
+                      className={`flex-1 py-1.5 px-2 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
                         !impCreateSeparateCases
-                          ? 'bg-white text-cyan-800 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-slate-900 text-cyan-800 dark:text-cyan-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       یک پرونده یکپارچه ({toPersianDigits(1 + impExtraUnits.length)} دندان)
@@ -704,10 +707,10 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => setImpCreateSeparateCases(true)}
-                      className={`flex-1 py-1.5 px-2 rounded-lg transition ${
+                      className={`flex-1 py-1.5 px-2 rounded-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
                         impCreateSeparateCases
-                          ? 'bg-white text-cyan-800 shadow-xs'
-                          : 'text-slate-600'
+                          ? 'bg-white dark:bg-slate-900 text-cyan-800 dark:text-cyan-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
                       پرونده مجزا برای هر دندان
@@ -715,12 +718,12 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   </div>
 
                   {/* Clean Summary List — tap any simultaneous implant tooth to open its dedicated full-screen editor sheet */}
-                  <div className="rounded-2xl bg-cyan-50/70 border border-cyan-200/80 p-2.5 space-y-2">
+                  <div className="rounded-2xl bg-cyan-50/70 dark:bg-cyan-950/30 border border-cyan-200/80 dark:border-cyan-800/70 p-2.5 space-y-2">
                     <div className="flex items-center justify-between gap-2 px-0.5">
-                      <span className="text-[11px] font-black text-cyan-900">
+                      <span className="text-[11px] font-black text-cyan-900 dark:text-cyan-200">
                         پایه‌های همزمان ({toPersianDigits(impExtraUnits.length)} دندان اضافه)
                       </span>
-                      <span className="text-[11px] font-bold text-cyan-700">
+                      <span className="text-[11px] font-bold text-cyan-700 dark:text-cyan-300">
                         برای تنظیم هر دندان جداگانه لمس کنید
                       </span>
                     </div>
@@ -732,16 +735,16 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                       return (
                         <div
                           key={exu.id}
-                          className="rounded-xl bg-white border border-cyan-200/70 p-2.5 space-y-2 shadow-[0_1px_4px_rgba(15,23,42,0.03)]"
+                          className="rounded-xl bg-white dark:bg-slate-900/90 border border-cyan-200/70 dark:border-cyan-800/60 p-2.5 space-y-2 shadow-[0_1px_4px_rgba(15,23,42,0.03)]"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <PalmerBadge code={exu.toothPalmer} accentHex="#0891B2" size="sm" />
                               <div className="min-w-0">
-                                <div className="text-xs font-black text-slate-900 truncate">
+                                <div className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                                   پایه همزمان
                                 </div>
-                                <div className="text-[11px] font-bold text-indigo-700 truncate dir-ltr text-right">
+                                <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 truncate dir-ltr text-right">
                                   {exBrand} · {exu.implantSize || '—'}
                                 </div>
                               </div>
@@ -753,39 +756,39 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                                   triggerHaptic('selection');
                                   setActiveUnitEditorId(exu.id);
                                 }}
-                                className="h-8 px-2.5 rounded-lg bg-cyan-600 text-white text-[11px] font-black flex items-center gap-1"
+                                className="h-8 px-2.5 rounded-lg bg-cyan-600 text-white text-[11px] font-black flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                               >
-                                <Edit3 className="w-3 h-3" />
+                                <Edit3 className="w-3 h-3" aria-hidden="true" />
                                 <span>تنظیم</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onRemoveExtraUnit(exu.id)}
                                 aria-label={`حذف دندان ${exu.toothPalmer}`}
-                                className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 text-xs font-black flex items-center justify-center"
+                                className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-black flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                               >
                                 ×
                               </button>
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100 text-[11px] font-bold tabular-nums">
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200/80 text-emerald-800">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px] font-bold tabular-nums">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200">
                               {exDoctor}
                             </span>
                             {exDate && (
-                              <span className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-800">
+                              <span className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 border border-blue-200/80 dark:border-blue-800 text-blue-800 dark:text-blue-200">
                                 جراحی: {exDate}
                               </span>
                             )}
-                            <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200/80 text-amber-800">
+                            <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800 text-amber-800 dark:text-amber-200">
                               {formatToman(exu.surgeryFee ?? 0)}
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded-md border ${
                                 exu.fixtureBarcode
-                                  ? 'bg-teal-50 border-teal-200 text-teal-800'
-                                  : 'bg-slate-50 border-slate-200 text-slate-500'
+                                  ? 'bg-teal-50 dark:bg-teal-950/50 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-200'
+                                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                               }`}
                             >
                               {exu.fixtureBarcode ? 'بارکد ✓' : 'بدون بارکد'}
@@ -800,9 +803,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
 
             {/* Color-Coded Section: Brand & Size (Indigo) */}
-            <div className="rounded-2xl bg-indigo-50/55 border border-indigo-200/80 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-indigo-50/55 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-indigo-900">
+                <span className="text-xs font-black text-indigo-900 dark:text-indigo-200">
                   برند و سایز ایمپلنت اصلی
                 </span>
                 {onSaveCustomBrand && (
@@ -812,9 +815,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                       triggerHaptic('selection');
                       setCustomBrandSheetOpen(true);
                     }}
-                    className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
+                    className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   >
-                    <Plus className="w-3 h-3" />
+                    <Plus className="w-3 h-3" aria-hidden="true" />
                     <span>تعریف برند جدید</span>
                   </button>
                 )}
@@ -822,8 +825,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-bold text-indigo-900/80 mb-1">
-                    برند <span className="text-rose-600">*</span>
+                  <label className="block text-[11px] font-bold text-indigo-900/80 dark:text-indigo-200 mb-1">
+                    برند <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <RadioSelectField
                     title="انتخاب برند ایمپلنت"
@@ -833,7 +836,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     searchPlaceholder="جستجوی برند (مثلاً F&B)..."
                     accentHex="#4F46E5"
                     stackLevel={1}
-                    className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+                    className="w-full rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                     options={[
                       ...allBrandPresets.map((b) => ({
                         value: b.brand,
@@ -846,7 +849,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-indigo-900/80 mb-1">
+                  <label className="block text-[11px] font-bold text-indigo-900/80 dark:text-indigo-200 mb-1">
                     سایز ایمپلنت
                   </label>
                   <input
@@ -854,7 +857,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     value={impSize}
                     onChange={(e) => setImpSize(e.target.value)}
                     placeholder="4.0 × 10 mm"
-                    className="w-full min-h-[42px] rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold dir-ltr text-center"
+                    className="w-full min-h-[42px] rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold dir-ltr text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   />
                 </div>
               </div>
@@ -866,16 +869,16 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   value={impCustomBrand}
                   onChange={(e) => setImpCustomBrand(e.target.value)}
                   placeholder="نام برند دلخواه (مثلاً F&B)..."
-                  className="w-full rounded-xl border border-indigo-300 bg-white px-3.5 py-2.5 text-xs font-bold"
+                  className="w-full rounded-xl border border-indigo-300 dark:border-indigo-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 />
               )}
 
               <button
                 type="button"
                 onClick={onOpenBarcodeScanner}
-                className="w-full min-h-[40px] rounded-xl bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50 text-[11.5px] font-black flex items-center justify-center gap-1.5 transition"
+                className="w-full min-h-[40px] rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-[11.5px] font-black flex items-center justify-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
               >
-                <ScanBarcode className="w-4 h-4" />
+                <ScanBarcode className="w-4 h-4" aria-hidden="true" />
                 <span>
                   {impFixtureBarcode
                     ? `تغییر بارکد ثبت‌شده (${impFixtureBarcode})`
@@ -885,10 +888,10 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
 
             {/* Color-Coded Section: Stage & Doctor (Emerald) */}
-            <div className="rounded-2xl bg-emerald-50/55 border border-emerald-200/80 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-emerald-50/55 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70 p-3 space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-bold text-emerald-900/80 mb-1">
+                  <label className="block text-[11px] font-bold text-emerald-900/80 dark:text-emerald-200 mb-1">
                     مرحله فعلی
                   </label>
                   <RadioSelectField
@@ -896,7 +899,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     value={impStage}
                     accentHex="#059669"
                     stackLevel={1}
-                    className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+                    className="w-full rounded-xl border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                     options={IMPLANT_STEPS.map((st) => ({
                       value: st.id,
                       label: st.label,
@@ -926,9 +929,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
 
             {/* Color-Coded Section: Distinct Dates per Clinical Step */}
-            <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/90 dark:border-slate-700 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-slate-800">
+                <span className="text-xs font-black text-slate-800 dark:text-slate-100">
                   برنامه زمان‌بندی (هر تاریخ رنگ اختصاصی)
                 </span>
               </div>
@@ -938,7 +941,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 value={impProtocolId}
                 accentHex="#2563EB"
                 stackLevel={1}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 options={OSSEOINTEGRATION_PROTOCOLS.map((pr) => ({
                   value: pr.id,
                   label: `پروتکل ${pr.label}`,
@@ -951,9 +954,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="rounded-xl bg-blue-50/80 border border-blue-200/90 p-2">
-                  <label className="block text-[11px] font-black text-blue-800 mb-1">
-                    ● تاریخ جایگذاری / جراحی <span className="text-rose-600">*</span>
+                <div className="rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/90 dark:border-blue-800 p-2">
+                  <label className="block text-[11px] font-black text-blue-800 dark:text-blue-300 mb-1">
+                    ● تاریخ جایگذاری / جراحی <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <JalaliDatePicker
                     required
@@ -968,20 +971,20 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     }}
                   />
                 </div>
-                <div className="rounded-xl bg-amber-50/80 border border-amber-200/90 p-2">
-                  <label className="block text-[11px] font-black text-amber-800 mb-1">
+                <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/90 dark:border-amber-800 p-2">
+                  <label className="block text-[11px] font-black text-amber-800 dark:text-amber-300 mb-1">
                     ● تاریخ هیلینگ (مرحله دوم)
                   </label>
                   <JalaliDatePicker value={healingDate} onChange={setHealingDate} />
                 </div>
-                <div className="rounded-xl bg-violet-50/80 border border-violet-200/90 p-2">
-                  <label className="block text-[11px] font-black text-violet-800 mb-1">
+                <div className="rounded-xl bg-violet-50/80 dark:bg-violet-950/40 border border-violet-200/90 dark:border-violet-800 p-2">
+                  <label className="block text-[11px] font-black text-violet-800 dark:text-violet-300 mb-1">
                     ● تاریخ قالب‌گیری / اسکن
                   </label>
                   <JalaliDatePicker value={impressionDate} onChange={setImpressionDate} />
                 </div>
-                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200/90 p-2">
-                  <label className="block text-[11px] font-black text-emerald-800 mb-1">
+                <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/90 dark:border-emerald-800 p-2">
+                  <label className="block text-[11px] font-black text-emerald-800 dark:text-emerald-300 mb-1">
                     ● تاریخ تحویل روکش
                   </label>
                   <JalaliDatePicker value={deliveryDate} onChange={setDeliveryDate} />
@@ -991,25 +994,27 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           </div>
 
           {/* Fixed-Position Vertical Colored Financial Summary + Manual Price Override */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
-            <div className="space-y-1.5 rounded-xl bg-slate-50/90 border border-slate-100 px-3 py-2 text-xs">
+          <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5">
+            <div className="space-y-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700 px-3 py-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">هزینه کل (قابل ویرایش دستی)</span>
-                <span className="font-black text-cyan-700 tabular-nums">
+                <span className="font-bold text-slate-500 dark:text-slate-400">هزینه کل (قابل ویرایش دستی)</span>
+                <span className="font-black text-cyan-700 dark:text-cyan-400 tabular-nums">
                   {formatToman(totalImpFee)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">پرداخت‌شده</span>
-                <span className="font-black text-emerald-700 tabular-nums">
+                <span className="font-bold text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
+                <span className="font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
                   {formatToman(totalImpPaid)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">مانده</span>
+                <span className="font-bold text-slate-500 dark:text-slate-400">مانده</span>
                 <span
                   className={`font-black tabular-nums ${
-                    totalImpRemain > 0 ? 'text-rose-600' : 'text-emerald-700'
+                    totalImpRemain > 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
                   {formatToman(totalImpRemain)}
@@ -1055,7 +1060,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     });
                   }
                 }}
-                inputClassName="rounded-xl text-sm bg-slate-50"
+                inputClassName="rounded-xl text-sm bg-slate-50 dark:bg-slate-800/70"
               />
               <TomanAmountInput
                 label="پرداخت‌شده (تومان)"
@@ -1079,7 +1084,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     setImpSessionPayments([{ ...impSessionPayments[0], amount: v }]);
                   }
                 }}
-                inputClassName="rounded-xl text-sm bg-slate-50"
+                inputClassName="rounded-xl text-sm bg-slate-50 dark:bg-slate-800/70"
               />
             </div>
           </div>
@@ -1090,40 +1095,40 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               label="جراحی‌های همزمان، بیومتریال و قیمت دستی"
               value={`${toPersianDigits(impSurgeryItems.length)} مورد · ${shortToman(totalImpFee)}`}
               valueTone="cyan"
-              icon={<Stethoscope className="w-4 h-4" />}
-              iconBgClass="bg-cyan-50 text-cyan-600"
+              icon={<Stethoscope className="w-4 h-4" aria-hidden="true" />}
+              iconBgClass="bg-cyan-50 dark:bg-cyan-950/50 text-cyan-600 dark:text-cyan-400"
               onClick={() => setImplantSubSheet('surgeries')}
             />
             <SheetDrillRow
               label="پزشک هر مرحله"
               value={impAllowMultiDoctorStages ? 'پزشک مجزا' : impDoctor || 'انتخاب'}
               valueTone={impAllowMultiDoctorStages ? 'violet' : 'slate'}
-              icon={<UserCheck className="w-4 h-4" />}
-              iconBgClass="bg-violet-50 text-violet-600"
+              icon={<UserCheck className="w-4 h-4" aria-hidden="true" />}
+              iconBgClass="bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400"
               onClick={() => setImplantSubSheet('doctors')}
             />
             <SheetDrillRow
               label="بارکد و لابراتوار"
               value={impFixtureBarcode ? 'بارکد ✓' : impLabName || 'تنظیم'}
               valueTone={impFixtureBarcode ? 'emerald' : 'amber'}
-              icon={<ScanBarcode className="w-4 h-4" />}
-              iconBgClass="bg-amber-50 text-amber-600"
+              icon={<ScanBarcode className="w-4 h-4" aria-hidden="true" />}
+              iconBgClass="bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400"
               onClick={() => setImplantSubSheet('barcode_lab')}
             />
             <SheetDrillRow
               label="مشخصات بالینی و گارانتی"
               value={`${impBoneDensity} · ${toPersianDigits(preOpApprovedCount)}/۵`}
               valueTone={impWarrantyStatus !== 'active' ? 'rose' : 'emerald'}
-              icon={<ShieldCheck className="w-4 h-4" />}
-              iconBgClass="bg-emerald-50 text-emerald-600"
+              icon={<ShieldCheck className="w-4 h-4" aria-hidden="true" />}
+              iconBgClass="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400"
               onClick={() => setImplantSubSheet('clinical')}
             />
           </div>
 
           {/* Notes */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3">
+          <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3">
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-bold text-slate-600">یادداشت</label>
+              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">یادداشت</label>
               <VoiceDictationButton
                 compact
                 onTranscript={(t) => setImpNotes((prev) => (prev ? `${prev} ${t}` : t))}
@@ -1134,7 +1139,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               value={impNotes}
               onChange={(e) => setImpNotes(e.target.value)}
               placeholder="یادداشت بالینی یا توافق مالی..."
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold"
+              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3.5 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
             />
           </div>
         </form>
@@ -1159,31 +1164,31 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               setEditingSurgeryItemId(null);
               setImplantSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
+            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
           >
             تأیید و بازگشت
           </button>
         }
       >
         {/* 1-Tap Quick-Add Catalog (Zero Native <select> Jump!) */}
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+        <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-black text-slate-800">
+            <span className="text-xs font-black text-slate-800 dark:text-slate-100">
               افزودن تک‌تک جراحی و بیومتریال
             </span>
-            <span className="text-[11px] font-bold text-slate-500">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
               لمس کنید تا اضافه شود
             </span>
           </div>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
               value={adjunctFilter}
               onChange={(e) => setAdjunctFilter(e.target.value)}
               placeholder="فیلتر سریع (ریج اسپلیت، سینوس‌لیفت، ممبران، پودر استخوان...)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 pr-8 pl-3 py-1.5 text-xs font-bold"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 pr-8 pl-3 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
             />
           </div>
 
@@ -1196,15 +1201,15 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   const newId = onAddAdjunctSurgeryItem(pr);
                   setEditingSurgeryItemId(newId);
                 }}
-                className="min-h-[46px] rounded-xl bg-slate-50 hover:bg-cyan-50 active:scale-[0.98] border border-slate-200/85 hover:border-cyan-300 px-2.5 py-2 text-right transition flex flex-col justify-between gap-0.5"
+                className="min-h-[46px] rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-cyan-50 dark:hover:bg-cyan-950/40 active:scale-[0.98] border border-slate-200/85 dark:border-slate-700 hover:border-cyan-300 px-2.5 py-2 text-right transition flex flex-col justify-between gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
               >
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-black text-slate-900 truncate">
+                  <span className="text-[11px] font-black text-slate-900 dark:text-slate-100 truncate">
                     {pr.shortTitle}
                   </span>
-                  <Plus className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                  <Plus className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" aria-hidden="true" />
                 </div>
-                <span className="text-[11px] font-bold text-cyan-700 tabular-nums">
+                <span className="text-[11px] font-bold text-cyan-700 dark:text-cyan-300 tabular-nums">
                   {shortToman(pr.defaultPatientFee)}
                 </span>
               </button>
@@ -1212,8 +1217,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           </div>
 
           {/* Custom Adjunct Item with Manual Initial Price */}
-          <div className="pt-2 border-t border-slate-100 space-y-1.5">
-            <span className="block text-[11px] font-bold text-slate-500">
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+            <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
               افزودن مورد دلخواه با قیمت دستی
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
@@ -1222,13 +1227,13 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 value={impCustomAdjunctTitle}
                 onChange={(e) => setImpCustomAdjunctTitle(e.target.value)}
                 placeholder="عنوان جراحی یا متریال دلخواه..."
-                className="sm:col-span-6 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                className="sm:col-span-6 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
               />
               <div className="sm:col-span-4">
                 <TomanAmountInput
                   value={customAdjunctFee}
                   onChange={setCustomAdjunctFee}
-                  inputClassName="rounded-xl py-2 text-xs bg-slate-50"
+                  inputClassName="rounded-xl py-2 text-xs bg-slate-50 dark:bg-slate-800/70"
                 />
               </div>
               <button
@@ -1263,7 +1268,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   setImpCustomAdjunctTitle('');
                   setEditingSurgeryItemId(customId);
                 }}
-                className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white text-xs font-black transition"
+                className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-900 dark:bg-cyan-600 hover:bg-slate-800 dark:hover:bg-cyan-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
               >
                 + افزودن
               </button>
@@ -1272,22 +1277,22 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
         </div>
 
         {/* Live Financial Summary */}
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
+        <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-1.5 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-500">جمع تعرفه جراحی‌ها و بیومتریال</span>
-            <span className="font-black text-cyan-700 tabular-nums">
+            <span className="font-bold text-slate-500 dark:text-slate-400">جمع تعرفه جراحی‌ها و بیومتریال</span>
+            <span className="font-black text-cyan-700 dark:text-cyan-400 tabular-nums">
               {formatToman(totalImpFee)}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-500">فیکسچر مطب (سهم مالک)</span>
-            <span className="font-black text-amber-700 tabular-nums">
+            <span className="font-bold text-slate-500 dark:text-slate-400">فیکسچر مطب (سهم مالک)</span>
+            <span className="font-black text-amber-700 dark:text-amber-400 tabular-nums">
               {formatToman(totalImpFixtureCost)}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-500">جمع هزینه لابراتوار</span>
-            <span className="font-black text-pink-700 tabular-nums">
+            <span className="font-bold text-slate-500 dark:text-slate-400">جمع هزینه لابراتوار</span>
+            <span className="font-black text-pink-700 dark:text-pink-400 tabular-nums">
               {formatToman(totalImpLabCost)}
             </span>
           </div>
@@ -1296,7 +1301,10 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
         {/* Registered Items List with Smooth Inline Editor (Zero Level-2 Modal Stack!) */}
         <div className="space-y-2">
           {impSurgeryItems.length === 0 ? (
-            <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-4 text-center text-xs font-bold text-slate-500">
+            <div
+              role="status"
+              className="rounded-2xl bg-white dark:bg-slate-900/80 border border-dashed border-slate-300 dark:border-slate-700 p-4 text-center text-xs font-bold text-slate-500 dark:text-slate-400"
+            >
               هنوز جراحی یا بیومتریالی ثبت نشده است. از دکمه‌های بالا هر مورد را تک‌تک اضافه کنید.
             </div>
           ) : (
@@ -1485,10 +1493,10 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
 
                   {/* Smooth Inline Price & Clinical Editor (Replaces Buggy Level-2 Sheet!) */}
                   {isExpanded && (
-                    <div className="px-3 pb-3 pt-2 border-t border-cyan-100 bg-slate-50/70 rounded-b-2xl space-y-2.5">
+                    <div className="px-3 pb-3 pt-2 border-t border-cyan-100 dark:border-cyan-900/60 bg-slate-50/70 dark:bg-slate-800/50 rounded-b-2xl space-y-2.5">
                       <div className="grid grid-cols-12 gap-2">
                         <div className="col-span-9">
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                             عنوان جراحی / متریال
                           </label>
                           <input
@@ -1497,11 +1505,11 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                             onChange={(e) =>
                               onUpdateSurgeryItem(it.id, { title: e.target.value })
                             }
-                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black"
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                           />
                         </div>
                         <div className="col-span-3">
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                             تعداد
                           </label>
                           <input
@@ -1513,14 +1521,14 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                               const nextQty = d ? Math.max(1, Math.min(20, Number(d))) : 1;
                               onUpdateSurgeryItem(it.id, { quantity: nextQty });
                             }}
-                            className="w-full rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-black text-center tabular-nums"
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2 py-2 text-xs font-black text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                           />
                         </div>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[11px] font-bold text-cyan-800 mb-1">
+                          <label className="block text-[11px] font-bold text-cyan-800 dark:text-cyan-300 mb-1">
                             تعرفه بیمار — قیمت دستی (تومان)
                           </label>
                           <TomanAmountInput
@@ -1528,12 +1536,12 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                             onChange={(v) =>
                               onUpdateSurgeryItem(it.id, { patientFee: v })
                             }
-                            inputClassName="rounded-xl py-2 text-xs bg-white border-cyan-200"
+                            inputClassName="rounded-xl py-2 text-xs bg-white dark:bg-slate-900 border-cyan-200 dark:border-cyan-800"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                             پزشک انجام‌دهنده
                           </label>
                           <RadioSelectField
@@ -1881,17 +1889,18 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <button
                           type="button"
+                          aria-pressed={isDone}
                           onClick={() => {
                             triggerHaptic('selection');
                             onUpdateSurgeryItem(it.id, { done: !isDone });
                           }}
-                          className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 border transition ${
+                          className={`px-3 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 ${
                             isDone
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                              : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
                           }`}
                         >
-                          <Check className="w-3.5 h-3.5" />
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>{isDone ? 'انجام شده (محاسبه سهم)' : 'در انتظار انجام'}</span>
                         </button>
 
@@ -1903,9 +1912,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                               onRemoveSurgeryItem(it.id);
                               setEditingSurgeryItemId(null);
                             }}
-                            className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black flex items-center gap-1 transition"
+                            className="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 text-xs font-black flex items-center gap-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>حذف</span>
                           </button>
                           <button
@@ -1914,7 +1923,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                               triggerHaptic('light');
                               setEditingSurgeryItemId(null);
                             }}
-                            className="px-3 py-2 rounded-xl bg-cyan-600 text-white text-xs font-black"
+                            className="px-3 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
                           >
                             بستن
                           </button>
@@ -1943,20 +1952,20 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               triggerHaptic('success');
               setImplantSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition"
+            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
           >
             تأیید و بازگشت
           </button>
         }
       >
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
-          <label className="flex items-center justify-between gap-2 rounded-2xl bg-violet-50/60 border border-violet-200/70 px-3 py-2.5 text-xs font-black text-violet-900 cursor-pointer">
+        <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-3">
+          <label className="flex items-center justify-between gap-2 rounded-2xl bg-violet-50/60 dark:bg-violet-950/40 border border-violet-200/70 dark:border-violet-800 px-3 py-2.5 text-xs font-black text-violet-900 dark:text-violet-200 cursor-pointer">
             <span>پزشک مجزا برای هر مرحله</span>
             <input
               type="checkbox"
               checked={impAllowMultiDoctorStages}
               onChange={(e) => setImpAllowMultiDoctorStages(e.target.checked)}
-              className="rounded accent-violet-600 w-4 h-4"
+              className="rounded accent-violet-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
             />
           </label>
 
@@ -1968,7 +1977,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               { id: 'delivered' as ImplantStage, title: 'پزشک تحویل روکش' },
             ].map((st) => (
               <div key={st.id}>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   {st.title}
                 </label>
                 <RadioSelectField
@@ -2013,25 +2022,25 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               triggerHaptic('success');
               setImplantSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black shadow-md transition"
+            className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             تأیید و بازگشت
           </button>
         }
       >
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+        <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-3">
           <button
             type="button"
             onClick={onOpenBarcodeScanner}
-            className="w-full py-2.5 rounded-2xl bg-cyan-600 text-white text-xs font-black flex items-center justify-center gap-2"
+            className="w-full py-2.5 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
           >
-            <ScanBarcode className="w-4 h-4" />
+            <ScanBarcode className="w-4 h-4" aria-hidden="true" />
             <span>اسکن بارکد فیکسچر</span>
           </button>
 
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">بارکد</label>
+              <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">بارکد</label>
               <input
                 type="text"
                 value={impFixtureBarcode}
@@ -2049,42 +2058,42 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   }
                 }}
                 placeholder="880..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black dir-ltr tabular-nums"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-xs font-black dir-ltr tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">REF</label>
+              <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">REF</label>
               <input
                 type="text"
                 value={impFixtureRef}
                 onChange={(e) => setImpFixtureRef(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold dir-ltr"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-xs font-bold dir-ltr focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-500 mb-1">LOT</label>
+              <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">LOT</label>
               <input
                 type="text"
                 value={impFixtureLot}
                 onChange={(e) => setImpFixtureLot(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold dir-ltr"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-xs font-bold dir-ltr focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               />
             </div>
           </div>
 
-          <label className="flex items-center justify-between rounded-2xl bg-emerald-50 border border-emerald-200 px-3 py-2.5 text-xs font-black text-emerald-900 cursor-pointer">
+          <label className="flex items-center justify-between rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-3 py-2.5 text-xs font-black text-emerald-900 dark:text-emerald-200 cursor-pointer">
             <span>ثبت خروجی و کسر از انبار</span>
             <input
               type="checkbox"
               checked={impBarcodeCheckedOut}
               onChange={(e) => setImpBarcodeCheckedOut(e.target.checked)}
-              className="rounded accent-emerald-600 w-4 h-4"
+              className="rounded accent-emerald-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
             />
           </label>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">لابراتوار</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">لابراتوار</label>
               <RadioSelectField
                 title="انتخاب لابراتوار"
                 value={impLabName}
@@ -2101,13 +2110,13 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 تاریخ سفارش لابراتوار
               </label>
               <JalaliDatePicker value={labOrderDate} onChange={setLabOrderDate} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">اباتمنت</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">اباتمنت</label>
               <RadioSelectField
                 title="نوع اباتمنت"
                 value={impAbutmentType}
@@ -2119,7 +2128,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">جنس روکش</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">جنس روکش</label>
               <RadioSelectField
                 title="جنس روکش"
                 value={impCrownMaterial}
@@ -2131,7 +2140,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">قالب‌گیری</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">قالب‌گیری</label>
               <RadioSelectField
                 title="روش قالب‌گیری"
                 value={impImpressionTech}
@@ -2154,7 +2163,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 اتصال روکش
               </label>
               <RadioSelectField
@@ -2173,17 +2182,17 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">رنگ روکش</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">رنگ روکش</label>
               <input
                 type="text"
                 value={impCrownShade}
                 onChange={(e) => setImpCrownShade(e.target.value)}
                 placeholder="A2"
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black dir-ltr text-center"
+                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-black dir-ltr text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 یادآور (روز قبل)
               </label>
               <input
@@ -2194,7 +2203,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                   setImpRemDays(d ? Math.max(0, Math.min(30, Number(d))) : 0);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
+                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-black tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               />
             </div>
           </div>
@@ -2215,16 +2224,16 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               triggerHaptic('success');
               setImplantSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition"
+            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           >
             تأیید و بازگشت
           </button>
         }
       >
-        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+        <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 تراکم استخوان
               </label>
               <RadioSelectField
@@ -2246,7 +2255,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 سایز هیلینگ
               </label>
               <RadioSelectField
@@ -2263,7 +2272,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 تورک (Ncm)
               </label>
               <input
@@ -2274,11 +2283,11 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                   setImpTorqueNcm(d ? Math.max(5, Math.min(80, Number(d))) : 5);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-center tabular-nums"
+                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-black text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ثبات (ISQ)</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">ثبات (ISQ)</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -2287,11 +2296,11 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                   setImpIsqValue(d ? Math.max(30, Math.min(99, Number(d))) : 30);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-center tabular-nums"
+                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-black text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 پروتکل کاشت
               </label>
               <RadioSelectField
@@ -2317,18 +2326,18 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ بخیه</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تاریخ بخیه</label>
               <JalaliDatePicker value={impSutureDate} onChange={setImpSutureDate} />
             </div>
           </div>
 
-          <label className="flex items-center justify-between rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs font-black text-slate-800 cursor-pointer">
+          <label className="flex items-center justify-between rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-xs font-black text-slate-800 dark:text-slate-200 cursor-pointer">
             <span>بخیه کشیده شد</span>
             <input
               type="checkbox"
               checked={impSutureRemoved}
               onChange={(e) => setImpSutureRemoved(e.target.checked)}
-              className="rounded accent-cyan-600 w-4 h-4"
+              className="rounded accent-cyan-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
             />
           </label>
 
@@ -2339,12 +2348,12 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               onChange={(e) => setImpExtraToothDraft(e.target.value)}
               dir={impExtraToothDraft ? 'ltr' : 'rtl'}
               placeholder="پایه همزمان (مثلاً UR 5)"
-              className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-right"
+              className="flex-1 min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
             />
             <button
               type="button"
               onClick={onAddExtraUnit}
-              className="px-3 py-2 rounded-2xl bg-cyan-600 text-white text-xs font-black"
+              className="px-3 py-2 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
             >
               + پایه
             </button>
@@ -2354,13 +2363,14 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               {impExtraUnits.map((exu) => (
                 <span
                   key={exu.id}
-                  className="rounded-xl bg-cyan-50 border border-cyan-200 px-2.5 py-1 text-[11px] font-black text-cyan-800 flex items-center gap-1.5"
+                  className="rounded-xl bg-cyan-50 dark:bg-cyan-950/50 border border-cyan-200 dark:border-cyan-800 px-2.5 py-1 text-[11px] font-black text-cyan-800 dark:text-cyan-200 flex items-center gap-1.5"
                 >
                   <PalmerBadge code={exu.toothPalmer} accentHex="#06B6D4" size="xs" />
                   <button
                     type="button"
+                    aria-label={`حذف پایه ${exu.toothPalmer}`}
                     onClick={() => onRemoveExtraUnit(exu.id)}
-                    className="text-rose-600"
+                    className="text-rose-600 dark:text-rose-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                   >
                     ×
                   </button>
@@ -2370,7 +2380,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           )}
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">گارانتی</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">گارانتی</label>
             <RadioSelectField
               title="وضعیت گارانتی"
               value={impWarrantyStatus}
@@ -2412,7 +2422,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 value={impReplacedBarcode}
                 onChange={(e) => setImpReplacedBarcode(e.target.value)}
                 placeholder="بارکد قبلی"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-xs font-bold dir-ltr focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               />
             </div>
           )}
@@ -2420,8 +2430,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           {/* Direct Tap Checkboxes (Replaces Clunky Native <select> Checklist!) */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-600">تأییدیه قبل عمل</span>
-              <span className="text-[11px] font-black text-emerald-700 tabular-nums">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">تأییدیه قبل عمل</span>
+              <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
                 {toPersianDigits(preOpApprovedCount)} از ۵ تأیید شده
               </span>
             </div>
@@ -2440,6 +2450,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   <button
                     key={key}
                     type="button"
+                    aria-pressed={checked}
                     onClick={() => {
                       triggerHaptic('selection');
                       setImpPreOpChecklist((prev) => ({
@@ -2447,14 +2458,14 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                         [key]: prev[key] === false ? true : false,
                       }));
                     }}
-                    className={`rounded-xl border px-2.5 py-2 text-right text-[11px] font-black flex items-center justify-between gap-1.5 transition ${
+                    className={`rounded-xl border px-2.5 py-2 text-right text-[11px] font-black flex items-center justify-between gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                       checked
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                        : 'bg-slate-50 border-slate-200 text-slate-600'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
                     }`}
                   >
                     <span className="truncate">{label}</span>
-                    <span>{checked ? '✓' : '○'}</span>
+                    <span aria-hidden="true">{checked ? '✓' : '○'}</span>
                   </button>
                 );
               })}
@@ -2487,7 +2498,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               triggerHaptic('success');
               setActiveUnitEditorId(null);
             }}
-            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition"
+            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
           >
             تأیید و بازگشت
           </button>
@@ -2496,16 +2507,16 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
         {activeEditorUnit && (
           <div className="space-y-3">
             {/* Brand & Barcode (Indigo) */}
-            <div className="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/70 p-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-black text-indigo-900">برند، سایز و بارکد</span>
+                <span className="text-xs font-black text-indigo-900 dark:text-indigo-200">برند، سایز و بارکد</span>
                 {onSaveCustomBrand && (
                   <button
                     type="button"
                     onClick={() => setCustomBrandSheetOpen(true)}
-                    className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1"
+                    className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   >
-                    <Tag className="w-3 h-3" />
+                    <Tag className="w-3 h-3" aria-hidden="true" />
                     <span>تعریف برند</span>
                   </button>
                 )}
@@ -2519,7 +2530,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 searchPlaceholder="جستجو (مثلاً F&B)..."
                 accentHex="#4F46E5"
                 stackLevel={2}
-                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+                className="w-full rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                 options={allBrandPresets.map((b) => ({
                   value: b.brand,
                   label: b.brand,
@@ -2542,7 +2553,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     سایز ایمپلنت
                   </label>
                   <input
@@ -2552,14 +2563,14 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                       onUpdateExtraUnit(activeEditorUnit.id, { implantSize: e.target.value })
                     }
                     placeholder="4.0 × 10 mm"
-                    className="w-full min-h-[42px] rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold dir-ltr text-center"
+                    className="w-full min-h-[42px] rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold dir-ltr text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                     بارکد / LOT ثبت‌شده
                   </label>
-                  <div className="min-h-[42px] rounded-xl bg-white border border-slate-200 px-3 flex items-center justify-center text-[11px] font-bold text-slate-700 dir-ltr truncate tabular-nums">
+                  <div className="min-h-[42px] rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 flex items-center justify-center text-[11px] font-bold text-slate-700 dark:text-slate-200 dir-ltr truncate tabular-nums">
                     {activeEditorUnit.fixtureBarcode || 'اسکن نشده'}
                   </div>
                 </div>
@@ -2568,9 +2579,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenExtraUnitBarcodeScanner(activeEditorUnit.id)}
-                className="w-full min-h-[42px] rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                className="w-full min-h-[42px] rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500"
               >
-                <ScanBarcode className="w-4 h-4" />
+                <ScanBarcode className="w-4 h-4" aria-hidden="true" />
                 <span>
                   {activeEditorUnit.fixtureBarcode
                     ? 'تغییر بارکد با اسکن زنده دوربین'
@@ -2580,7 +2591,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
 
             {/* Doctor for THIS specific tooth (Emerald) */}
-            <div className="rounded-2xl bg-emerald-50/60 border border-emerald-200/80 p-3">
+            <div className="rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70 p-3">
               <DoctorLockField
                 mode="name"
                 value={activeEditorUnit.doctorName || impDoctor}
@@ -2594,13 +2605,13 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
 
             {/* Distinctly Colored Dates for THIS tooth */}
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2">
-              <span className="block text-xs font-black text-slate-800">
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-2">
+              <span className="block text-xs font-black text-slate-800 dark:text-slate-100">
                 تاریخ‌های اختصاصی این پایه
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div className="rounded-xl bg-blue-50/80 border border-blue-200 p-2">
-                  <label className="block text-[11px] font-black text-blue-800 mb-1">
+                <div className="rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 p-2">
+                  <label className="block text-[11px] font-black text-blue-800 dark:text-blue-300 mb-1">
                     ● جایگذاری
                   </label>
                   <JalaliDatePicker
@@ -2610,8 +2621,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     }
                   />
                 </div>
-                <div className="rounded-xl bg-amber-50/80 border border-amber-200 p-2">
-                  <label className="block text-[11px] font-black text-amber-800 mb-1">
+                <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-2">
+                  <label className="block text-[11px] font-black text-amber-800 dark:text-amber-300 mb-1">
                     ● هیلینگ
                   </label>
                   <JalaliDatePicker
@@ -2621,8 +2632,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                     }
                   />
                 </div>
-                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 p-2">
-                  <label className="block text-[11px] font-black text-emerald-800 mb-1">
+                <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-2">
+                  <label className="block text-[11px] font-black text-emerald-800 dark:text-emerald-300 mb-1">
                     ● روکش
                   </label>
                   <JalaliDatePicker
@@ -2636,7 +2647,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             </div>
 
             {/* Full-Width Unclipped Manual Prices */}
-            <div className="rounded-2xl bg-amber-50/50 border border-amber-200/80 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/70 p-3 space-y-2.5">
               <TomanAmountInput
                 label="تعرفه جراحی این دندان (قابل تغییر دستی)"
                 value={activeEditorUnit.surgeryFee ?? 0}
@@ -2644,7 +2655,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   onUpdateExtraUnit(activeEditorUnit.id, { surgeryFee: val })
                 }
                 showReadableHint
-                inputClassName="bg-white border-amber-200 text-sm"
+                inputClassName="bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-sm"
               />
               <TomanAmountInput
                 label="هزینه خرید فیکسچر (مختص مطب)"
@@ -2652,7 +2663,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 onChange={(val) =>
                   onUpdateExtraUnit(activeEditorUnit.id, { fixtureOwnerCost: val })
                 }
-                inputClassName="bg-white border-amber-200 text-sm"
+                inputClassName="bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-800 text-sm"
               />
             </div>
           </div>
