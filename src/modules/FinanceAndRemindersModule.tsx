@@ -2781,17 +2781,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 items={groupedInstallmentPlans}
                 pageSize={30}
                 emptyState={
-                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                    <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mx-auto">
-                      <Repeat className="w-6 h-6" />
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto">
+                      <Repeat className="w-6 h-6" aria-hidden="true" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-black text-slate-800">
+                      <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                         {searchQuery.trim()
                           ? 'طرح اقساطی با این جستجو یافت نشد'
                           : 'هنوز طرح اقساطی ثبت نشده است'}
                       </p>
-                      <p className="text-xs font-bold text-slate-500">
+                      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                         با ثبت طرح اقساط، سررسید ماهانه و یادآور پیامکی بیمار خودکار زمان‌بندی می‌شود.
                       </p>
                     </div>
@@ -2800,7 +2804,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                         >
                           پاک کردن جستجو
                         </button>
@@ -2809,9 +2813,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => openNewFinancialSheet('installment')}
-                          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>ثبت طرح اقساط</span>
                         </button>
                       )}
@@ -3360,12 +3364,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 items={filteredFinancials}
                 pageSize={30}
                 emptyState={
-                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                    <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-                      <FileCheck2 className="w-6 h-6" />
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center mx-auto">
+                      <FileCheck2 className="w-6 h-6" aria-hidden="true" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-black text-slate-800">
+                      <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                         {searchQuery.trim()
                           ? 'سندی با این مشخصات یافت نشد'
                           : activeChip === 'guarantee'
@@ -3374,7 +3382,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           ? 'هنوز سفته‌ای ثبت نشده است'
                           : 'هنوز چک صیادی ثبت نشده است'}
                       </p>
-                      <p className="text-xs font-bold text-slate-500">
+                      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                         اسناد دریافتی با سررسید شمسی و شناسه صیادی در این بخش پیگیری می‌شوند.
                       </p>
                     </div>
@@ -3383,7 +3391,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setCheckColorFilter('none')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                         >
                           پاک کردن فیلتر رنگ
                         </button>
@@ -3392,7 +3400,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                         >
                           پاک کردن جستجو
                         </button>
@@ -3401,9 +3409,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => openNewFinancialSheet()}
-                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>ثبت سند جدید</span>
                         </button>
                       )}
@@ -4038,15 +4046,19 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             })}
             pageSize={30}
             emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-6 text-center space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-                <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center">
-                  <Bell className="w-6 h-6" />
+              <div
+                role="status"
+                aria-live="polite"
+                className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-6 text-center space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)]"
+              >
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 flex items-center justify-center">
+                  <Bell className="w-6 h-6" aria-hidden="true" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     یادآوری فعالی در این بخش وجود ندارد
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     می‌توانید یادآوری پیگیری جدید برای تیم مطب یا بیماران ثبت کنید.
                   </p>
                 </div>
@@ -4054,16 +4066,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <button
                     type="button"
                     onClick={() => setRemModalOpen(true)}
-                    className="min-h-[42px] px-4 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                    className="min-h-[42px] px-4 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                   >
-                    <BellPlus className="w-4 h-4" />
+                    <BellPlus className="w-4 h-4" aria-hidden="true" />
                     <span>ثبت یادآوری جدید</span>
                   </button>
                   {activeChip !== 'all_rem' && (
                     <button
                       type="button"
                       onClick={() => setActiveChip('all_rem')}
-                      className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+                      className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                     >
                       نمایش همه یادآوری‌ها
                     </button>
