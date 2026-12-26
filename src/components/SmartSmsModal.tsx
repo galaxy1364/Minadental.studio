@@ -437,7 +437,12 @@ export const SmartSmsModal: React.FC<{
 
   const modalNode = (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="ارسال پیامک هوشمند به بیمار"
+        className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4"
+      >
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
