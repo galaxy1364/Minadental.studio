@@ -1325,12 +1325,13 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                 ? 'مالی، سررسیدها و صندوق کلینیک'
                 : 'پیگیری‌های فوری کلینیک'
             }
-            className="fixed inset-0 z-[52] bg-slate-50 flex flex-col"
+            className="fixed inset-0 z-[52] bg-slate-50 dark:bg-slate-950 flex flex-col"
           >
-            <header className="sticky top-0 z-10 px-3 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 bg-white border-b border-slate-200/80 shadow-2xs">
+            <header className="sticky top-0 z-10 px-3 sm:px-5 pt-[calc(0.75rem+env(safe-area-inset-top,0px))] pb-3 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 shadow-2xs">
               <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
+                    aria-hidden="true"
                     className={`w-10 h-10 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-sm ${
                       fullScreenCard === 'queue'
                         ? 'bg-sky-600'
@@ -1352,7 +1353,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h2 className="text-sm sm:text-base font-black text-slate-900 truncate">
+                    <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100 truncate">
                       {fullScreenCard === 'queue'
                         ? 'صف نوبت امروز و پذیرش فوری'
                         : fullScreenCard === 'clinical'
@@ -1361,7 +1362,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         ? 'مالی، سررسیدها و صندوق کارتخوان'
                         : 'پیگیری‌های فوری'}
                     </h2>
-                    <p className="text-[11px] font-bold text-slate-500 truncate">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
                       {fullScreenCard === 'urgent'
                         ? `لابراتوار، ایمپلنت، انبار و یادآوری · ${formatJalaliDisplay(today, true)}`
                         : formatJalaliDisplay(today, true)}
@@ -1376,9 +1377,9 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     setFullScreenCard(null);
                     setActiveChip('pulse');
                   }}
-                  className="px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition shrink-0"
+                  className="px-3.5 py-2 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-black flex items-center gap-1.5 shadow-sm active:scale-95 transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                   <span>بستن</span>
                 </button>
               </div>
@@ -1387,15 +1388,19 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
             <div className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 pb-10">
               <div className="max-w-5xl mx-auto space-y-4">
                 {liveBannerMsg && (
-                  <div className="rounded-2xl px-3.5 py-2.5 bg-emerald-600 text-white flex items-center justify-between gap-2 text-xs font-black">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-2xl px-3.5 py-2.5 bg-emerald-600 text-white flex items-center justify-between gap-2 text-xs font-black"
+                  >
                     <div className="flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>{liveBannerMsg}</span>
                     </div>
                     <button
                       type="button"
                       onClick={() => setLiveBannerMsg('')}
-                      className="text-[11px] underline shrink-0"
+                      className="text-[11px] underline shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded px-1"
                     >
                       بستن
                     </button>
@@ -1406,7 +1411,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                 {fullScreenCard === 'queue' && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-black text-slate-800">
+                      <span className="text-xs font-black text-slate-800 dark:text-slate-100">
                         نوبت‌های فعال امروز ({toPersianDigits(todayAppointments.length)} نوبت)
                       </span>
                       <button
@@ -1415,14 +1420,18 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           setFullScreenCard(null);
                           onNavigate('appointments');
                         }}
-                        className="px-3 py-1.5 rounded-xl bg-sky-100 text-sky-900 text-xs font-black hover:bg-sky-200 transition"
+                        className="px-3 py-1.5 rounded-xl bg-sky-100 dark:bg-sky-950/70 text-sky-900 dark:text-sky-200 text-xs font-black hover:bg-sky-200 dark:hover:bg-sky-900/70 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                       >
                         ورود به ماژول کامل نوبت‌دهی ←
                       </button>
                     </div>
 
                     {todayAppointments.length === 0 ? (
-                      <div className="rounded-2xl bg-white border border-slate-200 p-6 text-center text-xs font-bold text-slate-500">
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400"
+                      >
                         هنوز نوبتی برای امروز ثبت نشده است. از فرم زیر نوبت فوری ثبت کنید.
                       </div>
                     ) : (
@@ -1434,7 +1443,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           return (
                             <div
                               key={apt.id}
-                              className="rounded-2xl p-3 bg-white border border-sky-200/80 shadow-2xs space-y-2.5"
+                              className="rounded-2xl p-3 bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800/60 shadow-2xs space-y-2.5"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0 flex-1">
