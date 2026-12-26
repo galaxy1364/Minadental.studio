@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { EmptyState } from '../components/ui/EmptyState';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -6082,15 +6083,15 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 return (
                   <div
                     key={unitFull}
-                    className="rounded-[22px] bg-white/90 border border-slate-200/80 p-2.5 flex flex-col gap-2"
+                    className="rounded-[22px] bg-white/90 dark:bg-slate-900/75 border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col gap-2"
                   >
                     <div className="flex items-center justify-between gap-2 px-1">
                       <div className="min-w-0">
-                        <p className="text-xs font-black text-slate-900 truncate">
-                          {unitShort} · <span className="text-[#0066FF] tabular-nums">{toPersianDigits(unitItems.length)}</span>
+                        <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
+                          {unitShort} · <span className="text-[#0066FF] dark:text-sky-400 tabular-nums">{toPersianDigits(unitItems.length)}</span>
                         </p>
                         {unitRoleClean && (
-                          <p className="text-[11px] font-bold text-slate-400 truncate">
+                          <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400 truncate">
                             {unitRoleClean}
                           </p>
                         )}
@@ -6100,9 +6101,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           type="button"
                           onClick={() => openBookingModal(ribbonDateKey, undefined, unitFull)}
                           aria-label={`نوبت جدید در ${unitShort}`}
-                          className="w-8 h-8 rounded-xl bg-blue-50 text-[#0066FF] hover:bg-[#0066FF] hover:text-white flex items-center justify-center transition shrink-0"
+                          className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-sky-950/60 text-[#0066FF] dark:text-sky-300 hover:bg-[#0066FF] hover:text-white flex items-center justify-center transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
                         >
-                          <Plus className="w-4 h-4" />
+                          <Plus className="w-4 h-4" aria-hidden="true" />
                         </button>
                       )}
                     </div>
@@ -6112,12 +6113,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         <button
                           type="button"
                           onClick={() => openBookingModal(ribbonDateKey, undefined, unitFull)}
-                          className="py-5 rounded-2xl border border-dashed border-slate-200 text-[11px] font-bold text-slate-400 hover:border-[#0066FF]/50 hover:text-[#0066FF] transition"
+                          className="py-5 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-400 dark:text-slate-400 hover:border-[#0066FF]/50 hover:text-[#0066FF] dark:hover:text-sky-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
                         >
                           آزاد · ثبت نوبت
                         </button>
                       ) : (
-                        <div className="py-5 rounded-2xl border border-dashed border-slate-200 bg-slate-100/60 text-center text-[11px] font-bold text-slate-400">
+                        <div className="py-5 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 bg-slate-100/60 dark:bg-slate-800/50 text-center text-[11px] font-bold text-slate-400">
                           سوابق گذشته
                         </div>
                       )
@@ -6138,19 +6139,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               items={filteredAppointments}
               pageSize={30}
               emptyState={
-                <div className="rounded-[24px] bg-white p-8 text-center border border-slate-200/80 space-y-2.5">
-                  <Clock className="w-9 h-9 text-blue-400 mx-auto" />
-                  <p className="text-sm font-black text-slate-700">نوبتی ثبت نشده</p>
-                  {canWriteAppointments && (
-                    <button
-                      type="button"
-                      onClick={() => openBookingModal(ribbonDateKey)}
-                      className="px-4 py-2 rounded-2xl bg-[#0066FF] text-white text-xs font-black"
-                    >
-                      نوبت جدید
-                    </button>
-                  )}
-                </div>
+                <EmptyState
+                  icon={<Clock className="w-5 h-5" />}
+                  title="نوبتی ثبت نشده است"
+                  description="برای شروع برنامه‌ریزی یونیت‌ها، اولین نوبت را با تاریخ شمسی و انتخاب پزشک ثبت کنید."
+                  actionLabel={canWriteAppointments ? 'ثبت نوبت جدید' : undefined}
+                  onAction={canWriteAppointments ? () => openBookingModal(ribbonDateKey) : undefined}
+                />
               }
               renderItem={(a) => renderPastelAppointmentCard(a, true)}
             />
