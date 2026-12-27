@@ -169,10 +169,49 @@
     text-wrap: balance;
   }
 
+  h1, h2 {
+    font-weight: 800;
+  }
+
   :focus-visible {
     outline: 2px solid #0284c7;
     outline-offset: 2px;
   }
+}
+
+/* ==================== GLOBAL VAZIRMATN OPTICAL TYPOGRAPHY HARMONIZATION ==================== */
+/* Softens over-heavy 900 weight across UI prose/controls so headings & hero numbers stand out cleanly */
+.font-black {
+  font-weight: 700;
+}
+
+.font-extrabold {
+  font-weight: 700;
+}
+
+.font-bold {
+  font-weight: 600;
+}
+
+h1,
+h2,
+h1.font-black,
+h2.font-black,
+.minadental-kashida-word {
+  font-weight: 800;
+}
+
+/* Lift sub-12px dotted Persian micro-labels to crisp readable clinic scale */
+.text-\[10px\],
+.text-\[10\.5px\] {
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.text-\[11px\],
+.text-\[11\.5px\] {
+  font-size: 0.75rem;
+  line-height: 1.45;
 }
 
 /* High-Contrast 3D iOS 27 Spatial Pearl-Slate Canvas (60fps Hardware-Accelerated on Note 8) */
@@ -826,7 +865,8 @@ html.dark .bg-white\/85,
 html.dark .bg-white\/80,
 html.dark .bg-white\/75,
 html.dark .bg-white\/70,
-html.dark .bg-white\/60 {
+html.dark .bg-white\/60,
+html.dark .bg-white\/50 {
   background-color: var(--md-surface-bg);
   color: var(--md-ink-primary);
 }
@@ -842,6 +882,7 @@ html.dark .bg-slate-50\/85,
 html.dark .bg-slate-50\/80,
 html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/60,
+html.dark .bg-slate-50\/50,
 html.dark .bg-slate-50\/40,
 html.dark .bg-slate-100,
 html.dark .bg-slate-100\/90,
@@ -859,6 +900,7 @@ html.dark .bg-slate-200\/70 {
 }
 
 /* Neutral text */
+html.dark .text-slate-950,
 html.dark .text-slate-900,
 html.dark .text-slate-800 {
   color: var(--md-ink-primary);
@@ -880,8 +922,10 @@ html.dark .border-white\/95,
 html.dark .border-white\/90,
 html.dark .border-white\/85,
 html.dark .border-white\/80,
+html.dark .border-slate-300,
 html.dark .border-slate-200,
 html.dark .border-slate-200\/90,
+html.dark .border-slate-200\/85,
 html.dark .border-slate-200\/80,
 html.dark .border-slate-200\/75,
 html.dark .border-slate-200\/70,
@@ -895,63 +939,63 @@ html.dark .divide-slate-200 > :not(:first-child) {
 }
 
 /* Semantic tinted surfaces & accessible foregrounds (all 6 core modules) */
-html.dark .bg-emerald-50, html.dark .bg-emerald-50\/90, html.dark .bg-emerald-50\/80, html.dark .bg-emerald-50\/70, html.dark .bg-emerald-100, html.dark .bg-emerald-100\/80 {
+html.dark .bg-emerald-50, html.dark .bg-emerald-50\/90, html.dark .bg-emerald-50\/80, html.dark .bg-emerald-50\/70, html.dark .bg-emerald-50\/60, html.dark .bg-emerald-50\/50, html.dark .bg-emerald-100, html.dark .bg-emerald-100\/80 {
   background-color: var(--md-tone-emerald-bg);
 }
 html.dark .text-emerald-700, html.dark .text-emerald-800, html.dark .text-emerald-900 {
   color: var(--md-tone-emerald-ink);
 }
-html.dark .border-emerald-200, html.dark .border-emerald-200\/80, html.dark .border-emerald-300 {
+html.dark .border-emerald-200, html.dark .border-emerald-200\/90, html.dark .border-emerald-200\/80, html.dark .border-emerald-300 {
   border-color: var(--md-tone-emerald-border);
 }
 
-html.dark .bg-rose-50, html.dark .bg-rose-50\/80, html.dark .bg-rose-50\/70, html.dark .bg-rose-100, html.dark .bg-rose-100\/90, html.dark .bg-red-50, html.dark .bg-red-100 {
+html.dark .bg-rose-50, html.dark .bg-rose-50\/80, html.dark .bg-rose-50\/70, html.dark .bg-rose-50\/50, html.dark .bg-rose-100, html.dark .bg-rose-100\/90, html.dark .bg-red-50, html.dark .bg-red-100, html.dark .bg-pink-50, html.dark .bg-pink-100 {
   background-color: var(--md-tone-rose-bg);
 }
-html.dark .text-rose-700, html.dark .text-rose-800, html.dark .text-rose-900, html.dark .text-red-700, html.dark .text-red-800 {
+html.dark .text-rose-700, html.dark .text-rose-800, html.dark .text-rose-900, html.dark .text-red-700, html.dark .text-red-800, html.dark .text-pink-700, html.dark .text-pink-800 {
   color: var(--md-tone-rose-ink);
 }
-html.dark .border-rose-200, html.dark .border-rose-200\/80, html.dark .border-rose-300, html.dark .border-red-200 {
+html.dark .border-rose-200, html.dark .border-rose-200\/90, html.dark .border-rose-200\/80, html.dark .border-rose-300, html.dark .border-red-200, html.dark .border-pink-200 {
   border-color: var(--md-tone-rose-border);
 }
 
-html.dark .bg-amber-50, html.dark .bg-amber-50\/80, html.dark .bg-amber-50\/70, html.dark .bg-amber-100, html.dark .bg-orange-50, html.dark .bg-orange-100 {
+html.dark .bg-amber-50, html.dark .bg-amber-50\/90, html.dark .bg-amber-50\/80, html.dark .bg-amber-50\/70, html.dark .bg-amber-50\/50, html.dark .bg-amber-100, html.dark .bg-orange-50, html.dark .bg-orange-100 {
   background-color: var(--md-tone-amber-bg);
 }
 html.dark .text-amber-700, html.dark .text-amber-800, html.dark .text-amber-900, html.dark .text-orange-700, html.dark .text-orange-800 {
   color: var(--md-tone-amber-ink);
 }
-html.dark .border-amber-200, html.dark .border-amber-200\/80, html.dark .border-amber-300, html.dark .border-orange-200 {
+html.dark .border-amber-200, html.dark .border-amber-200\/90, html.dark .border-amber-200\/80, html.dark .border-amber-300, html.dark .border-orange-200 {
   border-color: var(--md-tone-amber-border);
 }
 
-html.dark .bg-sky-50, html.dark .bg-sky-50\/80, html.dark .bg-sky-50\/70, html.dark .bg-sky-100, html.dark .bg-blue-50, html.dark .bg-blue-100 {
+html.dark .bg-sky-50, html.dark .bg-sky-50\/80, html.dark .bg-sky-50\/70, html.dark .bg-sky-100, html.dark .bg-blue-50, html.dark .bg-blue-50\/80, html.dark .bg-blue-100 {
   background-color: var(--md-tone-sky-bg);
 }
 html.dark .text-sky-700, html.dark .text-sky-800, html.dark .text-sky-900, html.dark .text-blue-700, html.dark .text-blue-800 {
   color: var(--md-tone-sky-ink);
 }
-html.dark .border-sky-200, html.dark .border-sky-200\/80, html.dark .border-sky-300, html.dark .border-blue-200 {
+html.dark .border-sky-200, html.dark .border-sky-200\/90, html.dark .border-sky-200\/80, html.dark .border-sky-300, html.dark .border-blue-200, html.dark .border-blue-200\/90, html.dark .border-blue-200\/80 {
   border-color: var(--md-tone-sky-border);
 }
 
-html.dark .bg-cyan-50, html.dark .bg-cyan-50\/70, html.dark .bg-cyan-50\/50, html.dark .bg-cyan-100, html.dark .bg-teal-50, html.dark .bg-teal-100 {
+html.dark .bg-cyan-50, html.dark .bg-cyan-50\/90, html.dark .bg-cyan-50\/70, html.dark .bg-cyan-50\/50, html.dark .bg-cyan-100, html.dark .bg-teal-50, html.dark .bg-teal-100 {
   background-color: var(--md-tone-cyan-bg);
 }
 html.dark .text-cyan-700, html.dark .text-cyan-800, html.dark .text-cyan-900, html.dark .text-teal-700, html.dark .text-teal-800 {
   color: var(--md-tone-cyan-ink);
 }
-html.dark .border-cyan-200, html.dark .border-cyan-300, html.dark .border-teal-200 {
+html.dark .border-cyan-200, html.dark .border-cyan-200\/90, html.dark .border-cyan-200\/80, html.dark .border-cyan-300, html.dark .border-teal-200 {
   border-color: var(--md-tone-cyan-border);
 }
 
-html.dark .bg-violet-50, html.dark .bg-violet-50\/70, html.dark .bg-violet-100, html.dark .bg-indigo-50, html.dark .bg-indigo-50\/70, html.dark .bg-indigo-100, html.dark .bg-purple-50, html.dark .bg-purple-100 {
+html.dark .bg-violet-50, html.dark .bg-violet-50\/70, html.dark .bg-violet-50\/60, html.dark .bg-violet-100, html.dark .bg-indigo-50, html.dark .bg-indigo-50\/70, html.dark .bg-indigo-50\/50, html.dark .bg-indigo-100, html.dark .bg-purple-50, html.dark .bg-purple-100 {
   background-color: var(--md-tone-violet-bg);
 }
 html.dark .text-violet-700, html.dark .text-violet-800, html.dark .text-violet-900, html.dark .text-indigo-700, html.dark .text-indigo-800, html.dark .text-purple-700, html.dark .text-purple-800 {
   color: var(--md-tone-violet-ink);
 }
-html.dark .border-violet-200, html.dark .border-violet-300, html.dark .border-indigo-200, html.dark .border-purple-200 {
+html.dark .border-violet-200, html.dark .border-violet-200\/90, html.dark .border-violet-200\/80, html.dark .border-violet-300, html.dark .border-indigo-200, html.dark .border-indigo-200\/90, html.dark .border-indigo-200\/80, html.dark .border-purple-200 {
   border-color: var(--md-tone-violet-border);
 }
 

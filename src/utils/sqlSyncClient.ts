@@ -661,6 +661,60 @@ export async function fetchPatientConsentsSql(
   return res.consents ?? [];
 }
 
+export async function fetchPatientRxHistorySql(
+  patientId: string
+): Promise<import('./formSafeguards').PrescriptionHistoryRecord[]> {
+  const res = await sqlFetch<{ items?: import('./formSafeguards').PrescriptionHistoryRecord[] }>(
+    `/api/sql/patients/${encodeURIComponent(patientId)}/rx-history`,
+    { cache: 'no-store' }
+  );
+  return Array.isArray(res.items) ? res.items : [];
+}
+
+export async function appendPatientRxHistorySqlApi(
+  patientId: string,
+  entry: import('./formSafeguards').PrescriptionHistoryRecord
+): Promise<import('./formSafeguards').PrescriptionHistoryRecord[]> {
+  const res = await sqlFetch<{ items?: import('./formSafeguards').PrescriptionHistoryRecord[] }>(
+    `/api/sql/patients/${encodeURIComponent(patientId)}/rx-history`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ entry }),
+    }
+  );
+  return Array.isArray(res.items) ? res.items : [];
+}
+
+export async function setRecordColorTagSqlApi(
+  recordId: string,
+  tagId: string
+): Promise<Record<string, string>> {
+  const res = await sqlFetch<{ recordColorTags?: Record<string, string> }>(
+    '/api/sql/sync/color-tag',
+    {
+      method: 'POST',
+      body: JSON.stringify({ recordId, tagId }),
+    }
+  );
+  return res.recordColorTags && typeof res.recordColorTags === 'object' ? res.recordColorTags : {};
+}
+
+export async function recordSentReminderIdsSqlApi(
+  dateKey: string,
+  ids: string[]
+): Promise<{ dateKey: string; ids: string[] }> {
+  const res = await sqlFetch<{ sentReminderLog?: { dateKey: string; ids: string[] } }>(
+    '/api/sql/sync/sent-reminder',
+    {
+      method: 'POST',
+      body: JSON.stringify({ dateKey, ids }),
+    }
+  );
+  return res.sentReminderLog && typeof res.sentReminderLog === 'object'
+    ? res.sentReminderLog
+    : { dateKey, ids };
+}
+
 export async function createConsentRequestSqlApi(
   payload: {
     id?: string;

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -94,6 +94,7 @@ interface FinanceExtendedTabsProps {
   canManageFinance: boolean;
   isAdminUser: boolean;
   onFeedback: (msg: string) => void;
+  onErrorFeedback?: (msg: string) => void;
   onPrintSlip: (slip: PrintSlipData) => void;
 }
 
@@ -122,6 +123,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   canManageFinance,
   isAdminUser,
   onFeedback,
+  onErrorFeedback,
   onPrintSlip,
 }) => {
   const {
@@ -143,6 +145,24 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const today = getTodayJalaliKey();
   const todayJalali = useMemo(() => parseJalaliKey(today), [today]);
   const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
+  const deleteLockRef = useRef(false);
+  const reportError = onErrorFeedback ?? onFeedback;
+
+  const handleDeleteFinancialRecord = async (id: string, label: string) => {
+    if (deleteLockRef.current) return;
+    deleteLockRef.current = true;
+    try {
+      await deleteFinancial(id);
+      triggerHaptic('success');
+      onFeedback(`${label} حذف شد.`);
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      triggerHaptic('error');
+      reportError(`حذف ${label} انجام نشد؛ دسترسی یا قفل رمز مدیر را بررسی کنید.`);
+    } finally {
+      deleteLockRef.current = false;
+    }
+  };
 
   /* ==================== 1. CASH REGISTER & SHIFT STATE ==================== */
   const [regDateKey, setRegDateKey] = useState(today);
@@ -171,44 +191,59 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
     setShiftSheetOpen(true);
   };
 
+  const shiftLockRef = useRef(false);
+  const expenseLockRef = useRef(false);
+  const payrollLockRef = useRef(false);
+  const claimLockRef = useRef(false);
+  const walletLockRef = useRef(false);
+
   const handleSaveShiftClose = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance) return;
-    const variance = shiftCountedCash - registerSummary.expectedCashInDrawer;
-    const rec = await upsertFinancial(
-      {
-        patientId: '',
-        patientName: activeStaff?.name || 'منشی',
-        doctorName: shiftHandoverTo.trim() || 'مدیر مطب',
-        toothPalmer: '',
-        kind: 'expense',
-        subType: 'shift_close',
-        title: `تحویل صندوق ${shiftName}`,
-        amount: 0,
-        issueDateKey: regDateKey,
-        dueDateKey: regDateKey,
-        status: 'paid',
-        bankName: '',
-        checkNumber: '',
-        shiftName,
-        shiftHandoverTo: shiftHandoverTo.trim() || 'مدیر مطب',
-        shiftPosTotal: registerSummary.posTotal,
-        shiftTransferTotal: registerSummary.transferTotal,
-        shiftCashTotal: registerSummary.cashTotal,
-        shiftCheckTotal: registerSummary.checkTotal,
-        shiftRefundTotal: registerSummary.refundsTotal,
-        shiftExpenseCashTotal: registerSummary.cashExpensesTotal,
-        shiftExpectedCash: registerSummary.expectedCashInDrawer,
-        shiftCountedCash,
-        shiftVariance: variance,
-        reminderDaysBefore: 0,
-        notes: shiftNotes.trim(),
+    if (!canManageFinance || shiftLockRef.current) return;
+    shiftLockRef.current = true;
+    try {
+      const variance = shiftCountedCash - registerSummary.expectedCashInDrawer;
+      const rec = await upsertFinancial(
+        {
+          patientId: '',
+          patientName: activeStaff?.name || 'منشی',
+          doctorName: shiftHandoverTo.trim() || 'مدیر مطب',
+          toothPalmer: '',
+          kind: 'expense',
+          subType: 'shift_close',
+          title: `تحویل صندوق ${shiftName}`,
+          amount: 0,
+          issueDateKey: regDateKey,
+          dueDateKey: regDateKey,
+          status: 'paid',
+          bankName: '',
+          checkNumber: '',
+          shiftName,
+          shiftHandoverTo: shiftHandoverTo.trim() || 'مدیر مطب',
+          shiftPosTotal: registerSummary.posTotal,
+          shiftTransferTotal: registerSummary.transferTotal,
+          shiftCashTotal: registerSummary.cashTotal,
+          shiftCheckTotal: registerSummary.checkTotal,
+          shiftRefundTotal: registerSummary.refundsTotal,
+          shiftExpenseCashTotal: registerSummary.cashExpensesTotal,
+          shiftExpectedCash: registerSummary.expectedCashInDrawer,
+          shiftCountedCash,
+          shiftVariance: variance,
+          reminderDaysBefore: 0,
+          notes: shiftNotes.trim(),
+        }
+      );
+      setShiftSheetOpen(false);
+      triggerHaptic('success');
+      onFeedback(`تحویل صندوق ${shiftName} (${formatJalaliDisplay(regDateKey)}) ثبت شد.`);
+      printShiftZReport(rec);
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ثبت تحویل شیفت انجام نشد. لطفاً دوباره تلاش کنید.');
       }
-    );
-    setShiftSheetOpen(false);
-    triggerHaptic('success');
-    onFeedback(`تحویل صندوق ${shiftName} (${formatJalaliDisplay(regDateKey)}) ثبت شد.`);
-    printShiftZReport(rec);
+    } finally {
+      shiftLockRef.current = false;
+    }
   };
 
   const printShiftZReport = (item?: FinancialItem) => {
@@ -526,46 +561,55 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance || !expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod) return;
+    if (!canManageFinance || expenseLockRef.current || !expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod) return;
     const expFpKey = `expense|${expCategory}|${expAmount}|${expDueDate}|${expTitle.trim()}`;
     if (isDuplicateSubmission('expense', expFpKey, 90_000)) {
       onFeedback('این هزینه همین لحظه ثبت شده است (جلوگیری از ثبت تکراری).');
       return;
     }
-    const savedExp = await upsertFinancial({
-      patientId: '',
-      patientName: EXPENSE_CATEGORY_LABELS[expCategory],
-      doctorName: '',
-      toothPalmer: '',
-      kind: 'expense',
-      subType: expCategory === 'payroll' ? 'payroll' : expCategory === 'lab' ? 'lab_payment' : 'standard',
-      expenseCategory: expCategory,
-      isRecurringExpense: expRecurring,
-      recurringDay: expRecurring ? parseJalaliKey(expDueDate).jd : undefined,
-      title: expTitle.trim(),
-      amount: expAmount,
-      issueDateKey: today,
-      dueDateKey: expDueDate,
-      status: expStatus,
-      paymentMethod: expMethod,
-      bankName: '',
-      checkNumber: '',
-      reminderDaysBefore: expRecurring ? 3 : 0,
-      notes: expNotes.trim(),
-    });
-    recordSubmissionFingerprint('expense', expFpKey);
-    if (expColorTag !== 'none') {
-      setRecordColorTag(savedExp.id, expColorTag);
+    expenseLockRef.current = true;
+    try {
+      const savedExp = await upsertFinancial({
+        patientId: '',
+        patientName: EXPENSE_CATEGORY_LABELS[expCategory],
+        doctorName: '',
+        toothPalmer: '',
+        kind: 'expense',
+        subType: expCategory === 'payroll' ? 'payroll' : expCategory === 'lab' ? 'lab_payment' : 'standard',
+        expenseCategory: expCategory,
+        isRecurringExpense: expRecurring,
+        recurringDay: expRecurring ? parseJalaliKey(expDueDate).jd : undefined,
+        title: expTitle.trim(),
+        amount: expAmount,
+        issueDateKey: today,
+        dueDateKey: expDueDate,
+        status: expStatus,
+        paymentMethod: expMethod,
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: expRecurring ? 3 : 0,
+        notes: expNotes.trim(),
+      });
+      recordSubmissionFingerprint('expense', expFpKey);
+      if (expColorTag !== 'none') {
+        setRecordColorTag(savedExp.id, expColorTag);
+      }
+      setExpModalOpen(false);
+      setExpTitle('');
+      setExpCategory('');
+      setExpMethod('');
+      setExpAmount(0);
+      setExpNotes('');
+      setExpColorTag('none');
+      triggerHaptic('success');
+      onFeedback('هزینه مطب ثبت شد.');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ثبت هزینه مطب انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      expenseLockRef.current = false;
     }
-    setExpModalOpen(false);
-    setExpTitle('');
-    setExpCategory('');
-    setExpMethod('');
-    setExpAmount(0);
-    setExpNotes('');
-    setExpColorTag('none');
-    triggerHaptic('success');
-    onFeedback('هزینه مطب ثبت شد.');
   };
 
   const handleMarkExpensePaid = async (f: FinancialItem) => {
@@ -593,52 +637,61 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleSavePayroll = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance || !payrollTarget || payAmount <= 0 || !payMethod) return;
-    const monthTitle = `${PERSIAN_MONTHS[(payrollMonth - 1) % 12]} ${toPersianDigits(payrollYear)}`;
-    const rec = await upsertFinancial({
-      patientId: '',
-      patientName: payrollTarget.name,
-      doctorName: '',
-      toothPalmer: '',
-      kind: 'expense',
-      subType: 'payroll',
-      expenseCategory: 'payroll',
-      staffMemberId: payrollTarget.id,
-      payrollMonthKey,
-      title: `حقوق ${monthTitle} · ${payrollTarget.name}`,
-      amount: payAmount,
-      issueDateKey: today,
-      dueDateKey: today,
-      status: 'paid',
-      paymentMethod: payMethod,
-      bankName: '',
-      checkNumber: '',
-      reminderDaysBefore: 0,
-      notes: payNote.trim(),
-    });
-    setPayrollTarget(null);
-    setPayMethod('');
-    triggerHaptic('success');
-    onFeedback(`فیش حقوق ${payrollTarget.name} ثبت شد.`);
-    onPrintSlip({
-      kind: 'receipt',
-      title: `فیش حقوق ${monthTitle}`,
-      slipNumber: `PR-${rec.id.slice(-5).toUpperCase()}`,
-      dateKey: today,
-      patientName: payrollTarget.name,
-      patientPhone: payrollTarget.phone,
-      doctorName: 'مدیریت کلینیک مینادنتال',
-      rows: [
-        { label: 'سمت', value: payrollTarget.role === 'secretary' ? 'منشی' : 'دستیار' },
-        { label: 'دوره حقوق', value: monthTitle, highlight: 'primary' },
-        { label: 'روش پرداخت', value: PAYMENT_METHOD_LABELS[payMethod] },
-        { label: 'مبلغ پرداختی', value: formatToman(payAmount), highlight: 'success' },
-      ],
-      totalAmount: payrollTarget.monthlySalary || payAmount,
-      paidAmount: payAmount,
-      balanceAmount: Math.max(0, (payrollTarget.monthlySalary || payAmount) - payAmount),
-      notes: payNote.trim() || undefined,
-    });
+    if (!canManageFinance || payrollLockRef.current || !payrollTarget || payAmount <= 0 || !payMethod) return;
+    payrollLockRef.current = true;
+    try {
+      const monthTitle = `${PERSIAN_MONTHS[(payrollMonth - 1) % 12]} ${toPersianDigits(payrollYear)}`;
+      const rec = await upsertFinancial({
+        patientId: '',
+        patientName: payrollTarget.name,
+        doctorName: '',
+        toothPalmer: '',
+        kind: 'expense',
+        subType: 'payroll',
+        expenseCategory: 'payroll',
+        staffMemberId: payrollTarget.id,
+        payrollMonthKey,
+        title: `حقوق ${monthTitle} · ${payrollTarget.name}`,
+        amount: payAmount,
+        issueDateKey: today,
+        dueDateKey: today,
+        status: 'paid',
+        paymentMethod: payMethod,
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: payNote.trim(),
+      });
+      setPayrollTarget(null);
+      setPayMethod('');
+      triggerHaptic('success');
+      onFeedback(`فیش حقوق ${payrollTarget.name} ثبت شد.`);
+      onPrintSlip({
+        kind: 'receipt',
+        title: `فیش حقوق ${monthTitle}`,
+        slipNumber: `PR-${rec.id.slice(-5).toUpperCase()}`,
+        dateKey: today,
+        patientName: payrollTarget.name,
+        patientPhone: payrollTarget.phone,
+        doctorName: 'مدیریت کلینیک مینادنتال',
+        rows: [
+          { label: 'سمت', value: payrollTarget.role === 'secretary' ? 'منشی' : 'دستیار' },
+          { label: 'دوره حقوق', value: monthTitle, highlight: 'primary' },
+          { label: 'روش پرداخت', value: PAYMENT_METHOD_LABELS[payMethod] },
+          { label: 'مبلغ پرداختی', value: formatToman(payAmount), highlight: 'success' },
+        ],
+        totalAmount: payrollTarget.monthlySalary || payAmount,
+        paidAmount: payAmount,
+        balanceAmount: Math.max(0, (payrollTarget.monthlySalary || payAmount) - payAmount),
+        notes: payNote.trim() || undefined,
+      });
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ثبت فیش حقوق انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      payrollLockRef.current = false;
+    }
   };
 
   /* ==================== 3. INSURANCE CLAIMS STATE ==================== */
@@ -793,47 +846,56 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleSaveInsuranceClaim = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance || !settlingClaimTrt) return;
-    const prevPaid = Math.max(0, settlingClaimTrt.insurancePaidAmount || 0);
-    const deltaPaid = Math.max(0, claimPaidAmt - prevPaid);
+    if (!canManageFinance || claimLockRef.current || !settlingClaimTrt) return;
+    claimLockRef.current = true;
+    try {
+      const prevPaid = Math.max(0, settlingClaimTrt.insurancePaidAmount || 0);
+      const deltaPaid = Math.max(0, claimPaidAmt - prevPaid);
 
-    await upsertTreatment({
-      ...settlingClaimTrt,
-      insuranceClaimStatus: claimNextStatus,
-      insurancePaidAmount: claimPaidAmt,
-      insuranceDeduction: claimDeductionAmt,
-      insuranceBatchCode: claimBatchCode.trim() || undefined,
-      insuranceSettledDateKey: claimNextStatus === 'settled' ? claimDateKey : undefined,
-    });
+      await upsertTreatment({
+        ...settlingClaimTrt,
+        insuranceClaimStatus: claimNextStatus,
+        insurancePaidAmount: claimPaidAmt,
+        insuranceDeduction: claimDeductionAmt,
+        insuranceBatchCode: claimBatchCode.trim() || undefined,
+        insuranceSettledDateKey: claimNextStatus === 'settled' ? claimDateKey : undefined,
+      });
 
-    if (claimRecordReceipt && deltaPaid > 0) {
-      await upsertFinancial(
-        {
-          patientId: settlingClaimTrt.patientId,
-          patientName: settlingClaimTrt.patientName,
-          doctorName: settlingClaimTrt.doctorName,
-          toothPalmer: settlingClaimTrt.toothPalmer,
-          kind: 'payment',
-          subType: 'insurance_settlement',
-          linkedTreatmentId: settlingClaimTrt.id,
-          title: `واریزی بیمه · ${settlingClaimTrt.title}`,
-          amount: deltaPaid,
-          issueDateKey: claimDateKey,
-          dueDateKey: claimDateKey,
-          status: 'paid',
-          paymentMethod: 'transfer',
-          bankName: '',
-          checkNumber: claimBatchCode.trim(),
-          reminderDaysBefore: 0,
-          notes: claimDeductionAmt > 0 ? `کسورات: ${formatToman(claimDeductionAmt)}` : '',
-        },
-        { skipConfirmation: true }
-      );
+      if (claimRecordReceipt && deltaPaid > 0) {
+        await upsertFinancial(
+          {
+            patientId: settlingClaimTrt.patientId,
+            patientName: settlingClaimTrt.patientName,
+            doctorName: settlingClaimTrt.doctorName,
+            toothPalmer: settlingClaimTrt.toothPalmer,
+            kind: 'payment',
+            subType: 'insurance_settlement',
+            linkedTreatmentId: settlingClaimTrt.id,
+            title: `واریزی بیمه · ${settlingClaimTrt.title}`,
+            amount: deltaPaid,
+            issueDateKey: claimDateKey,
+            dueDateKey: claimDateKey,
+            status: 'paid',
+            paymentMethod: 'transfer',
+            bankName: '',
+            checkNumber: claimBatchCode.trim(),
+            reminderDaysBefore: 0,
+            notes: claimDeductionAmt > 0 ? `کسورات: ${formatToman(claimDeductionAmt)}` : '',
+          },
+          { skipConfirmation: true }
+        );
+      }
+
+      setSettlingClaimTrt(null);
+      triggerHaptic('success');
+      onFeedback('وضعیت مطالبه بیمه ثبت شد.');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ثبت وضعیت مطالبه بیمه انجام نشد.');
+      }
+    } finally {
+      claimLockRef.current = false;
     }
-
-    setSettlingClaimTrt(null);
-    triggerHaptic('success');
-    onFeedback('وضعیت مطالبه بیمه ثبت شد.');
   };
 
   /* ==================== 4. WALLETS & REFUNDS STATE ==================== */
@@ -895,77 +957,86 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handleSaveWalletAction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageFinance || !walletActionMode || !walletPatientId || walletAmount <= 0 || !walletMethod) return;
+    if (!canManageFinance || walletLockRef.current || !walletActionMode || !walletPatientId || walletAmount <= 0 || !walletMethod) return;
     const pat = patientMap.get(walletPatientId);
     if (!pat) return;
 
-    if (walletActionMode === 'deposit') {
-      await upsertFinancial({
-        patientId: pat.id,
-        patientName: pat.fullName,
-        doctorName: '',
-        toothPalmer: '',
-        kind: 'payment',
-        subType: 'credit_deposit',
-        title: walletReason.trim() || 'شارژ بستانکاری بیمار',
-        amount: walletAmount,
-        issueDateKey: today,
-        dueDateKey: today,
-        status: 'paid',
-        paymentMethod: walletMethod,
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: 0,
-        notes: '',
-      });
-      onFeedback(`بستانکاری ${pat.fullName} به مبلغ ${shortToman(walletAmount)} ثبت شد.`);
-    } else {
-      const rec = await upsertFinancial({
-        patientId: pat.id,
-        patientName: pat.fullName,
-        doctorName: '',
-        toothPalmer: '',
-        kind: 'expense',
-        subType: 'refund',
-        refundReason: walletReason.trim() || 'عودت وجه به بیمار',
-        title: `استرداد وجه · ${pat.fullName}`,
-        amount: walletAmount,
-        issueDateKey: today,
-        dueDateKey: today,
-        status: 'paid',
-        paymentMethod: walletMethod,
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: 0,
-        notes: walletReason.trim(),
-      });
-      onFeedback(`استرداد وجه ${pat.fullName} ثبت شد.`);
-      onPrintSlip({
-        kind: 'receipt',
-        title: 'رسید استرداد وجه به بیمار',
-        slipNumber: `RF-${rec.id.slice(-5).toUpperCase()}`,
-        dateKey: today,
-        patientName: pat.fullName,
-        patientPhone: pat.phone,
-        fileNumber: pat.fileNumber,
-        doctorName: 'مدیریت کلینیک مینادنتال',
-        rows: [
-          { label: 'نوع سند', value: 'استرداد وجه', highlight: 'danger' },
-          { label: 'روش عودت', value: PAYMENT_METHOD_LABELS[walletMethod] },
-          { label: 'علت استرداد', value: walletReason.trim() || 'لغو / اضافه‌پرداختی' },
-        ],
-        totalAmount: walletAmount,
-        paidAmount: walletAmount,
-        balanceAmount: 0,
-      });
-    }
+    walletLockRef.current = true;
+    try {
+      if (walletActionMode === 'deposit') {
+        await upsertFinancial({
+          patientId: pat.id,
+          patientName: pat.fullName,
+          doctorName: '',
+          toothPalmer: '',
+          kind: 'payment',
+          subType: 'credit_deposit',
+          title: walletReason.trim() || 'شارژ بستانکاری بیمار',
+          amount: walletAmount,
+          issueDateKey: today,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: walletMethod,
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: '',
+        });
+        onFeedback(`بستانکاری ${pat.fullName} به مبلغ ${shortToman(walletAmount)} ثبت شد.`);
+      } else {
+        const rec = await upsertFinancial({
+          patientId: pat.id,
+          patientName: pat.fullName,
+          doctorName: '',
+          toothPalmer: '',
+          kind: 'expense',
+          subType: 'refund',
+          refundReason: walletReason.trim() || 'عودت وجه به بیمار',
+          title: `استرداد وجه · ${pat.fullName}`,
+          amount: walletAmount,
+          issueDateKey: today,
+          dueDateKey: today,
+          status: 'paid',
+          paymentMethod: walletMethod,
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: 0,
+          notes: walletReason.trim(),
+        });
+        onFeedback(`استرداد وجه ${pat.fullName} ثبت شد.`);
+        onPrintSlip({
+          kind: 'receipt',
+          title: 'رسید استرداد وجه به بیمار',
+          slipNumber: `RF-${rec.id.slice(-5).toUpperCase()}`,
+          dateKey: today,
+          patientName: pat.fullName,
+          patientPhone: pat.phone,
+          fileNumber: pat.fileNumber,
+          doctorName: 'مدیریت کلینیک مینادنتال',
+          rows: [
+            { label: 'نوع سند', value: 'استرداد وجه', highlight: 'danger' },
+            { label: 'روش عودت', value: PAYMENT_METHOD_LABELS[walletMethod] },
+            { label: 'علت استرداد', value: walletReason.trim() || 'لغو / اضافه‌پرداختی' },
+          ],
+          totalAmount: walletAmount,
+          paidAmount: walletAmount,
+          balanceAmount: 0,
+        });
+      }
 
-    setWalletActionMode(null);
-    setWalletPatientId('');
-    setWalletMethod('');
-    setWalletAmount(0);
-    setWalletReason('');
-    triggerHaptic('success');
+      setWalletActionMode(null);
+      setWalletPatientId('');
+      setWalletMethod('');
+      setWalletAmount(0);
+      setWalletReason('');
+      triggerHaptic('success');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ثبت تراکنش کیف پول انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      walletLockRef.current = false;
+    }
   };
 
   /* ==================== 5. P&L & EXCEL EXPORT STATE ==================== */
@@ -1223,7 +1294,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       </span>
                       <div className="min-w-0">
                         <p className="font-black text-slate-900 truncate">{ent.partyName}</p>
-                        <p className="text-[11px] font-bold text-slate-400 truncate">
+                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
                           {ent.title} · {ent.method === 'check' ? 'چک' : PAYMENT_METHOD_LABELS[ent.method]}
                         </p>
                       </div>
@@ -1258,12 +1329,12 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <p className="text-xs font-black text-slate-900 truncate">
                           {sh.shiftName || sh.title} · {formatJalaliDisplay(sh.dueDateKey)}
                         </p>
-                        <p className="text-[11px] font-bold text-slate-400 truncate">
+                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
                           تحویل‌دهنده: {sh.patientName} · تحویل‌گیرنده: {sh.shiftHandoverTo || sh.doctorName}
                         </p>
                       </div>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                           variance === 0
                             ? 'bg-emerald-100 text-emerald-700'
                             : 'bg-rose-100 text-rose-700'
@@ -1308,7 +1379,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => void deleteFinancial(sh.id)}
+                            onClick={() => void handleDeleteFinancialRecord(sh.id, 'گزارش تحویل شیفت')}
                             className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1519,7 +1590,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => void handleMarkExpensePaid(f)}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black"
                                   >
                                     پرداخت شد
                                   </button>
@@ -1529,14 +1600,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
-                                      className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-black"
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10.5px] font-black"
                                     >
                                       ویرایش
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => void deleteFinancial(f.id)}
-                                      className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-black"
+                                      onClick={() => void handleDeleteFinancialRecord(f.id, 'هزینه ثابت')}
+                                      className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[10.5px] font-black"
                                     >
                                       حذف
                                     </button>
@@ -1610,14 +1681,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         })()}
                         <span className="truncate">{f.title}</span>
                       </h4>
-                      <p className="text-[11px] font-bold text-slate-400 truncate mt-0.5 tabular-nums">
+                      <p className="text-[10.5px] font-bold text-slate-400 truncate mt-0.5 tabular-nums">
                         {EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other']} ·{' '}
                         {formatJalaliDisplay(f.dueDateKey)}
                         {f.isRecurringExpense ? ' · ثابت ماهانه' : ''}
                       </p>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                         f.status === 'paid'
                           ? 'bg-emerald-100 text-emerald-700'
                           : 'bg-amber-100 text-amber-800'
@@ -1653,7 +1724,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => void deleteFinancial(f.id)}
+                            onClick={() => void handleDeleteFinancialRecord(f.id, 'ردیف هزینه مطب')}
                             className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1702,7 +1773,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         </p>
                       </div>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
+                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${
                           row.remaining === 0 && row.baseSalary > 0
                             ? 'bg-emerald-100 text-emerald-700'
                             : 'bg-amber-100 text-amber-800'
@@ -1748,7 +1819,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                     {row.payments.length > 0 && (
                       <div className="space-y-1 pt-1.5 border-t border-slate-100">
-                        <span className="block text-[11px] font-black text-slate-500">
+                        <span className="block text-[10px] font-black text-slate-500">
                           فیش‌های پرداخت‌شده این ماه ({toPersianDigits(row.payments.length)})
                         </span>
                         {row.payments.map((pf) => (
@@ -1758,7 +1829,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           >
                             <div className="min-w-0">
                               <span className="font-bold text-slate-700 truncate block">{pf.title}</span>
-                              <span className="text-[11px] font-bold text-slate-400">
+                              <span className="text-[10px] font-bold text-slate-400">
                                 {formatJalaliDisplay(pf.dueDateKey)}
                               </span>
                             </div>
@@ -1777,7 +1848,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => void deleteFinancial(pf.id)}
+                                    onClick={() => void handleDeleteFinancialRecord(pf.id, 'فیش حقوق')}
                                     className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
                                     aria-label="حذف فیش حقوق"
                                   >
@@ -1886,7 +1957,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <h4 className="text-xs font-black text-slate-900 truncate">{row.vendorName}</h4>
-                      <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
                         {row.vendorType === 'lab' ? 'لابراتوار پروتز' : 'فروشنده مواد و تجهیزات'} ·{' '}
                         {toPersianDigits(row.orderCount)} سفارش
                         {row.unpaidOrders > 0
@@ -1895,7 +1966,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       </p>
                     </div>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
+                      className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black shrink-0 ${
                         row.balanceDue === 0
                           ? 'bg-emerald-100 text-emerald-700'
                           : 'bg-rose-100 text-rose-700'
@@ -1972,7 +2043,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
                       {row.payments.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[11px] font-black text-emerald-700">
+                          <span className="block text-[10.5px] font-black text-emerald-700">
                             تاریخچه پرداخت‌ها و چک‌های خرج‌شده ({toPersianDigits(row.payments.length)})
                           </span>
                           {row.payments.map((pf) => {
@@ -1986,7 +2057,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   <span className="font-black text-slate-800 block truncate">
                                     {pf.title}
                                   </span>
-                                  <span className="text-[11px] font-bold text-slate-500 block truncate">
+                                  <span className="text-[10px] font-bold text-slate-500 block truncate">
                                     {formatJalaliDisplay(payDate)} ·{' '}
                                     {pf.kind === 'check'
                                       ? `خرج چک ${pf.checkNumber || ''}`
@@ -2012,7 +2083,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => void deleteFinancial(pf.id)}
+                                        onClick={() => void handleDeleteFinancialRecord(pf.id, 'سند پرداخت')}
                                         className="w-7 h-7 rounded-lg bg-white text-slate-500 hover:text-rose-600 border border-slate-200 flex items-center justify-center"
                                         aria-label="حذف پرداخت"
                                       >
@@ -2029,7 +2100,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                       {row.orders.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[11px] font-black text-slate-600">
+                          <span className="block text-[10.5px] font-black text-slate-600">
                             سفارش‌های ثبت‌شده با تاریخ ({toPersianDigits(row.orders.length)})
                           </span>
                           {row.orders.map((lo) => (
@@ -2041,7 +2112,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                 <span className="font-bold text-slate-800 block truncate">
                                   {lo.patientName} · {lo.workType}
                                 </span>
-                                <span className="text-[11px] font-bold text-slate-400">
+                                <span className="text-[10px] font-bold text-slate-400">
                                   ارسال: {formatJalaliDisplay(lo.sendDateKey || lo.dueDateKey)}
                                   {lo.paidDateKey
                                     ? ` · پرداخت: ${formatJalaliDisplay(lo.paidDateKey)}`
@@ -2053,7 +2124,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   {shortToman(lo.cost)}
                                 </strong>
                                 <span
-                                  className={`text-[11px] font-black ${
+                                  className={`text-[10px] font-black ${
                                     lo.paymentStatus === 'paid'
                                       ? 'text-emerald-600'
                                       : 'text-rose-600'
@@ -2069,7 +2140,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                       {row.purchaseOrders.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[11px] font-black text-slate-600">
+                          <span className="block text-[10.5px] font-black text-slate-600">
                             فاکتورهای خرید ({toPersianDigits(row.purchaseOrders.length)})
                           </span>
                           {row.purchaseOrders.map((po) => (
@@ -2081,7 +2152,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                 <span className="font-bold text-slate-800 block truncate">
                                   سفارش {po.orderNumber}
                                 </span>
-                                <span className="text-[11px] font-bold text-slate-400">
+                                <span className="text-[10px] font-bold text-slate-400">
                                   تاریخ: {formatJalaliDisplay(po.createdDateKey)}
                                 </span>
                               </div>
@@ -2219,14 +2290,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <h4 className="text-xs font-black text-slate-900 truncate">
                           {row.trt.patientName}
                         </h4>
-                        <p className="text-[11px] font-bold text-slate-400 truncate">
+                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
                           {row.trt.title} · {row.insurer}
                           {row.trt.insuranceBatchCode ? ` · کد ${row.trt.insuranceBatchCode}` : ''}
                         </p>
                       </div>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                         row.status === 'settled'
                           ? 'bg-emerald-100 text-emerald-700'
                           : row.status === 'submitted'
@@ -2373,7 +2444,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       <h4 className="text-xs font-black text-slate-900 truncate">
                         {row.patient.fullName}
                       </h4>
-                      <p className="text-[11px] font-bold text-slate-400 tabular-nums">
+                      <p className="text-[10.5px] font-bold text-slate-400 tabular-nums">
                         {toPersianDigits(row.patient.phone)}
                       </p>
                     </div>
@@ -2424,7 +2495,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 >
                   <div className="min-w-0">
                     <p className="font-black text-slate-900 truncate">{f.patientName}</p>
-                    <p className="text-[11px] font-bold text-slate-400 truncate">
+                    <p className="text-[10.5px] font-bold text-slate-400 truncate">
                       {f.title} · {formatJalaliDisplay(f.dueDateKey)}
                     </p>
                   </div>
@@ -2450,7 +2521,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => void deleteFinancial(f.id)}
+                          onClick={() => void handleDeleteFinancialRecord(f.id, 'تراکنش کیف پول')}
                           className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2632,6 +2703,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       <GlassBottomSheet
         open={shiftSheetOpen}
         onClose={() => setShiftSheetOpen(false)}
+        confirmOnClose={Boolean(shiftNotes.trim())}
         title="تحویل شیفت و بستن صندوق"
         subtitle={formatJalaliDisplay(regDateKey)}
         accentHex="#059669"
@@ -2751,6 +2823,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       <GlassBottomSheet
         open={expModalOpen}
         onClose={() => setExpModalOpen(false)}
+        confirmOnClose={Boolean(expTitle.trim() || expAmount > 0 || expNotes.trim())}
         title="ثبت هزینه مطب"
         accentHex="#E11D48"
         icon={<BarChart3 className="w-5 h-5" />}
@@ -2889,7 +2962,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     } ${selected ? 'ring-2 ring-offset-2 ring-slate-700 scale-110' : ''}`}
                     style={tag.id !== 'none' ? { backgroundColor: tag.hex } : undefined}
                   >
-                    {tag.id === 'none' && <span className="text-[11px] font-black text-slate-400">×</span>}
+                    {tag.id === 'none' && <span className="text-[10px] font-black text-slate-400">×</span>}
                   </button>
                 );
               })}
@@ -2910,6 +2983,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       <GlassBottomSheet
         open={Boolean(payrollTarget)}
         onClose={() => setPayrollTarget(null)}
+        confirmOnClose={Boolean(payAmount > 0 || payNote.trim())}
         title="ثبت فیش حقوق پرسنل"
         subtitle={payrollTarget?.name || ''}
         accentHex="#7C3AED"
@@ -2978,6 +3052,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       <GlassBottomSheet
         open={Boolean(settlingClaimTrt)}
         onClose={() => setSettlingClaimTrt(null)}
+        confirmOnClose={Boolean(claimPaidAmt > 0 || claimBatchCode.trim())}
         title="ثبت واریزی و کسورات بیمه"
         subtitle={settlingClaimTrt ? `${settlingClaimTrt.patientName} · ${settlingClaimTrt.title}` : ''}
         accentHex="#0284C7"
@@ -3109,6 +3184,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       <GlassBottomSheet
         open={walletActionMode !== null}
         onClose={() => setWalletActionMode(null)}
+        confirmOnClose={Boolean(walletAmount > 0 || walletReason.trim())}
         title={walletActionMode === 'refund' ? 'استرداد وجه به بیمار' : 'شارژ بستانکاری بیمار'}
         accentHex={walletActionMode === 'refund' ? '#E11D48' : '#059669'}
         icon={<Wallet className="w-5 h-5" />}
@@ -3199,6 +3275,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       <GlassBottomSheet
         open={Boolean(attModalStaff)}
         onClose={() => setAttModalStaff(null)}
+        confirmOnClose={Boolean(attModalStaff)}
         title="ثبت حضور و غیاب و اضافه‌کاری"
         subtitle={attModalStaff?.name}
         accentHex="#0284C7"
@@ -3313,6 +3390,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       <GlassBottomSheet
         open={Boolean(apSettleTarget)}
         onClose={() => setApSettleTarget(null)}
+        confirmOnClose={Boolean(apSettleAmount > 0)}
         title="تسویه حساب طرف‌حساب"
         subtitle={apSettleTarget?.vendorName}
         accentHex="#D97706"
@@ -3371,14 +3449,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     onClick={() =>
                       setApSettleAmount(Math.round(apSettleTarget.balanceDue / 2))
                     }
-                    className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-black"
                   >
                     ۵۰٪ مانده
                   </button>
                   <button
                     type="button"
                     onClick={() => setApSettleAmount(apSettleTarget.balanceDue)}
-                    className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[11px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-black"
                   >
                     کل مانده ({shortToman(apSettleTarget.balanceDue)})
                   </button>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -40,6 +40,7 @@ export const PublicCourierQrPortal: React.FC<PublicCourierQrPortalProps> = ({ tr
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [doneMessage, setDoneMessage] = useState('');
+  const submitLockRef = useRef(false);
 
   const loadOrder = () => {
     setLoading(true);
@@ -61,13 +62,14 @@ export const PublicCourierQrPortal: React.FC<PublicCourierQrPortalProps> = ({ tr
   }, [trackingCode]);
 
   const handleAction = async (action: 'dispatch_to_lab' | 'receive_at_clinic') => {
-    if (!order) return;
+    if (!order || submitLockRef.current) return;
     setSubmitError('');
     setDoneMessage('');
     if (order.requiresPin && !pin.trim()) {
       setSubmitError('لطفاً پین تحویل ۴ رقمی را وارد کنید.');
       return;
     }
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const res = await submitPublicLabHandover(trackingCode, {
@@ -86,6 +88,7 @@ export const PublicCourierQrPortal: React.FC<PublicCourierQrPortalProps> = ({ tr
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'خطا در ثبت وضعیت پیک');
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -169,7 +172,7 @@ export const PublicCourierQrPortal: React.FC<PublicCourierQrPortalProps> = ({ tr
           )}
 
           {submitError && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center gap-2">
+            <div role="alert" aria-live="assertive" className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{submitError}</span>
             </div>

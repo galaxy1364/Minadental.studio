@@ -1,4 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  clearIntakePortalDraft,
+  readIntakePortalDraft,
+  saveIntakePortalDraft,
+} from '../utils/clinicSyncHelpers';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -77,6 +82,9 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
   const [chiefComplaint, setChiefComplaint] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
+  const draftHydratedRef = useRef(false);
+  const [draftRestoredNotice, setDraftRestoredNotice] = useState(false);
   const [formError, setFormError] = useState('');
   const [submittedResult, setSubmittedResult] = useState<{
     fileNumber: string;
@@ -104,12 +112,99 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
     };
   }, [token]);
 
+  useEffect(() => {
+    if (!token || draftHydratedRef.current) return;
+    draftHydratedRef.current = true;
+    const saved = readIntakePortalDraft(token);
+    if (!saved) return;
+    const hasAnyData = Boolean(
+      saved.fullName ||
+        saved.phone ||
+        saved.nationalId ||
+        saved.allergiesText ||
+        saved.medications ||
+        saved.chiefComplaint ||
+        Object.values(saved.checklist).some(Boolean)
+    );
+    if (!hasAnyData) return;
+    if (saved.fullName) setFullName(saved.fullName);
+    if (saved.phone) setPhone(saved.phone);
+    if (saved.idType) setIdType(saved.idType);
+    if (saved.nationalId) setNationalId(saved.nationalId);
+    if (saved.gender) setGender(saved.gender);
+    if (saved.birthYear) setBirthYear(saved.birthYear);
+    if (saved.secondaryPhone) setSecondaryPhone(saved.secondaryPhone);
+    if (saved.address) setAddress(saved.address);
+    if (saved.baseInsurer) setBaseInsurer(saved.baseInsurer);
+    if (saved.supplementaryInsurer) setSupplementaryInsurer(saved.supplementaryInsurer);
+    if (saved.policyNumber) setPolicyNumber(saved.policyNumber);
+    if (saved.checklist) setChecklist(saved.checklist as PatientMedicalChecklist);
+    if (saved.allergiesText) setAllergiesText(saved.allergiesText);
+    if (saved.medications) setMedications(saved.medications);
+    if (saved.chiefComplaint) setChiefComplaint(saved.chiefComplaint);
+    setDraftRestoredNotice(true);
+  }, [token]);
+
+  useEffect(() => {
+    if (!token || !draftHydratedRef.current || submittedResult) return;
+    const hasAny = Boolean(
+      fullName.trim() ||
+        phone.trim() ||
+        nationalId.trim() ||
+        allergiesText.trim() ||
+        medications.trim() ||
+        chiefComplaint.trim() ||
+        Object.values(checklist).some(Boolean)
+    );
+    if (!hasAny) return;
+    const timer = window.setTimeout(() => {
+      saveIntakePortalDraft(token, {
+        fullName,
+        phone,
+        idType,
+        nationalId,
+        gender,
+        birthYear,
+        secondaryPhone,
+        address,
+        baseInsurer,
+        supplementaryInsurer,
+        policyNumber,
+        checklist: checklist as Record<string, boolean>,
+        allergiesText,
+        medications,
+        chiefComplaint,
+        savedAtIso: new Date().toISOString(),
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    token,
+    submittedResult,
+    fullName,
+    phone,
+    idType,
+    nationalId,
+    gender,
+    birthYear,
+    secondaryPhone,
+    address,
+    baseInsurer,
+    supplementaryInsurer,
+    policyNumber,
+    checklist,
+    allergiesText,
+    medications,
+    chiefComplaint,
+  ]);
+
   const toggleCheck = (key: keyof PatientMedicalChecklist) => {
     setChecklist((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || submitLockRef.current) return;
     setFormError('');
 
     const cleanName = fullName.trim();
@@ -152,6 +247,7 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
       ? toAsciiDigits(policyNumber).trim()
       : '';
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const res = await submitPublicIntakeByToken(token, {
@@ -173,6 +269,7 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
         medications: medications.trim() || undefined,
         chiefComplaint: chiefComplaint.trim() || undefined,
       });
+      clearIntakePortalDraft(token);
       setSubmittedResult({
         fileNumber: res.fileNumber,
         submittedAtIso: res.submittedAtIso,
@@ -180,6 +277,7 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'ثبت اطلاعات با خطا مواجه شد.');
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -313,6 +411,22 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
         className="max-w-lg mx-auto px-4 -mt-4 space-y-4"
         noValidate
       >
+        {draftRestoredNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-2xl bg-sky-50 border border-sky-200 px-3.5 py-2 text-xs font-extrabold text-sky-800 flex items-center justify-between gap-2"
+          >
+            <span>پیش‌نویس قبلی شما بازیابی شد.</span>
+            <button
+              type="button"
+              onClick={() => setDraftRestoredNotice(false)}
+              className="underline text-[11px]"
+            >
+              بستن
+            </button>
+          </div>
+        )}
         {/* Section 1: Identity */}
         <div className="bg-white rounded-3xl p-4 shadow-sm border border-slate-100 space-y-3">
           <div className="flex items-center justify-between">
@@ -592,7 +706,11 @@ export const PatientIntakePortal: React.FC<Props> = ({ token }) => {
         </div>
 
         {formError && (
-          <div className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-extrabold text-rose-700 flex items-center gap-2">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-extrabold text-rose-700 flex items-center gap-2"
+          >
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{formError}</span>
           </div>

@@ -1,6 +1,7 @@
 import { jalaliToGregorian, parseJalaliKey } from './jalali';
 import { triggerHaptic } from './haptics';
 import { toAsciiDigits } from './iranValidation';
+import { copyTextSafely } from './clipboard';
 
 export function isAppleDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -82,16 +83,11 @@ export async function shareClinicContent(opts: {
     }
   }
 
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(`${opts.title}\n${opts.text}`);
-      triggerHaptic('success');
-      return 'copied';
-    } catch {
-      return 'unsupported';
-    }
+  const copied = await copyTextSafely(`${opts.title}\n${opts.text}`);
+  if (copied) {
+    triggerHaptic('success');
+    return 'copied';
   }
-
   return 'unsupported';
 }
 

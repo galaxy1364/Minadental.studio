@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Check, Edit3, Plus, ScanBarcode, ShieldCheck, Trash2, X } from 'lucide-react';
 import { CustomImplantBrandSheet } from '../../components/CustomImplantBrandSheet';
+import { GlassBottomSheet } from '../../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../../components/JalaliDatePicker';
 import { PalmerBadge } from '../../components/PalmerBadge';
 import { RadioSelectField } from '../../components/RadioListPickerModal';
 import { TomanAmountInput } from '../../components/TomanAmountInput';
-import { StatCard } from '../../components/ui';
 import { MinaCard } from '../../components/UnifiedRecordCard';
-import { getAllImplantBrandPresets } from '../../data/implantCatalog';
+import {
+  getAllImplantAdjunctPresets,
+  getAllImplantBrandPresets,
+  ImplantAdjunctPriceOverrideMap,
+} from '../../data/implantCatalog';
 import type {
   CustomImplantBrand,
   ImplantCase,
@@ -50,7 +54,7 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
   onDeleteSessionPayment,
 }) => {
   const [editingSp, setEditingSp] = useState<{
-    implantId: string;
+    implant: ImplantCase;
     payment: ImplantSessionPayment;
   } | null>(null);
   const [spAmount, setSpAmount] = useState(0);
@@ -58,9 +62,13 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
   const [spMethod, setSpMethod] = useState<PaymentMethod>('pos');
   const [spStage, setSpStage] = useState<string>('surgery');
   const [spNotes, setSpNotes] = useState('');
+  const [spActionError, setSpActionError] = useState('');
+  const spActionLockRef = useRef(false);
 
   const startEditSp = (im: ImplantCase, sp: ImplantSessionPayment) => {
-    setEditingSp({ implantId: im.id, payment: sp });
+    triggerHaptic('selection');
+    setSpActionError('');
+    setEditingSp({ implant: im, payment: sp });
     setSpAmount(Math.round(sp.amount || 0));
     setSpDate(sp.dateKey || im.surgeryDateKey);
     setSpMethod((sp.paymentMethod || sp.method || 'pos') as PaymentMethod);
@@ -70,38 +78,57 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-        <StatCard
-          label="هزینه کل ایمپلنت‌ها"
-          value={shortToman(
-            implants.reduce(
-              (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPatientFee,
-              0
-            )
-          )}
-          tone="info"
-        />
-        <StatCard
-          label="دریافتی واقعی مطب"
-          value={shortToman(
-            implants.reduce(
-              (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPaidByPatient,
-              0
-            )
-          )}
-          tone="success"
-        />
-        <StatCard
-          label="مانده بدهی بیماران به مطب"
-          value={shortToman(
-            implants.reduce(
-              (s, im) =>
-                s + computeImplantCaseEconomics(im, doctorShareRules).remainingPatientBalance,
-              0
-            )
-          )}
-          tone="danger"
-        />
+      {spActionError && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-black text-rose-700 flex items-center justify-between gap-2"
+        >
+          <span>{spActionError}</span>
+          <button
+            type="button"
+            onClick={() => setSpActionError('')}
+            className="text-rose-500 hover:text-rose-700 shrink-0"
+            aria-label="بستن پیام خطا"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2 text-xs tabular-nums">
+        <div className="flex items-center justify-between">
+          <span className="font-bold text-slate-500">هزینه کل ایمپلنت‌ها</span>
+          <span className="font-black text-cyan-600">
+            {shortToman(
+              implants.reduce(
+                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPatientFee,
+                0
+              )
+            )}
+          </span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-bold text-slate-500">دریافتی واقعی مطب</span>
+          <span className="font-black text-emerald-600">
+            {shortToman(
+              implants.reduce(
+                (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPaidByPatient,
+                0
+              )
+            )}
+          </span>
+        </div>
+        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
+          <span className="font-bold text-slate-500">مانده بدهی بیماران به مطب</span>
+          <span className="font-black text-rose-600">
+            {shortToman(
+              implants.reduce(
+                (s, im) =>
+                  s + computeImplantCaseEconomics(im, doctorShareRules).remainingPatientBalance,
+                0
+              )
+            )}
+          </span>
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -186,88 +213,16 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                     {im.sessionPayments.map((sp) => {
                       const stageKey = sp.stageTag || sp.stage || 'surgery';
                       const methodKey = (sp.paymentMethod || sp.method || 'pos') as PaymentMethod;
-                      const isEditingThis =
-                        editingSp?.implantId === im.id && editingSp.payment.id === sp.id;
-                      if (isEditingThis && isAdminUser && onUpdateSessionPayment) {
-                        return (
-                          <div
-                            key={sp.id}
-                            className="rounded-xl bg-indigo-50/80 border border-indigo-200 p-2.5 space-y-2"
-                          >
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <TomanAmountInput value={spAmount} onChange={setSpAmount} label="مبلغ (تومان)" showReadableHint />
-                              <JalaliDatePicker modal compact value={spDate} onChange={setSpDate} label="تاریخ" />
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
-                              <RadioSelectField
-                                title="روش پرداخت"
-                                value={spMethod}
-                                accentHex="#4F46E5"
-                                stackLevel={2}
-                                className="w-full rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
-                                options={(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((mk) => ({
-                                  value: mk,
-                                  label: PAYMENT_METHOD_LABELS[mk],
-                                }))}
-                                onChange={(val) => setSpMethod(val as PaymentMethod)}
-                              />
-                              <RadioSelectField
-                                title="مرحله پرداخت"
-                                value={spStage}
-                                accentHex="#4F46E5"
-                                stackLevel={2}
-                                className="w-full rounded-xl bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 px-2.5 py-2 text-[11px] font-bold text-slate-900 dark:text-slate-100"
-                                options={IMPLANT_STEPS.map((st) => ({
-                                  value: st.id,
-                                  label: st.shortLabel,
-                                }))}
-                                onChange={(val) => setSpStage(val)}
-                              />
-                            </div>
-                            <input
-                              type="text"
-                              value={spNotes}
-                              onChange={(e) => setSpNotes(e.target.value)}
-                              placeholder="یادداشت پرداخت..."
-                              className="w-full rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold"
-                            />
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  if (spAmount <= 0) return;
-                                  await onUpdateSessionPayment(im, {
-                                    ...sp,
-                                    amount: Math.round(spAmount),
-                                    dateKey: spDate || sp.dateKey,
-                                    paymentMethod: spMethod,
-                                    method: spMethod,
-                                    stageTag: spStage as ImplantSessionPayment['stageTag'],
-                                    stage: spStage as ImplantSessionPayment['stage'],
-                                    note: spNotes.trim() || undefined,
-                                  });
-                                  setEditingSp(null);
-                                }}
-                                className="flex-1 h-8 rounded-xl bg-indigo-600 text-white text-[11px] font-black flex items-center justify-center gap-1"
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                                <span>ذخیره تغییر</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingSp(null)}
-                                className="h-8 px-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 text-[11px] font-black flex items-center justify-center"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
+                      const canEditRow = Boolean(isAdminUser && onUpdateSessionPayment);
                       return (
                         <div
                           key={sp.id}
-                          className="rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                          onClick={() => {
+                            if (canEditRow) startEditSp(im, sp);
+                          }}
+                          className={`rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums transition ${
+                            canEditRow ? 'cursor-pointer hover:border-indigo-300' : ''
+                          }`}
                         >
                           <span className="font-bold text-slate-700 truncate">
                             {IMPLANT_STEPS.find((s) => s.id === stageKey)?.shortLabel || stageKey} ·{' '}
@@ -280,8 +235,11 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                             {isAdminUser && onUpdateSessionPayment && (
                               <button
                                 type="button"
-                                onClick={() => startEditSp(im, sp)}
-                                className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  startEditSp(im, sp);
+                                }}
+                                className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
                                 aria-label="ویرایش پرداخت مرحله‌ای (مدیر)"
                                 title="ویرایش پرداخت مرحله‌ای (مدیر)"
                               >
@@ -291,8 +249,22 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                             {isAdminUser && onDeleteSessionPayment && (
                               <button
                                 type="button"
-                                onClick={() => void onDeleteSessionPayment(im, sp.id)}
-                                className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  if (spActionLockRef.current) return;
+                                  spActionLockRef.current = true;
+                                  setSpActionError('');
+                                  try {
+                                    await onDeleteSessionPayment(im, sp.id);
+                                  } catch (err) {
+                                    if (err instanceof Error && err.message === 'CANCELLED') return;
+                                    triggerHaptic('error');
+                                    setSpActionError('حذف پرداخت مرحله‌ای انجام نشد؛ دسترسی یا قفل رمز مدیر را بررسی کنید.');
+                                  } finally {
+                                    spActionLockRef.current = false;
+                                  }
+                                }}
+                                className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center"
                                 aria-label="حذف پرداخت مرحله‌ای (مدیر)"
                                 title="حذف پرداخت مرحله‌ای (مدیر)"
                               >
@@ -314,6 +286,115 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
           );
         })}
       </div>
+
+      {/* Focused Popup Editor for Session Payment (no confusing inline expansion) */}
+      <GlassBottomSheet
+        open={Boolean(editingSp && isAdminUser && onUpdateSessionPayment)}
+        onClose={() => setEditingSp(null)}
+        confirmOnClose={Boolean(editingSp && spAmount > 0)}
+        stackLevel={1}
+        title="ویرایش دریافتی مرحله‌ای"
+        subtitle={editingSp ? `${editingSp.implant.patientName} · ${editingSp.implant.brand}` : undefined}
+        accentHex="#4F46E5"
+        icon={<Edit3 className="w-5 h-5" />}
+        footer={
+          <div className="flex items-center gap-2 w-full">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!editingSp || !onUpdateSessionPayment || spAmount <= 0 || spActionLockRef.current) return;
+                spActionLockRef.current = true;
+                setSpActionError('');
+                try {
+                  await onUpdateSessionPayment(editingSp.implant, {
+                    ...editingSp.payment,
+                    amount: Math.round(spAmount),
+                    dateKey: spDate || editingSp.payment.dateKey,
+                    paymentMethod: spMethod,
+                    method: spMethod,
+                    stageTag: spStage as ImplantSessionPayment['stageTag'],
+                    stage: spStage as ImplantSessionPayment['stage'],
+                    note: spNotes.trim() || undefined,
+                  });
+                  triggerHaptic('success');
+                  setEditingSp(null);
+                } catch (err) {
+                  if (err instanceof Error && err.message === 'CANCELLED') return;
+                  triggerHaptic('error');
+                  setSpActionError('ذخیره تغییر پرداخت مرحله‌ای انجام نشد؛ دسترسی یا قفل رمز مدیر را بررسی کنید.');
+                } finally {
+                  spActionLockRef.current = false;
+                }
+              }}
+              className="flex-1 h-11 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-black flex items-center justify-center gap-1.5"
+            >
+              <Check className="w-4 h-4" />
+              <span>ذخیره تغییر</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingSp(null)}
+              className="h-11 px-4 rounded-2xl bg-white border border-slate-200 text-slate-700 text-sm font-black flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <TomanAmountInput
+            value={spAmount}
+            onChange={setSpAmount}
+            label="مبلغ دریافتی (تومان) — دستی"
+            showReadableHint
+          />
+          <JalaliDatePicker
+            modal
+            compact
+            value={spDate}
+            onChange={setSpDate}
+            label="تاریخ دریافت"
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <RadioSelectField
+              title="روش پرداخت"
+              value={spMethod}
+              accentHex="#4F46E5"
+              stackLevel={2}
+              className="w-full rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              options={(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((mk) => ({
+                value: mk,
+                label: PAYMENT_METHOD_LABELS[mk],
+              }))}
+              onChange={(val) => setSpMethod(val as PaymentMethod)}
+            />
+            <RadioSelectField
+              title="مرحله پرداخت"
+              value={spStage}
+              accentHex="#4F46E5"
+              stackLevel={2}
+              className="w-full rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              options={IMPLANT_STEPS.map((st) => ({
+                value: st.id,
+                label: st.shortLabel,
+              }))}
+              onChange={(val) => setSpStage(val)}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              یادداشت پرداخت (اختیاری)
+            </label>
+            <input
+              type="text"
+              value={spNotes}
+              onChange={(e) => setSpNotes(e.target.value)}
+              placeholder="یادداشت پرداخت..."
+              className="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs font-bold"
+            />
+          </div>
+        </div>
+      </GlassBottomSheet>
     </div>
   );
 };
@@ -332,6 +413,12 @@ interface ImplantBarcodesTabProps {
   customBrands?: CustomImplantBrand[];
   onSaveCustomBrand?: (brand: CustomImplantBrand) => Promise<void> | void;
   onDeleteCustomBrand?: (brandId: string) => Promise<void> | void;
+  adjunctOverrides?: ImplantAdjunctPriceOverrideMap;
+  onSaveAdjunctOverride?: (
+    presetId: string,
+    defaultPatientFee: number,
+    defaultLabCost?: number
+  ) => Promise<void> | void;
 }
 
 export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
@@ -348,9 +435,20 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
   customBrands = [],
   onSaveCustomBrand,
   onDeleteCustomBrand,
+  adjunctOverrides = {},
+  onSaveAdjunctOverride,
 }) => {
   const [brandManagerOpen, setBrandManagerOpen] = useState(false);
+  const [brandToEdit, setBrandToEdit] = useState<CustomImplantBrand | null>(null);
+  const [editingAdjunctId, setEditingAdjunctId] = useState<string | null>(null);
+  const [adjFeeDraft, setAdjFeeDraft] = useState(0);
+  const [adjLabDraft, setAdjLabDraft] = useState(0);
+  const [adjSaving, setAdjSaving] = useState(false);
   const allBrands = getAllImplantBrandPresets(customBrands);
+  const allAdjuncts = getAllImplantAdjunctPresets(adjunctOverrides);
+  const activeAdjunct = editingAdjunctId
+    ? allAdjuncts.find((a) => a.id === editingAdjunctId) || null
+    : null;
   const customBrandIds = new Set(customBrands.map((c) => c.id));
 
   // Group live fixture stock by Brand + Size so clinic sees exact remaining fixtures per brand & size
@@ -417,7 +515,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
             <span className="text-xs font-black text-indigo-950">
               موجودی لحظه‌ای فیکسچرها (برند و سایز)
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[11px] font-black tabular-nums">
+            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[10.5px] font-black tabular-nums">
               کل مانده: {toPersianDigits(implantStockByBrand.reduce((s, g) => s + g.totalQty, 0))} عدد
             </span>
           </div>
@@ -432,7 +530,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     {g.brand}
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${
                       g.lowStock
                         ? 'bg-rose-100 text-rose-700'
                         : 'bg-emerald-100 text-emerald-800'
@@ -445,7 +543,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   {g.sizes.map((sz) => (
                     <span
                       key={sz.size}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border tabular-nums ${
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border tabular-nums ${
                         sz.low
                           ? 'bg-amber-50 border-amber-200 text-amber-800'
                           : 'bg-white border-slate-200 text-slate-700'
@@ -547,7 +645,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     {im.extraUnits.map((ex) => (
                       <div
                         key={ex.id}
-                        className="rounded-lg bg-white border border-slate-200/70 px-2 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                        className="rounded-lg bg-white border border-slate-200/70 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <PalmerBadge code={ex.toothPalmer} accentHex="#0891B2" size="xs" />
@@ -556,7 +654,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                               {ex.brand || im.brand}
                             </span>
                             {(ex.doctorName || ex.surgeryDateKey) && (
-                              <span className="block text-[11px] font-bold text-slate-500 truncate">
+                              <span className="block text-[10px] font-bold text-slate-500 truncate">
                                 {[ex.doctorName, ex.surgeryDateKey ? formatJalaliDisplay(ex.surgeryDateKey) : '']
                                   .filter(Boolean)
                                   .join(' · ')}
@@ -580,19 +678,20 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
       <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="block text-xs font-black text-slate-800">
-            کاتالوگ فیکسچرها ({toPersianDigits(allBrands.length)} برند)
+            تعرفه و بارکد برندها ({toPersianDigits(allBrands.length)} برند)
           </span>
           {onSaveCustomBrand && (
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
+                setBrandToEdit(null);
                 setBrandManagerOpen(true);
               }}
-              className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
+              className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>تعریف برند جدید</span>
+              <span>برند جدید</span>
             </button>
           )}
         </div>
@@ -604,6 +703,27 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                 (inv.barcode && b.defaultBarcode && inv.barcode === b.defaultBarcode) ||
                 (inv.brand && inv.brand.toLowerCase() === b.brand.toLowerCase())
             );
+            const handleEditBrandPrice = () => {
+              triggerHaptic('selection');
+              setBrandToEdit({
+                id: isCustom ? b.id : `override-${b.id}`,
+                brand: b.brand,
+                country: b.country,
+                systemModel: b.systemModel,
+                defaultSize: b.defaultSize,
+                availableSizes: b.availableSizes,
+                defaultBarcode: b.defaultBarcode,
+                barcodePrefixes: b.barcodePrefixes,
+                defaultRefCode: b.defaultRefCode,
+                defaultLotNumber: b.defaultLotNumber,
+                defaultFixtureOwnerCost: b.defaultFixtureOwnerCost,
+                defaultSurgeryPatientFee: b.defaultSurgeryPatientFee,
+                defaultCrownPatientFee: b.defaultCrownPatientFee,
+                defaultLabCost: b.defaultLabCost,
+                defaultOsseoMonths: b.defaultOsseoMonths,
+              });
+              setBrandManagerOpen(true);
+            };
             return (
               <div
                 key={b.id}
@@ -617,51 +737,67 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-black text-slate-900 dir-ltr truncate">{b.brand}</span>
                     {isCustom && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[11px] font-black shrink-0">
-                        اختصاصی مطب
+                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-black shrink-0">
+                        تنظیم‌شده
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     {invMatch && (
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
                           invMatch.quantity <= invMatch.minQuantity
                             ? 'bg-rose-100 text-rose-700'
                             : 'bg-emerald-100 text-emerald-700'
                         }`}
                       >
-                        موجودی: {toPersianDigits(invMatch.quantity)} {invMatch.unit}
+                        {toPersianDigits(invMatch.quantity)}
                       </span>
+                    )}
+                    {onSaveCustomBrand && (
+                      <button
+                        type="button"
+                        onClick={handleEditBrandPrice}
+                        className="h-7 px-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>قیمت</span>
+                      </button>
                     )}
                     {canManageImplant && (
                       <button
                         type="button"
                         onClick={() => onQuickCreatePreset(b.brand)}
-                        className="h-7 px-2.5 rounded-lg bg-cyan-600 text-white text-[11px] font-black"
+                        className="h-7 px-2.5 rounded-lg bg-cyan-600 text-white text-[10.5px] font-black"
                       >
                         + ثبت
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="space-y-1 pt-1.5 border-t border-slate-200/60 text-[11px] tabular-nums">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-200/60 text-[10.5px] tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">بارکد / پیشوند</span>
-                    <span className="font-bold text-slate-700 dir-ltr truncate max-w-[190px]">
-                      {b.defaultBarcode || b.barcodePrefixes.join(', ')}
+                    <span className="font-bold text-slate-500">پکیج بیمار</span>
+                    <span className="font-black text-cyan-700">
+                      {shortToman(b.defaultSurgeryPatientFee)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">هزینه فیکسچر (با مطب)</span>
+                    <span className="font-bold text-slate-500">فیکسچر مطب</span>
                     <span className="font-black text-amber-700">
                       {shortToman(b.defaultFixtureOwnerCost)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">تعرفه جراحی</span>
-                    <span className="font-black text-cyan-700">
-                      {shortToman(b.defaultSurgeryPatientFee)}
+                    <span className="font-bold text-slate-500">روکش</span>
+                    <span className="font-black text-violet-700">
+                      {shortToman(b.defaultCrownPatientFee)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-500">لابراتوار</span>
+                    <span className="font-black text-pink-700">
+                      {shortToman(b.defaultLabCost)}
                     </span>
                   </div>
                 </div>
@@ -671,16 +807,125 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
         </div>
       </div>
 
+      {/* Unified Adjunct / Biomaterial / Component Price Catalog */}
+      {onSaveAdjunctOverride && (
+        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+          <span className="block text-xs font-black text-slate-800">
+            تعرفه قطعات و مواد ({toPersianDigits(allAdjuncts.length)} مورد)
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {allAdjuncts.map((adj) => {
+              const isOverridden = Boolean(adjunctOverrides[adj.id]);
+              return (
+                <button
+                  key={adj.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setEditingAdjunctId(adj.id);
+                    setAdjFeeDraft(adj.defaultPatientFee);
+                    setAdjLabDraft(adj.defaultLabCost || 0);
+                  }}
+                  className={`w-full rounded-2xl border p-2.5 flex items-center justify-between gap-2 text-right transition active:scale-[0.99] ${
+                    isOverridden
+                      ? 'bg-emerald-50/60 border-emerald-200'
+                      : 'bg-slate-50 border-slate-200/80'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="block text-xs font-black text-slate-900 truncate">
+                      {adj.shortTitle}
+                    </span>
+                    <span className="block text-[10.5px] font-bold text-slate-500 tabular-nums">
+                      {adj.unit}
+                      {isOverridden ? ' · تنظیم‌شده' : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-black text-cyan-700 tabular-nums">
+                      {shortToman(adj.defaultPatientFee)}
+                    </span>
+                    <Edit3 className="w-3.5 h-3.5 text-slate-400" />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {onSaveCustomBrand && onDeleteCustomBrand && (
         <CustomImplantBrandSheet
           open={brandManagerOpen}
-          onClose={() => setBrandManagerOpen(false)}
+          onClose={() => {
+            setBrandManagerOpen(false);
+            setBrandToEdit(null);
+          }}
           stackLevel={1}
           customBrands={customBrands}
+          initialBrandToEdit={brandToEdit}
           onSaveBrand={onSaveCustomBrand}
           onDeleteBrand={onDeleteCustomBrand}
         />
       )}
+
+      {/* Adjunct Component Price Editor Popup */}
+      <GlassBottomSheet
+        open={Boolean(activeAdjunct)}
+        onClose={() => setEditingAdjunctId(null)}
+        confirmOnClose={Boolean(activeAdjunct)}
+        stackLevel={1}
+        compactHeight
+        title="ویرایش تعرفه واحد"
+        subtitle={activeAdjunct?.title}
+        accentHex="#06B6D4"
+        footer={
+          <button
+            type="button"
+            disabled={adjSaving || !activeAdjunct}
+            onClick={async () => {
+              if (!activeAdjunct || !onSaveAdjunctOverride) return;
+              setAdjSaving(true);
+              try {
+                await onSaveAdjunctOverride(
+                  activeAdjunct.id,
+                  Math.max(0, Math.round(adjFeeDraft)),
+                  activeAdjunct.category === 'prosthetic_stage'
+                    ? Math.max(0, Math.round(adjLabDraft))
+                    : undefined
+                );
+                triggerHaptic('success');
+                setEditingAdjunctId(null);
+              } finally {
+                setAdjSaving(false);
+              }
+            }}
+            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md transition"
+          >
+            {adjSaving ? 'در حال ذخیره...' : 'ذخیره در کل مطب'}
+          </button>
+        }
+      >
+        {activeAdjunct && (
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+            <TomanAmountInput
+              label={`تعرفه بیمار (هر ${activeAdjunct.unit})`}
+              value={adjFeeDraft}
+              onChange={setAdjFeeDraft}
+              showReadableHint
+              inputClassName="bg-slate-50 border-cyan-200 text-sm"
+            />
+            {activeAdjunct.category === 'prosthetic_stage' && (
+              <TomanAmountInput
+                label="هزینه لابراتوار پیش‌فرض (تومان)"
+                value={adjLabDraft}
+                onChange={setAdjLabDraft}
+                inputClassName="bg-slate-50 border-pink-200 text-xs"
+              />
+            )}
+          </div>
+        )}
+      </GlassBottomSheet>
     </div>
   );
 };
@@ -828,27 +1073,20 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
                   {perDocList.map((d) => (
                     <div
                       key={d.doctorName}
-                      className="rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/60 px-3 py-2 space-y-1 text-[11px] tabular-nums"
+                      className="rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-3 py-2 space-y-1 text-[11px] tabular-nums"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-black text-slate-900 dark:text-slate-100">
-                          {d.doctorName}
-                        </span>
-                        <span className="font-black text-emerald-700 dark:text-emerald-300 shrink-0">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-slate-900">{d.doctorName}</span>
+                        <span className="font-black text-emerald-700">
                           سهم: {shortToman(d.doctorShare)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                        <span>کارکرد انجام‌شده (سرپرست)</span>
+                      <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500">
+                        <span>کارکرد انجام‌شده</span>
                         <span>{shortToman(d.grossRevenue)}</span>
                       </div>
-                      {d.stagesSummary.length > 0 && (
-                        <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
-                          مراحل: {d.stagesSummary.join(' · ')}
-                        </p>
-                      )}
                       {d.labDeduction > 0 && (
-                        <div className="flex items-center justify-between text-[11px] font-bold text-pink-600 dark:text-pink-400">
+                        <div className="flex items-center justify-between text-[10.5px] font-bold text-pink-600">
                           <span>کسر لابراتوار</span>
                           <span>{shortToman(d.labDeduction)}</span>
                         </div>

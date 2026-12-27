@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { getSavedToothMood, ToothMood } from '../utils/clinicMood';
+import { copyTextSafely } from '../utils/clipboard';
 import {
   activateAllPhoneCapabilities,
   inspectPhoneCapabilitiesStatus,
@@ -403,17 +404,8 @@ export const PWAInstallAutoModal: React.FC = () => {
 
   const handleCopyDirectPhoneLink = async () => {
     const url = window.location.href;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiedDirectLink(true);
-      window.setTimeout(() => setCopiedDirectLink(false), 2600);
-    } catch {
-      const input = document.createElement('input');
-      input.value = url;
-      document.body.appendChild(input);
-      input.select();
-      document.execCommand('copy');
-      document.body.removeChild(input);
+    const copied = await copyTextSafely(url);
+    if (copied) {
       setCopiedDirectLink(true);
       window.setTimeout(() => setCopiedDirectLink(false), 2600);
     }
@@ -495,7 +487,7 @@ export const PWAInstallAutoModal: React.FC = () => {
       {!isInstalled && bannerVisible && !open && !phoneSetupOpen && (
         <div
           dir="rtl"
-          className="fixed bottom-24 inset-x-3 z-[65] mx-auto max-w-md rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-violet-200 dark:border-violet-800/80 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5"
+          className="fixed bottom-24 inset-x-3 z-[40] mx-auto max-w-md rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-violet-200 dark:border-violet-800/80 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <ExpressiveToothMascot

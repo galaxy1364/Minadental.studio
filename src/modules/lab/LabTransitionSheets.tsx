@@ -39,6 +39,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
     <GlassBottomSheet
       open={Boolean(stageMoveModal)}
       onClose={() => setStageMoveModal(null)}
+      confirmOnClose={Boolean(stageMoveModal?.checkedItems.some(Boolean))}
       title={
         stageMoveModal
           ? `تأیید دو مرحله‌ای: ${stageMoveModal.targetStep.label}`
@@ -247,6 +248,7 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
     <GlassBottomSheet
       open={Boolean(remakeOrder)}
       onClose={onClose}
+      confirmOnClose={Boolean(remakeOrder)}
       title={remakeOrder ? `برگشت جهت اصلاح — ${remakeOrder.patientName}` : 'برگشت جهت اصلاح'}
       subtitle={remakeOrder ? `${remakeOrder.workType} · ${remakeOrder.labName}` : undefined}
       accentHex="#F59E0B"

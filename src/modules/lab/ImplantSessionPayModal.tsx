@@ -101,6 +101,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
     <GlassBottomSheet
       open={Boolean(targetCase)}
       onClose={onClose}
+      confirmOnClose={Boolean(amount > 0 || note.trim() || checkNumber.trim() || sayadiId.trim())}
       title="ثبت دریافتی"
       accentHex="#10B981"
       icon={<Wallet className="w-5 h-5" aria-hidden="true" />}

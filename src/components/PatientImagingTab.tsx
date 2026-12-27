@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { secureRandomToken } from '../utils/secureId';
+import React, { useEffect, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
 import {
   Camera,
   Columns2,
@@ -9,9 +9,11 @@ import {
   ImagePlus,
   Images,
   Layers,
+  RefreshCw,
   Scan,
   Sparkles,
   Trash2,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -94,6 +96,9 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
     readLocalAttachmentsFallback(patient.id)
   );
   const [loading, setLoading] = useState(false);
+  const [offlineFallback, setOfflineFallback] = useState(false);
+  const [reloadSeq, setReloadSeq] = useState(0);
+  const saveLockRef = useRef(false);
   const [filterCat, setFilterCat] = useState<'all' | PatientAttachmentCategory>('all');
   const [showUpload, setShowUpload] = useState(false);
   const [previewItem, setPreviewItem] = useState<PatientAttachment | null>(null);
@@ -146,16 +151,22 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
         });
       }
     });
-    if (!cloudConnected || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    if (!cloudConnected || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      setOfflineFallback(true);
+      return;
+    }
     setLoading(true);
+    setOfflineFallback(false);
     fetchPatientAttachmentsSql(patient.id)
       .then((res) => {
         if (!active) return;
         setItems(res);
+        setOfflineFallback(false);
         writeLocalAttachmentsFallback(patient.id, res);
         void idbSavePatientAttachmentsLocal(patient.id, res);
       })
       .catch((err) => {
+        if (active) setOfflineFallback(true);
         console.warn('[imaging] attachment fetch failed; using local cache:', err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
@@ -164,7 +175,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
     return () => {
       active = false;
     };
-  }, [patient.id, cloudConnected]);
+  }, [patient.id, cloudConnected, reloadSeq]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -187,17 +198,19 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saveLockRef.current) return;
     if (!dataUrl) {
       setErrorMsg('ابتدا تصویر یا گرافی را انتخاب کنید یا با دوربین عکس بگیرید.');
       return;
     }
+    saveLockRef.current = true;
     setBusy(true);
     setErrorMsg('');
     const existingAtt = editingAttachmentId
       ? items.find((x) => x.id === editingAttachmentId)
       : undefined;
     const record: PatientAttachment = {
-      id: existingAtt?.id || `att_${Date.now()}_${secureRandomToken(8)}`,
+      id: existingAtt?.id || securePrefixedId('att', 10),
       patientId: patient.id,
       patientName: patient.fullName,
       category: cat,
@@ -245,6 +258,7 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ذخیره تصویر ناموفق بود.');
     } finally {
+      saveLockRef.current = false;
       setBusy(false);
     }
   };
@@ -293,6 +307,28 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
           archive: items.length,
         }}
       />
+
+      {offlineFallback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 font-bold min-w-0">
+            <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>در حال نمایش نسخه آفلاین / کش‌شده — ممکن است تصاویر جدید سرور هنوز دریافت نشده باشند.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadSeq((n) => n + 1)}
+            disabled={loading}
+            className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-100 text-[11px] font-black flex items-center gap-1 shrink-0"
+          >
+            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>تلاش مجدد</span>
+          </button>
+        </div>
+      )}
 
       {/* Header Row */}
       <div className="space-y-2">
@@ -393,7 +429,11 @@ export const PatientImagingTab: React.FC<PatientImagingTabProps> = ({
       </div>
 
       {errorMsg && (
-        <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-extrabold text-rose-700">
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-extrabold text-rose-700"
+        >
           {errorMsg}
         </div>
       )}

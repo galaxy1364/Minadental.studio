@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { secureRandomToken } from '../utils/secureId';
+import React, { useMemo, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
 import {
   AlertTriangle,
   Building2,
@@ -150,8 +150,11 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
     [bankAccounts, financials, implants, bankPeriod, bankDateKey, bankYear, bankMonth]
   );
 
+  const bankSaveLockRef = useRef(false);
+
   const handleSaveBankAccount = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (bankSaveLockRef.current) return;
     if (!accLabel.trim() || !accKind || !accBankName.trim()) {
       onFeedback('لطفاً عنوان، نوع حساب و نام بانک را انتخاب و تکمیل کنید.');
       return;
@@ -162,7 +165,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       return;
     }
     const entry: ClinicBankAccount = {
-      id: editingBankId || `acc_${Date.now()}_${secureRandomToken(8)}`,
+      id: editingBankId || securePrefixedId('acc', 10),
       label: accLabel.trim(),
       bankName: accBankName.trim(),
       kind: accKind,
@@ -174,26 +177,35 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
     const nextAccounts = editingBankId
       ? bankAccounts.map((a) => (a.id === editingBankId ? entry : a))
       : [...bankAccounts, entry];
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        bankAccounts: nextAccounts,
-      },
-    });
-    setEditingBankId(null);
-    setAccLabel('');
-    setAccBankName('');
-    setAccKind('');
-    setAccTerminalId('');
-    setAccCardLast4('');
-    setAccSheba('');
-    setBankModalOpen(false);
-    triggerHaptic('success');
-    onFeedback(
-      editingBankId
-        ? `حساب / کارتخوان «${entry.label}» توسط مدیر ویرایش شد.`
-        : `حساب / کارتخوان «${entry.label}» ذخیره شد.`
-    );
+    bankSaveLockRef.current = true;
+    try {
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          bankAccounts: nextAccounts,
+        },
+      });
+      setEditingBankId(null);
+      setAccLabel('');
+      setAccBankName('');
+      setAccKind('');
+      setAccTerminalId('');
+      setAccCardLast4('');
+      setAccSheba('');
+      setBankModalOpen(false);
+      triggerHaptic('success');
+      onFeedback(
+        editingBankId
+          ? `حساب / کارتخوان «${entry.label}» توسط مدیر ویرایش شد.`
+          : `حساب / کارتخوان «${entry.label}» ذخیره شد.`
+      );
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ذخیره حساب / کارتخوان انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      bankSaveLockRef.current = false;
+    }
   };
 
   const handleDeleteBankAccount = async (id: string) => {
@@ -551,6 +563,8 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             setBankModalOpen(false);
             setEditingBankId(null);
           }}
+          confirmOnClose={Boolean(accLabel.trim() || accBankName.trim() || accSheba.trim())}
+          confirmCloseMessage="اطلاعات حساب بانکی هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
           title={editingBankId ? 'ویرایش کارتخوان / حساب بانکی (مدیر)' : 'افزودن کارتخوان / حساب بانکی'}
           accentHex="#0284C7"
           icon={<Landmark className="w-5 h-5" />}

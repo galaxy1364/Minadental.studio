@@ -34,17 +34,17 @@ import {
   DEMO_SEED_IDS,
   isDemoSeedPatient,
 } from '../data/defaultClinicData';
-import { setCustomImplantBrandsCache } from '../data/implantCatalog';
 import {
-  checkAppointmentDomainRules,
-  validateAppointmentMandatoryFields,
-  validateFinancialDomainRules,
-  validateImplantDomainRules,
-  validateInventoryDomainRules,
-  validateLabOrderDomainRules,
-  validatePatientDomainRules,
-  validateTreatmentDomainRules,
-} from '../domain/clinicRules';
+  setCustomImplantBrandsCache,
+  setImplantAdjunctOverridesCache,
+} from '../data/implantCatalog';
+import {
+  mergeImplantAdjunctOverrides,
+  mergePrescriptionHistories,
+  mergeRecordColorTags,
+  mergeSentReminderIds,
+} from '../utils/clinicSyncHelpers';
+import { checkAppointmentDomainRules, validateFinancialDomainRules } from '../domain/clinicRules';
 import {
   detectAppointmentRadiographyRequirement,
   formatRadiographyDaysLeftLabel,
@@ -53,6 +53,7 @@ import {
 } from '../domain/radiographyReminders';
 import {
   Appointment,
+  AutoBackupStatus,
   ClinicBackup,
   ClinicBookingSettings,
   ClinicCampaignRecord,
@@ -85,7 +86,6 @@ import {
   Treatment,
 } from '../types/clinic';
 import {
-  idbBlockOutboxItem,
   idbEnqueueOutbox,
   idbLookupCallerByPhone,
   idbReadBackups,
@@ -97,6 +97,7 @@ import {
   idbReadSnapshot,
   idbUpsertConflict,
   idbUpsertPatientsLocalCache,
+  idbRemovePatientLocalCache,
   idbWriteBackups,
   idbWriteSnapshot,
   normalizePhoneSuffixKey,
@@ -120,8 +121,9 @@ import {
   setMemoryDeleteUnlockToken,
   verifyDeletePasscodeClient,
 } from '../utils/securityLock';
-import { secureRandomToken } from '../utils/secureId';
+import { securePrefixedId, secureRandomToken } from '../utils/secureId';
 import {
+  hydrateRecordColorTagsFromServer,
   recordSmartWork,
   recordSubmissionFingerprint,
 } from '../utils/smartWorkflowTracker';
@@ -168,6 +170,7 @@ import {
 import {
   dispatchGlobalReminders,
   ensureAlwaysOnPhoneWatchdog,
+  hydrateSentReminderLogFromServer,
   syncClinicRemindersToPushServer,
 } from '../utils/globalReminders';
 import { buildLivePhoneWidgetPayload, computeClinicMood, syncPhoneHomeWidgets } from '../utils/clinicMood';
@@ -214,6 +217,40 @@ function mergeById<T extends { id: string }>(existing: T[], incoming: T[]): T[] 
   existing.forEach((item) => map.set(item.id, item));
   incoming.forEach((item) => map.set(item.id, item));
   return Array.from(map.values());
+}
+
+function computeFastChecksum(input: string): string {
+  let h1 = 0xdeadbeef ^ input.length;
+  let h2 = 0x41c6ce57 ^ input.length;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}-${input.length}`;
+}
+
+function trimBackupsPreservingManual(list: ClinicBackup[], maxTotal = 25): ClinicBackup[] {
+  if (list.length <= maxTotal) return list;
+  const kept: ClinicBackup[] = [];
+  const manualPool: ClinicBackup[] = [];
+  const autoPool: ClinicBackup[] = [];
+  for (const item of list) {
+    if (item.id.startsWith('bkp-local-auto-')) {
+      autoPool.push(item);
+    } else {
+      manualPool.push(item);
+    }
+  }
+  const keepManual = manualPool.slice(0, Math.min(12, maxTotal));
+  const keepAuto = autoPool.slice(0, Math.max(0, maxTotal - keepManual.length));
+  const keepSet = new Set<string>([...keepManual.map((b) => b.id), ...keepAuto.map((b) => b.id)]);
+  for (const item of list) {
+    if (keepSet.has(item.id)) kept.push(item);
+  }
+  return kept.slice(0, maxTotal);
 }
 
 export interface PatientDebtSummary {
@@ -269,6 +306,8 @@ interface ClinicContextValue {
   driveConnected: boolean;
   driveFiles: GoogleDriveBackupFile[];
   driveBusy: boolean;
+  autoBackupStatus: AutoBackupStatus;
+  refreshAutoBackupStatus: () => Promise<void>;
   clinicName: string;
   services: ServiceCatalogItem[];
   labs: LabCatalogItem[];
@@ -583,6 +622,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [driveConnected, setDriveConnected] = useState(false);
   const [driveFiles, setDriveFiles] = useState<GoogleDriveBackupFile[]>([]);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [autoBackupStatus, setAutoBackupStatus] = useState<AutoBackupStatus>({
+    enabled: initial.reminderPrefs?.autoBackupOnChange !== false,
+    local: { ok: true, lastAtIso: null, count: 0 },
+    cloud: { ok: false, lastAtIso: null, totalBackups: 0, autoSaveCount: 0 },
+    drive: { connected: false, syncing: false, pending: false, lastAtIso: null },
+  });
+  const lastLocalAutoHashRef = useRef<string>('');
+  const lastDriveAutoHashRef = useRef<string>('');
+  const autoBackupSeededRef = useRef<boolean>(false);
+  const driveAutoInFlightRef = useRef<boolean>(false);
+  const driveAutoPendingRef = useRef<boolean>(false);
   const lastPatientDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
   const sqlPatientsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlTreatmentsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
@@ -1019,7 +1069,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         idbReadConflicts(),
       ]);
       if (!mounted) return;
-      if (idbQueue.length > 0) setPendingOutboxCount(idbQueue.length);
+      if (idbQueue.length > 0) {
+        const outboxSummary = summarizeOutboxItems(idbQueue);
+        setPendingOutboxCount(outboxSummary.pending);
+        setBlockedOutboxCount(outboxSummary.blocked);
+      }
       if (idbConf.length > 0) setSyncConflicts(idbConf);
       if (idbSnap && !cloudSyncedRef.current) {
         setClinicName(idbSnap.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال');
@@ -1056,7 +1110,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         if (ev.data?.type === 'outbox_flushed') {
           void idbReadOutbox().then((q) => {
-            if (mounted) setPendingOutboxCount(q.length);
+            if (mounted) {
+              const outboxSummary = summarizeOutboxItems(q);
+              setPendingOutboxCount(outboxSummary.pending);
+              setBlockedOutboxCount(outboxSummary.blocked);
+            }
           });
           if (pollSyncRef.current) void pollSyncRef.current();
           return;
@@ -1107,10 +1165,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const latestSnapshotRef = useRef<ClinicSnapshotPayload | null>(null);
 
-  // Keep custom implant brand catalog synchronized globally for live barcode scanner auto-detection
+  // Keep custom implant brand catalog & adjunct price overrides synchronized globally
   useEffect(() => {
     setCustomImplantBrandsCache(reminderPrefs.customImplantBrands ?? []);
   }, [reminderPrefs.customImplantBrands]);
+
+  useEffect(() => {
+    if (reminderPrefs.implantAdjunctPriceOverrides) {
+      setImplantAdjunctOverridesCache(reminderPrefs.implantAdjunctPriceOverrides);
+    }
+  }, [reminderPrefs.implantAdjunctPriceOverrides]);
 
   // Flush latest clinic snapshot immediately when mobile browser backgrounds or closes
   useEffect(() => {
@@ -1183,7 +1247,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!idbHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      void idbWriteBackups(backups.slice(0, 25));
+      void idbWriteBackups(trimBackupsPreservingManual(backups, 25));
     }, 300);
     return () => window.clearTimeout(timer);
   }, [backups]);
@@ -1911,6 +1975,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (boot.services?.length) setServices(boot.services);
       if (boot.labs?.length) setLabs(boot.labs);
       if (boot.reminderPrefs) {
+        hydrateRecordColorTagsFromServer(boot.reminderPrefs.recordColorTags);
+        hydrateSentReminderLogFromServer(boot.reminderPrefs.sentReminderLog);
         setReminderPrefs((prev) => {
           const mergedBrandsMap = new Map<string, NonNullable<typeof prev.customImplantBrands>[number]>();
           for (const b of prev.customImplantBrands ?? []) {
@@ -1922,6 +1988,23 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           return {
             ...boot.reminderPrefs,
             customImplantBrands: Array.from(mergedBrandsMap.values()),
+            implantAdjunctPriceOverrides: mergeImplantAdjunctOverrides(
+              boot.reminderPrefs.implantAdjunctPriceOverrides,
+              prev.implantAdjunctPriceOverrides
+            ),
+            recordColorTags: mergeRecordColorTags(
+              boot.reminderPrefs.recordColorTags,
+              prev.recordColorTags
+            ),
+            sentReminderLog: mergeSentReminderIds(
+              getTodayJalaliKey(),
+              boot.reminderPrefs.sentReminderLog,
+              prev.sentReminderLog
+            ),
+            rxHistoryByPatient: mergePrescriptionHistories(
+              prev.rxHistoryByPatient,
+              boot.reminderPrefs.rxHistoryByPatient
+            ),
             securityLock: {
               ...boot.reminderPrefs.securityLock,
               deletePasswordHash: prev.securityLock?.deletePasswordHash,
@@ -2105,7 +2188,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     const runFlush = (async () => {
       const queued = await idbReadOutbox();
-      setPendingOutboxCount(queued.length);
+      const initialSummary = summarizeOutboxItems(queued);
+      setPendingOutboxCount(initialSummary.pending);
+      setBlockedOutboxCount(initialSummary.blocked);
       if (!queued.length) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
@@ -2119,7 +2204,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       let flushedAny = false;
       for (const item of ordered) {
-        if (item.blockedReason) continue;
         const idemKey = item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`;
         try {
           if (item.method === 'UPSERT' && item.entityType) {
@@ -2152,13 +2236,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               idemKey
             );
           } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
-            await deleteSqlEntity(
-              item.entityType,
-              item.entityId,
-              undefined,
-              idemKey,
-              'بایگانی رکورد از صف آفلاین توسط مدیر کلینیک'
-            );
+            await deleteSqlEntity(item.entityType, item.entityId, undefined, idemKey);
           }
           await idbRemoveOutboxItem(item.id);
           flushedAny = true;
@@ -2181,10 +2259,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             flushedAny = true;
             showSecurityAlert('تعارض همگام‌سازی آفلاین ثبت شد — صندوق تعارض را بررسی کنید.');
           } else if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
-            await idbBlockOutboxItem(
-              item,
-              err instanceof SqlDeleteLockedError ? 'delete_locked' : 'forbidden'
-            );
+            await idbRemoveOutboxItem(item.id);
+            flushedAny = true;
             showSecurityAlert(err.message);
           } else {
             break;
@@ -2192,9 +2268,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
       const remaining = await idbReadOutbox();
-      const summary = summarizeOutboxItems(remaining);
-      setPendingOutboxCount(summary.pending);
-      setBlockedOutboxCount(summary.blocked);
+      const remainingSummary = summarizeOutboxItems(remaining);
+      setPendingOutboxCount(remainingSummary.pending);
+      setBlockedOutboxCount(remainingSummary.blocked);
       if (flushedAny) {
         syncChannelRef.current?.postMessage({ type: 'outbox_flushed' });
       }
@@ -3199,7 +3275,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           void refreshOutboxCount();
         } else {
           try {
-            const rev = await deleteSqlEntity(sqlType, id, undefined, undefined, 'بایگانی رکورد توسط مدیر کلینیک');
+            const rev = await deleteSqlEntity(sqlType, id);
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
@@ -3263,15 +3339,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdByUid: existing?.createdByUid ?? firebaseUser?.uid ?? 'local',
       };
 
-      const patValidation = validatePatientDomainRules({
-        fullName: record.fullName,
-        phone: record.phone,
-        nationalId: record.nationalId,
-      });
-      if (!patValidation.ok) {
-        throw new Error(`INVALID_PATIENT_DATA: ${patValidation.message}`);
-      }
-
       const fields: PreviewFieldItem[] = [
         {
           label: 'نام و نام خانوادگی',
@@ -3323,11 +3390,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (writeResult === 'conflict' || writeResult === 'forbidden') {
         if (isNew) {
           setPatients((prev) => prev.filter((x) => x.id !== record.id));
+          void idbRemovePatientLocalCache(record.id);
           if (typeof totalCloudPatients === 'number') {
             setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
           }
         } else if (existing) {
           setPatients((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
+          void idbUpsertPatientsLocalCache([existing]);
         }
         throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
@@ -3413,19 +3482,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       // Shared isomorphic domain invariant (identical to PostgreSQL server rule):
-      // enforces mandatory fields, valid Jalali date/time, single active appointment per patient per day, and doctor/unit conflict checks
-      const aptMandatory = validateAppointmentMandatoryFields({
-        patientName: record.patientName,
-        patientPhone: record.patientPhone,
-        doctorName: record.doctorName,
-        unitName: record.unitName,
-        dateKey: record.dateKey,
-        time: record.time,
-        status: record.status,
-      });
-      if (!aptMandatory.ok) {
-        throw new Error(`INVALID_APPOINTMENT_MANDATORY: ${aptMandatory.message}`);
-      }
+      // enforces valid Jalali date/time, single active appointment per patient per day, and doctor/unit conflict checks
       const sameDayList = appointments.filter((a) => a.dateKey === record.dateKey);
       const domainCheck = checkAppointmentDomainRules(record, sameDayList);
       if (!domainCheck.ok && domainCheck.code === 'CONFLICT_PATIENT_SAME_DAY') {
@@ -3627,14 +3684,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               recordedByRole: prevItem?.recordedByRole ?? input.recordedByRole ?? activeStaff.role,
               recordedAtIso: prevItem?.recordedAtIso ?? input.recordedAtIso ?? new Date().toISOString(),
             };
-
-      const trtValidation = validateTreatmentDomainRules(effectiveRecord, {
-        isAdmin: isAdminUser || hasPermission('edit_locked_prices'),
-        maxSecretaryDiscountPercent: 10,
-      });
-      if (!trtValidation.ok) {
-        throw new Error(`${trtValidation.code}: ${trtValidation.message}`);
-      }
 
       const trtStatusLabels: Record<Treatment['status'], string> = {
         planned: 'طرح درمان',
@@ -3855,10 +3904,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: input.id ?? genId('lab'),
         stageHistory: nextHistory.slice(-20),
       };
-      const labValidation = validateLabOrderDomainRules(record);
-      if (!labValidation.ok) {
-        throw new Error(`${labValidation.code}: ${labValidation.message}`);
-      }
       const labStages: Record<LabOrder['stage'], string> = {
         impression: '۱. قالب‌گیری شده',
         sent: '۲. ارسال به لابراتوار',
@@ -4007,15 +4052,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const existing = implants.find((i) => i.id === input.id);
       const record: ImplantCase = { ...input, id: input.id ?? genId('imp') };
-      const impValidation = validateImplantDomainRules({
-        patientId: record.patientId,
-        patientName: record.patientName,
-        brand: record.brand,
-        placementDateKey: record.surgeryDateKey,
-      });
-      if (!impValidation.ok) {
-        throw new Error(`INVALID_IMPLANT_DATA: ${impValidation.message}`);
-      }
       const impStages: Record<ImplantCase['stage'], string> = {
         planned: 'برنامه‌ریزی',
         surgery: 'جراحی فیکسچر',
@@ -4464,10 +4500,6 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const existing = inventory.find((i) => i.id === input.id);
       const record: InventoryItem = { ...input, id: input.id ?? genId('inv') };
-      const invValidation = validateInventoryDomainRules(record);
-      if (!invValidation.ok) {
-        throw new Error(`${invValidation.code}: ${invValidation.message}`);
-      }
       const invTitle = isNew
         ? `ثبت کالای جدید در انبار (${record.name})`
         : `تغییر موجودی / ویرایش کالای انبار (${record.name})`;
@@ -6147,17 +6179,61 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     deleteDocCloud,
   ]);
 
+  const fetchFullExportJsonWithFallback = useCallback(async (): Promise<{
+    payloadJson: string;
+    summaryOverride?: string;
+    source: 'server_full' | 'local_state';
+  }> => {
+    const canTryServer =
+      Boolean(firebaseUser && firebaseUser.emailVerified) &&
+      (typeof navigator === 'undefined' ? true : navigator.onLine);
+    if (canTryServer) {
+      try {
+        const token = await getFirebaseIdToken();
+        if (token) {
+          const res = await fetch('/api/sql/backups/export-full', {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${token}` },
+            cache: 'no-store',
+          });
+          if (res.ok) {
+            const data = (await res.json().catch(() => null)) as {
+              ok?: boolean;
+              payloadJson?: string;
+              summary?: string;
+            } | null;
+            if (data?.ok && data.payloadJson) {
+              return {
+                payloadJson: data.payloadJson,
+                summaryOverride: data.summary,
+                source: 'server_full',
+              };
+            }
+          }
+        }
+      } catch {
+        // fall back seamlessly to local state snapshot when offline or non-admin
+      }
+    }
+    return {
+      payloadJson: exportClinicJson(),
+      source: 'local_state',
+    };
+  }, [firebaseUser, exportClinicJson]);
+
   const createBackup = useCallback(
     async (label = 'پشتیبان کامل مطب') => {
       const timeStr = getCurrentIranTehranTimeHHMM();
-      const payloadJson = exportClinicJson();
+      const { payloadJson, summaryOverride } = await fetchFullExportJsonWithFallback();
       const backup: ClinicBackup = {
         id: genId('bkp'),
         label,
         jalaliDateKey: getTodayJalaliKey(),
         jalaliTime: timeStr,
         createdBy: activeStaff.name,
-        summary: `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · ${financials.length} سند مالی`,
+        summary:
+          summaryOverride ||
+          `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · ${financials.length} سند مالی`,
         payloadJson,
       };
       setBackups((prev) => [backup, ...prev]);
@@ -6201,7 +6277,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return backup;
     },
     [
-      exportClinicJson,
+      fetchFullExportJsonWithFallback,
       activeStaff.name,
       totalCloudPatients,
       patients.length,
@@ -6241,7 +6317,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setDriveBusy(true);
       try {
-        const payloadJson = exportClinicJson();
+        const { payloadJson, summaryOverride } = await fetchFullExportJsonWithFallback();
         const fileName = `MinaDental-Backup-${getTodayJalaliKey()}-${Date.now()}.json`;
         const driveFile = await uploadBackupToGoogleDrive(token, fileName, payloadJson);
         const timeStr = getCurrentIranTehranTimeHHMM();
@@ -6251,7 +6327,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           jalaliDateKey: getTodayJalaliKey(),
           jalaliTime: timeStr,
           createdBy: activeStaff.name,
-          summary: `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · گوگل درایو`,
+          summary:
+            summaryOverride
+              ? `${summaryOverride} · گوگل درایو`
+              : `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · گوگل درایو`,
           driveFileId: driveFile.id,
           payloadJson,
         };
@@ -6268,7 +6347,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setDriveBusy(false);
       }
     },
-    [exportClinicJson, activeStaff.name, totalCloudPatients, patients.length, treatments.length, firebaseUser]
+    [fetchFullExportJsonWithFallback, activeStaff.name, totalCloudPatients, patients.length, treatments.length, firebaseUser]
   );
 
   // Restore locally + SQL (with automatic pre-restore checkpoint!) + Firestore batch sync
@@ -8090,6 +8169,317 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     customReminders,
   ]);
 
+  const refreshAutoBackupStatus = useCallback(async () => {
+    if (!firebaseUser) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    try {
+      const token = await getFirebaseIdToken();
+      if (!token) return;
+      const res = await fetch('/api/sql/backups/auto-status', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        totalBackups?: number;
+        autoSaveCount?: number;
+        lastBackupAtIso?: string | null;
+        lastBackupLabel?: string | null;
+        lastBackupSummary?: string | null;
+        lastDailyDateKey?: string | null;
+        inFlight?: boolean;
+        pending?: boolean;
+        lastError?: string | null;
+      } | null;
+      if (!data?.ok) return;
+      setAutoBackupStatus((prev) => ({
+        ...prev,
+        cloud: {
+          ok: !data.lastError && Boolean(data.lastBackupAtIso),
+          lastAtIso: data.lastBackupAtIso ?? prev.cloud.lastAtIso,
+          lastLabel: data.lastBackupLabel ?? prev.cloud.lastLabel,
+          lastSummary: data.lastBackupSummary ?? prev.cloud.lastSummary,
+          totalBackups: data.totalBackups ?? prev.cloud.totalBackups,
+          autoSaveCount: data.autoSaveCount ?? prev.cloud.autoSaveCount,
+          lastDailyDateKey: data.lastDailyDateKey ?? prev.cloud.lastDailyDateKey,
+          inFlight: Boolean(data.inFlight),
+          pending: Boolean(data.pending),
+          error: data.lastError || undefined,
+        },
+      }));
+    } catch {
+      // keep previous status honestly
+    }
+  }, [firebaseUser]);
+
+  // Keep cloud backup status fresh on login & reconnect
+  useEffect(() => {
+    if (!firebaseUser) return;
+    void refreshAutoBackupStatus();
+  }, [firebaseUser, refreshAutoBackupStatus]);
+
+  // Sync drive connected flag into autoBackupStatus honestly
+  useEffect(() => {
+    setAutoBackupStatus((prev) => ({
+      ...prev,
+      enabled: reminderPrefs.autoBackupOnChange !== false,
+      local: { ...prev.local, count: backups.length },
+      drive: { ...prev.drive, connected: driveConnected },
+    }));
+  }, [reminderPrefs.autoBackupOnChange, backups.length, driveConnected]);
+
+  // Triple auto-backup on EVERY real data change:
+  // 1) Local IndexedDB (2s debounce, checksum-deduped, preserves manual backups)
+  // 2) Cloud PostgreSQL (handled automatically on server 3s after every mutation; status polled at 5s)
+  // 3) Google Drive (12s debounce, single-flight, never overwrites/deletes existing Drive files)
+  useEffect(() => {
+    if (!idbHydratedRef.current) return;
+    const enabled = reminderPrefs.autoBackupOnChange !== false;
+    if (!enabled) return;
+
+    const payloadJson = exportClinicJson();
+    const checksum = computeFastChecksum(payloadJson);
+
+    // Seed hashes on initial hydration so simply opening the app never creates duplicate backups
+    if (!autoBackupSeededRef.current) {
+      autoBackupSeededRef.current = true;
+      lastLocalAutoHashRef.current = checksum;
+      lastDriveAutoHashRef.current = checksum;
+      return;
+    }
+
+    // 1) Local IndexedDB automatic snapshot
+    let localTimer: number | null = null;
+    if (checksum !== lastLocalAutoHashRef.current) {
+      localTimer = window.setTimeout(() => {
+        try {
+          const timeStr = getCurrentIranTehranTimeHHMM();
+          const autoBackup: ClinicBackup = {
+            id: securePrefixedId('bkp-local-auto', 8),
+            label: 'پشتیبان خودکار محلی (پس از ثبت تغییر)',
+            jalaliDateKey: getTodayJalaliKey(),
+            jalaliTime: timeStr,
+            createdBy: activeStaff.name || 'سیستم خودکار',
+            summary: `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · ${financials.length} سند مالی · ${customReminders.length} یادآور`,
+            payloadJson,
+          };
+          lastLocalAutoHashRef.current = checksum;
+          setBackups((prev) => trimBackupsPreservingManual([autoBackup, ...prev], 25));
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            local: {
+              ok: true,
+              lastAtIso: new Date().toISOString(),
+              count: Math.min(25, prev.local.count + 1),
+              error: undefined,
+            },
+          }));
+        } catch (err) {
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            local: {
+              ...prev.local,
+              ok: false,
+              error: err instanceof Error ? err.message : 'خطا در پشتیبان محلی',
+            },
+          }));
+        }
+      }, 2000);
+    }
+
+    // 2) Refresh Cloud PostgreSQL auto-backup status after server's 3s mutation backup fires
+    let cloudStatusTimer: number | null = null;
+    if (firebaseUser) {
+      cloudStatusTimer = window.setTimeout(() => {
+        void refreshAutoBackupStatus();
+      }, 5500);
+    }
+
+    // 3) Automatic Google Drive snapshot upload (single-flight trailing debounce)
+    let driveTimer: number | null = null;
+    if (checksum !== lastDriveAutoHashRef.current) {
+      driveAutoPendingRef.current = true;
+      const runDriveAutoUpload = async () => {
+        const token = getDriveAccessToken();
+        const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+        if (!token || !firebaseUser) {
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            drive: {
+              ...prev.drive,
+              connected: false,
+              syncing: false,
+              pending: true,
+            },
+          }));
+          return;
+        }
+        if (!isOnline) {
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            drive: {
+              ...prev.drive,
+              connected: true,
+              syncing: false,
+              pending: true,
+              error: 'آفلاین — پس از اتصال اینترنت ارسال می‌شود.',
+            },
+          }));
+          return;
+        }
+        if (driveAutoInFlightRef.current) return;
+        driveAutoInFlightRef.current = true;
+        setAutoBackupStatus((prev) => ({
+          ...prev,
+          drive: { ...prev.drive, connected: true, syncing: true, error: undefined },
+        }));
+        try {
+          const { payloadJson: latestJson } = await fetchFullExportJsonWithFallback();
+          const latestHash = computeFastChecksum(exportClinicJson());
+          const fileName = `MinaDental-AutoBackup-${getTodayJalaliKey()}-${Date.now()}.json`;
+          const uploaded = await uploadBackupToGoogleDrive(token, fileName, latestJson);
+          lastDriveAutoHashRef.current = latestHash;
+          driveAutoPendingRef.current = false;
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            drive: {
+              connected: true,
+              syncing: false,
+              pending: false,
+              lastAtIso: new Date().toISOString(),
+              lastFileName: uploaded.name || fileName,
+              error: undefined,
+            },
+          }));
+          void listGoogleDriveBackups(token)
+            .then((files) => setDriveFiles(files))
+            .catch(() => {});
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          const authExpired = msg.includes('(401)') || msg.includes('(403)');
+          if (authExpired) setDriveConnected(false);
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            drive: {
+              ...prev.drive,
+              connected: !authExpired,
+              syncing: false,
+              pending: true,
+              error: authExpired
+                ? 'دسترسی گوگل درایو منقضی شده — برای همگام‌سازی خودکار دوباره متصل شوید.'
+                : 'ارسال خودکار به گوگل درایو ناموفق بود؛ در اتصال بعدی تکرار می‌شود.',
+            },
+          }));
+        } finally {
+          driveAutoInFlightRef.current = false;
+        }
+      };
+
+      driveTimer = window.setTimeout(() => {
+        void runDriveAutoUpload();
+      }, 12_000);
+    }
+
+    return () => {
+      if (localTimer !== null) window.clearTimeout(localTimer);
+      if (cloudStatusTimer !== null) window.clearTimeout(cloudStatusTimer);
+      if (driveTimer !== null) window.clearTimeout(driveTimer);
+    };
+  }, [
+    clinicName,
+    services,
+    labs,
+    reminderPrefs,
+    staff,
+    patients,
+    appointments,
+    treatments,
+    labOrders,
+    implants,
+    financials,
+    inventory,
+    messages,
+    customReminders,
+    exportClinicJson,
+    fetchFullExportJsonWithFallback,
+    activeStaff.name,
+    totalCloudPatients,
+    firebaseUser,
+    driveConnected,
+    refreshAutoBackupStatus,
+  ]);
+
+  // Flush pending Google Drive auto-backup & refresh cloud status when back online or Drive reconnects
+  useEffect(() => {
+    const flushPendingDriveAndCloud = () => {
+      if (firebaseUser) void refreshAutoBackupStatus();
+      if (!driveAutoPendingRef.current || driveAutoInFlightRef.current) return;
+      if (reminderPrefs.autoBackupOnChange === false || !driveConnected || !firebaseUser) return;
+      const token = getDriveAccessToken();
+      if (!token) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      driveAutoInFlightRef.current = true;
+      setAutoBackupStatus((prev) => ({
+        ...prev,
+        drive: { ...prev.drive, connected: true, syncing: true, error: undefined },
+      }));
+      const localHashAtStart = computeFastChecksum(exportClinicJson());
+      const fileName = `MinaDental-AutoBackup-${getTodayJalaliKey()}-${Date.now()}.json`;
+      void fetchFullExportJsonWithFallback()
+        .then(({ payloadJson: latestJson }) => uploadBackupToGoogleDrive(token, fileName, latestJson))
+        .then((uploaded) => {
+          lastDriveAutoHashRef.current = localHashAtStart;
+          driveAutoPendingRef.current = false;
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            drive: {
+              connected: true,
+              syncing: false,
+              pending: false,
+              lastAtIso: new Date().toISOString(),
+              lastFileName: uploaded.name || fileName,
+              error: undefined,
+            },
+          }));
+          return listGoogleDriveBackups(token).then((files) => setDriveFiles(files));
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : '';
+          const authExpired = msg.includes('(401)') || msg.includes('(403)');
+          if (authExpired) setDriveConnected(false);
+          setAutoBackupStatus((prev) => ({
+            ...prev,
+            drive: {
+              ...prev.drive,
+              connected: !authExpired,
+              syncing: false,
+              pending: true,
+              error: authExpired
+                ? 'دسترسی گوگل درایو منقضی شده — برای همگام‌سازی خودکار دوباره متصل شوید.'
+                : 'ارسال خودکار به گوگل درایو ناموفق بود؛ دوباره تلاش خواهد شد.',
+            },
+          }));
+        })
+        .finally(() => {
+          driveAutoInFlightRef.current = false;
+        });
+    };
+
+    window.addEventListener('online', flushPendingDriveAndCloud);
+    if (driveConnected && driveAutoPendingRef.current) {
+      const t = window.setTimeout(flushPendingDriveAndCloud, 1500);
+      return () => {
+        window.clearTimeout(t);
+        window.removeEventListener('online', flushPendingDriveAndCloud);
+      };
+    }
+    return () => {
+      window.removeEventListener('online', flushPendingDriveAndCloud);
+    };
+  }, [driveConnected, firebaseUser, reminderPrefs.autoBackupOnChange, exportClinicJson, fetchFullExportJsonWithFallback, refreshAutoBackupStatus]);
+
   // Automatic daily Google Drive backup when connected and enabled (also fires when back online)
   useEffect(() => {
     const tryAutoDriveBackup = () => {
@@ -8202,6 +8592,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       driveConnected,
       driveFiles,
       driveBusy,
+      autoBackupStatus,
+      refreshAutoBackupStatus,
       clinicName,
       services,
       labs,
@@ -8331,6 +8723,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       driveConnected,
       driveFiles,
       driveBusy,
+      autoBackupStatus,
+      refreshAutoBackupStatus,
       clinicName,
       services,
       labs,

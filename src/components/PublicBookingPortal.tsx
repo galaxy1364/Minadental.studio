@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { copyTextSafely } from '../utils/clipboard';
 import {
   AlertCircle,
   CalendarCheck2,
@@ -54,6 +55,7 @@ export const PublicBookingPortal: React.FC = () => {
   const [notes, setNotes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [submitError, setSubmitError] = useState('');
   const [copiedId, setCopiedId] = useState(false);
   const [confirmed, setConfirmed] = useState<{
@@ -129,6 +131,7 @@ export const PublicBookingPortal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || submitLockRef.current) return;
     setSubmitError('');
     if (!doctorName) {
       setSubmitError('لطفاً پزشک معالج را انتخاب کنید.');
@@ -148,6 +151,7 @@ export const PublicBookingPortal: React.FC = () => {
       return;
     }
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const res = await submitPublicBooking({
@@ -163,6 +167,7 @@ export const PublicBookingPortal: React.FC = () => {
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'ثبت نوبت با خطا مواجه شد.');
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -305,9 +310,11 @@ export const PublicBookingPortal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText(confirmed.appointmentId).catch(() => {});
-                      setCopiedId(true);
-                      window.setTimeout(() => setCopiedId(false), 1800);
+                      void copyTextSafely(confirmed.appointmentId).then((ok) => {
+                        if (!ok) return;
+                        setCopiedId(true);
+                        window.setTimeout(() => setCopiedId(false), 1800);
+                      });
                     }}
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-black text-slate-700 hover:bg-slate-100"
                   >
@@ -553,7 +560,11 @@ export const PublicBookingPortal: React.FC = () => {
             </div>
 
             {submitError && (
-              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center gap-2">
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center gap-2"
+              >
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{submitError}</span>
               </div>

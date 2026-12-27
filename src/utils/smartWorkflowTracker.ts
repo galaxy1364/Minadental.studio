@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { RadioPickerOption } from '../components/RadioListPickerModal';
 import { toPersianDigits } from './jalali';
 import { secureRandomToken } from './secureId';
+import { setRecordColorTagSqlApi } from './sqlSyncClient';
 
 export type SmartPatientReason = 'new_case' | 'new_work' | 'used';
 
@@ -399,6 +400,33 @@ export function setRecordColorTag(recordId: string, tagId: RecordColorTagId): vo
       map[recordId] = tagId;
     }
     window.localStorage.setItem(COLOR_TAGS_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent(UPDATE_EVENT));
+    void setRecordColorTagSqlApi(recordId, tagId).catch(() => {
+      // Offline / local copy preserved; next server sync reconciles
+    });
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
+
+export function hydrateRecordColorTagsFromServer(
+  cloudTags: Record<string, string> | undefined
+): void {
+  if (typeof window === 'undefined' || !cloudTags || typeof cloudTags !== 'object') return;
+  try {
+    const localMap = readColorTagsMap();
+    const merged: Record<string, RecordColorTagId> = {};
+    for (const [k, v] of Object.entries(cloudTags)) {
+      if (k && typeof v === 'string' && v !== 'none') {
+        merged[k] = v as RecordColorTagId;
+      }
+    }
+    for (const [k, v] of Object.entries(localMap)) {
+      if (k && v && v !== 'none') {
+        merged[k] = v;
+      }
+    }
+    window.localStorage.setItem(COLOR_TAGS_KEY, JSON.stringify(merged));
     window.dispatchEvent(new CustomEvent(UPDATE_EVENT));
   } catch {
     // Ignore storage errors gracefully

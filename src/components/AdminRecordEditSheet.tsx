@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Edit3, ShieldCheck } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import {
@@ -253,7 +253,11 @@ export const AdminRecordEditSheet: React.FC<AdminRecordEditSheetProps> = ({
       ? 'ویرایش کامل پرونده ایمپلنت (مدیر)'
       : 'ویرایش کامل پیامک (مدیر)';
 
+  const saveLockRef = useRef(false);
+
   const handleSave = async () => {
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
     setErrorText('');
     setSaving(true);
     try {
@@ -423,6 +427,8 @@ export const AdminRecordEditSheet: React.FC<AdminRecordEditSheetProps> = ({
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : 'خطا در ذخیره ویرایش.');
       setSaving(false);
+    } finally {
+      saveLockRef.current = false;
     }
   };
 
@@ -430,6 +436,8 @@ export const AdminRecordEditSheet: React.FC<AdminRecordEditSheetProps> = ({
     <GlassBottomSheet
       open={Boolean(target)}
       onClose={onClose}
+      confirmOnClose={Boolean(target)}
+      confirmCloseMessage="تغییرات ویرایش مدیر ممکن است ذخیره نشده باشند. مطمئنید می‌خواهید ببندید؟"
       title={sheetTitle}
       subtitle="دسترسی ویرایش کامل مدیر کل"
       accentHex="#4F46E5"

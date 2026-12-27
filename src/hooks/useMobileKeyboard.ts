@@ -180,14 +180,21 @@ function startSingleton() {
       window.clearTimeout(blurTimer);
       blurTimer = null;
     }
+    const target = e.target;
+    const targetEditable = target instanceof Element && isEditableKeyboardElement(target);
+    if (!targetEditable) {
+      // Focus moved from an input to a non-editable control (e.g. Save button during mousedown).
+      // Defer keyboard-close recompute so mouseup/click completes on a stationary layout.
+      blurTimer = window.setTimeout(() => {
+        blurTimer = null;
+        sawViewportShrinkDuringFocus = false;
+        compute();
+      }, 120);
+      return;
+    }
     sawViewportShrinkDuringFocus = false;
     compute();
-    const target = e.target;
-    if (
-      window.innerWidth < 768 &&
-      target instanceof HTMLElement &&
-      isEditableKeyboardElement(target)
-    ) {
+    if (window.innerWidth < 768 && target instanceof HTMLElement) {
       const vvNow = window.visualViewport;
       ensureFocusedFieldVisible(
         target,

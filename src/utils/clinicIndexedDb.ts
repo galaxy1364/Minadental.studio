@@ -494,6 +494,25 @@ export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void
 }
 
 /**
+ * Removes a patient record from the device's local IndexedDB cache when an optimistic
+ * creation is rejected by the server (conflict / forbidden).
+ */
+export async function idbRemovePatientLocalCache(patientId: string): Promise<void> {
+  if (!patientId) return;
+  try {
+    const db = await openClinicDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([PATIENTS_STORE], 'readwrite');
+      tx.objectStore(PATIENTS_STORE).delete(patientId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
  * Sub-millisecond O(1) Caller ID lookup from the encrypted local device IndexedDB `phone_directory`.
  */
 export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCallerEntry[]> {

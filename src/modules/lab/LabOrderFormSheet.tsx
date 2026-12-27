@@ -6,6 +6,7 @@ import {
   Clock,
   Edit3,
   FlaskConical,
+  Loader2,
   Search,
   ShieldCheck,
   Truck,
@@ -146,6 +147,8 @@ export interface LabOrderFormSheetProps {
 
   onNextStep: (e: React.FormEvent) => void;
   onFinalSave: () => Promise<void>;
+  formError?: string;
+  isSaving?: boolean;
 }
 
 export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
@@ -234,6 +237,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
   setSendCourierSmsOnSave,
   onNextStep,
   onFinalSave,
+  formError,
+  isSaving = false,
 }) => {
   const currentStageLabel =
     LAB_STEPS.find((st) => st.id === labInitialStage)?.shortLabel || 'ارسال';
@@ -251,6 +256,9 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
       <GlassBottomSheet
         open={open}
         onClose={onClose}
+        confirmOnClose={Boolean(
+          labPatientId || labTooth.trim() || labCost > 0 || labNotes.trim() || selectedLabName.trim()
+        )}
         title={
           labFormStep === 2
             ? 'تأیید نهایی سفارش'
@@ -272,7 +280,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
           labFormStep === 1 ? (
             <div className="space-y-1.5 w-full">
               {!canProceedLab && (
-                <p role="status" className="text-[11px] font-bold text-slate-500 dark:text-slate-400 text-center">
+                <p className="text-[11px] font-bold text-slate-500 text-center">
                   برای ادامه، فیلدهای ستاره‌دار سفارش لابراتوار را تکمیل کنید.
                 </p>
               )}
@@ -280,16 +288,16 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 type="submit"
                 form="lab-order-main-form"
                 disabled={!canProceedLab}
-                className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-2"
               >
-                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                <ShieldCheck className="w-4 h-4" />
                 <span>مرحله بعد: بازبینی و تأیید</span>
               </button>
             </div>
           ) : (
             <div className="space-y-1.5 w-full">
               {(!orderVerifyCheck1 || !orderVerifyCheck2) && (
-                <p role="status" className="text-[11px] font-bold text-slate-500 dark:text-slate-400 text-center">
+                <p className="text-[11px] font-bold text-slate-500 text-center">
                   برای فعال شدن ثبت نهایی، هر دو گزینه بازبینی را تیک بزنید.
                 </p>
               )}
@@ -297,28 +305,37 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => setLabFormStep(1)}
-                  className="px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                  className="px-4 py-3 rounded-2xl bg-slate-100 text-slate-700 text-xs font-black flex items-center gap-1"
                 >
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  <ArrowRight className="w-4 h-4" />
                   <span>بازگشت</span>
                 </button>
                 <button
                   type="button"
-                  disabled={!orderVerifyCheck1 || !orderVerifyCheck2}
+                  disabled={!orderVerifyCheck1 || !orderVerifyCheck2 || isSaving}
                   onClick={() => void onFinalSave()}
-                  className="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  className="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5"
                 >
-                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                  <span>تأیید نهایی و ثبت</span>
+                  {isSaving ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4" />
+                  )}
+                  <span>{isSaving ? 'در حال ثبت...' : 'تأیید نهایی و ثبت'}</span>
                 </button>
               </div>
             </div>
           )
         }
       >
+        {formError && (
+          <div className="mb-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 px-3 py-2.5 text-xs font-bold text-rose-700 dark:text-rose-200">
+            {formError}
+          </div>
+        )}
         {labFormStep === 1 ? (
           <form id="lab-order-main-form" onSubmit={onNextStep} className="space-y-2.5">
-            <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
               <ClinicalStepHeader
                 step={1}
                 title="بیمار، دندان (پالمر) و پزشک مسئول"
@@ -337,38 +354,38 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                       if (matchedPat) setLabPatientSnapshot(matchedPat);
                       if (latest.toothPalmer) setLabTooth(latest.toothPalmer);
                     }}
-                    className="w-full rounded-2xl bg-pink-50/90 dark:bg-pink-950/40 border border-pink-200/80 dark:border-pink-800/70 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                    className="w-full rounded-2xl bg-pink-50/90 border border-pink-200/80 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
                   >
-                    <span className="text-[11px] font-black text-pink-900 dark:text-pink-200 truncate">
+                    <span className="text-[11px] font-black text-pink-900 truncate">
                       پیشنهاد هوشمند: {latest.patientName} · {latest.title}
                     </span>
-                    <span className="text-[11px] font-black text-pink-700 dark:text-pink-300 shrink-0">انتخاب سریع</span>
+                    <span className="text-[10.5px] font-black text-pink-700 shrink-0">انتخاب سریع</span>
                   </button>
                 );
               })()}
               {/* Patient Search & Select */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-                  بیمار <span className="text-rose-600 dark:text-rose-400">*</span>
+                <label className="block text-xs font-bold text-slate-600">
+                  بیمار <span className="text-rose-600">*</span>
                 </label>
                 <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={labPatientSearch}
                     onChange={(e) => setLabPatientSearch(e.target.value)}
                     placeholder="جستجو..."
-                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 pr-9 pl-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 pr-9 pl-3 py-2 text-xs font-bold"
                   />
                 </div>
                 {labPatientSearch.trim().length >= 2 && (
-                  <div className="rounded-2xl border border-pink-200/80 dark:border-pink-800/70 bg-white dark:bg-slate-900 max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                  <div className="rounded-2xl border border-pink-200/80 bg-white max-h-32 overflow-y-auto divide-y divide-slate-100">
                     {labPatientLookupBusy ? (
-                      <p role="status" className="text-[11px] font-bold text-slate-400 p-2 text-center">
+                      <p className="text-[11px] font-bold text-slate-400 p-2 text-center">
                         در حال جستجو...
                       </p>
                     ) : labRemotePatients.length === 0 ? (
-                      <p role="status" className="text-[11px] font-bold text-slate-400 p-2 text-center">
+                      <p className="text-[11px] font-bold text-slate-400 p-2 text-center">
                         یافت نشد
                       </p>
                     ) : (
@@ -393,10 +410,10 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                             }
                             if (latest) setLabLinkedTreatmentId(latest.id);
                           }}
-                          className="w-full px-3 py-2 text-right hover:bg-pink-50 dark:hover:bg-pink-950/40 flex items-center justify-between gap-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                          className="w-full px-3 py-2 text-right hover:bg-pink-50 flex items-center justify-between gap-2 text-xs"
                         >
-                          <span className="font-black text-slate-900 dark:text-slate-100">{rp.fullName}</span>
-                          <span className="text-[11px] font-bold text-slate-400 tabular-nums">
+                          <span className="font-black text-slate-900">{rp.fullName}</span>
+                          <span className="text-[10.5px] font-bold text-slate-400 tabular-nums">
                             {toPersianDigits(rp.fileNumber)}
                           </span>
                         </button>
@@ -462,7 +479,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               />
 
               {/* Step 2 Divider: Category, Lab Partner, Work Type & Material */}
-              <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+              <div className="pt-1 border-t border-slate-100">
                 <ClinicalStepHeader
                   step={2}
                   title="لابراتوار، نوع پروتز، متریال و دندان"
@@ -473,7 +490,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               {/* Category + Lab Partner */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">دسته</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">دسته</label>
                   <RadioSelectField
                     title="دسته پروتز"
                     value={labType}
@@ -488,8 +505,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    لابراتوار <span className="text-rose-600 dark:text-rose-400">*</span>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    لابراتوار <span className="text-rose-600">*</span>
                   </label>
                   <RadioSelectField
                     title="انتخاب لابراتوار"
@@ -539,8 +556,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               {/* Work Type + Unit Count */}
               <div className="grid grid-cols-3 gap-2">
                 <div className="col-span-2">
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    نوع کار <span className="text-rose-600 dark:text-rose-400">*</span>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    نوع کار <span className="text-rose-600">*</span>
                   </label>
                   <RadioSelectField
                     title="نوع کار لابراتوار"
@@ -561,7 +578,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">واحد</label>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">واحد</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -580,7 +597,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                       }
                       setLabUnitCount(nextUnits);
                     }}
-                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-2.5 py-2.5 text-sm font-black text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-sm font-black text-center tabular-nums"
                   />
                 </div>
               </div>
@@ -595,15 +612,15 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     setLabPipelineId(inferPipelineId(labType, e.target.value));
                   }}
                   placeholder="نام نوع کار..."
-                  className="w-full rounded-2xl border border-pink-300 dark:border-pink-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3.5 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                  className="w-full rounded-2xl border border-pink-300 bg-white px-3.5 py-2 text-xs font-bold"
                 />
               )}
 
               {/* Material + Doctor */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    جنس / متریال <span className="text-rose-600 dark:text-rose-400">*</span>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    جنس / متریال <span className="text-rose-600">*</span>
                   </label>
                   <RadioSelectField
                     title="جنس / متریال"
@@ -643,18 +660,18 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   value={customMaterial}
                   onChange={(e) => setCustomMaterial(e.target.value)}
                   placeholder="نام متریال *"
-                  className="w-full rounded-2xl border border-pink-300 dark:border-pink-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                  className="w-full rounded-2xl border border-pink-300 bg-white px-3 py-2 text-xs font-bold"
                 />
               )}
 
               {/* Palmer Tooth Picker + Quick Auto-Filled Treated Teeth */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
-                  شماره دندان <span className="text-rose-600 dark:text-rose-400">*</span>
+                <label className="block text-xs font-bold text-slate-600">
+                  شماره دندان <span className="text-rose-600">*</span>
                 </label>
                 {patTreatmentsForLab.length > 0 && (
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    <span className="text-[11px] font-black text-pink-700 dark:text-pink-300 shrink-0">
+                    <span className="text-[10px] font-black text-pink-700 shrink-0">
                       دندان‌های درمان‌شده:
                     </span>
                     {patTreatmentsForLab.slice(0, 6).map((t) => (
@@ -666,10 +683,10 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                           setLabLinkedTreatmentId(t.id);
                           if (t.doctorName) setLabDoctor(t.doctorName);
                         }}
-                        className={`shrink-0 px-2 py-1 rounded-xl border text-[11px] font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 ${
+                        className={`shrink-0 px-2 py-1 rounded-xl border text-[10px] font-black transition ${
                           labTooth === t.toothPalmer
                             ? 'bg-pink-600 text-white border-pink-600'
-                            : 'bg-pink-50 dark:bg-pink-950/40 text-pink-800 dark:text-pink-200 border-pink-200 dark:border-pink-800 hover:bg-pink-100 dark:hover:bg-pink-900/50'
+                            : 'bg-pink-50 text-pink-800 border-pink-200 hover:bg-pink-100'
                         }`}
                       >
                         {formatPalmerUnicode(t.toothPalmer)} · {t.title}
@@ -689,8 +706,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               {/* Dates */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    تاریخ ارسال <span className="text-rose-600 dark:text-rose-400">*</span>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    تاریخ ارسال <span className="text-rose-600">*</span>
                   </label>
                   <JalaliDatePicker
                     required
@@ -705,8 +722,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    موعد تحویل <span className="text-rose-600 dark:text-rose-400">*</span>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                    موعد تحویل <span className="text-rose-600">*</span>
                   </label>
                   <JalaliDatePicker required value={dueDate} onChange={setDueDate} />
                 </div>
@@ -714,20 +731,20 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
             </div>
 
             {/* Fixed-Position Vertical Colored Price Card + Inputs */}
-            <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
               <ClinicalStepHeader
                 step={3}
                 title="تعرفه لابراتوار و سهم بیمار"
                 tone="pink"
               />
-              <div className="space-y-1.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700 px-3 py-2 text-xs tabular-nums">
+              <div className="space-y-1.5 rounded-xl bg-slate-50/90 border border-slate-100 px-3 py-2 text-xs tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500 dark:text-slate-400">هزینه لابراتوار</span>
-                  <span className="font-black text-pink-700 dark:text-pink-400">{formatToman(labCost)}</span>
+                  <span className="font-bold text-slate-500">هزینه لابراتوار</span>
+                  <span className="font-black text-pink-700">{formatToman(labCost)}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500 dark:text-slate-400">تعرفه بیمار</span>
-                  <span className="font-black text-cyan-700 dark:text-cyan-400">
+                  <span className="font-bold text-slate-500">تعرفه بیمار</span>
+                  <span className="font-black text-cyan-700">
                     {formatToman(labPatientCharge)}
                   </span>
                 </div>
@@ -735,25 +752,25 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-pink-700 dark:text-pink-300 mb-1">
+                  <label className="block text-xs font-bold text-pink-700 mb-1">
                     هزینه لابراتوار
                   </label>
                   <TomanAmountInput
                     value={labCost}
                     onChange={setLabCost}
                     showReadableHint
-                    inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50 dark:bg-slate-800/70"
+                    inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-cyan-700 dark:text-cyan-300 mb-1">
+                  <label className="block text-xs font-bold text-cyan-700 mb-1">
                     تعرفه بیمار
                   </label>
                   <TomanAmountInput
                     value={labPatientCharge}
                     onChange={setLabPatientCharge}
                     showReadableHint
-                    inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50 dark:bg-slate-800/70"
+                    inputClassName="rounded-2xl py-2.5 text-sm bg-slate-50"
                   />
                 </div>
               </div>
@@ -765,8 +782,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 label="رنگ دندان و لثه"
                 value={gumShade ? `${shade} · ${gumShade}` : shade}
                 valueTone="pink"
-                icon={<CircleDot className="w-4 h-4" aria-hidden="true" />}
-                iconBgClass="bg-pink-50 dark:bg-pink-950/50 text-pink-600 dark:text-pink-400"
+                icon={<CircleDot className="w-4 h-4" />}
+                iconBgClass="bg-pink-50 text-pink-600"
                 onClick={() => setLabSubSheet('shade')}
               />
               <SheetDrillRow
@@ -779,16 +796,16 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     : 'تنظیم'
                 }
                 valueTone={labCourierName || labLinkedTreatmentId ? 'amber' : 'slate'}
-                icon={<Truck className="w-4 h-4" aria-hidden="true" />}
-                iconBgClass="bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400"
+                icon={<Truck className="w-4 h-4" />}
+                iconBgClass="bg-amber-50 text-amber-600"
                 onClick={() => setLabSubSheet('courier_link')}
               />
               <SheetDrillRow
                 label="تنظیمات ثبت"
                 value={`${currentStageLabel} · ${toPersianDigits(labRemDays)} روز`}
                 valueTone="violet"
-                icon={<Clock className="w-4 h-4" aria-hidden="true" />}
-                iconBgClass="bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400"
+                icon={<Clock className="w-4 h-4" />}
+                iconBgClass="bg-violet-50 text-violet-600"
                 onClick={() => setLabSubSheet('notes_stage')}
               />
             </div>
@@ -796,14 +813,14 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
         ) : (
           /* ==================== STEP 2 OF 2: ANTI-ERROR VERIFICATION ==================== */
           <div className="space-y-2.5">
-            <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700 p-3 space-y-2 text-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="font-black text-slate-900 dark:text-slate-100">
+            <div className="rounded-2xl bg-white border border-slate-200/90 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span className="font-black text-slate-900">
                   {patients.find((p) => p.id === labPatientId)?.fullName ||
                     labPatientSnapshot?.fullName ||
                     'بیمار'}
                 </span>
-                <span className="px-2 py-0.5 rounded-lg bg-pink-100 dark:bg-pink-950/60 text-pink-800 dark:text-pink-300 text-[11px] font-black dir-ltr">
+                <span className="px-2 py-0.5 rounded-lg bg-pink-100 text-pink-800 text-[10.5px] font-black dir-ltr">
                   {pendingTrackingCode}
                 </span>
               </div>
@@ -811,11 +828,11 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               <div className="space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-bold">لابراتوار</span>
-                  <span className="font-black text-slate-800 dark:text-slate-200">{selectedLabName}</span>
+                  <span className="font-black text-slate-800">{selectedLabName}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-bold">پزشک</span>
-                  <span className="font-black text-slate-800 dark:text-slate-200">{labDoctor}</span>
+                  <span className="font-black text-slate-800">{labDoctor}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-bold">دندان</span>
@@ -823,15 +840,15 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-bold">کار و متریال</span>
-                  <span className="font-black text-slate-800 dark:text-slate-200">
+                  <span className="font-black text-slate-800">
                     {resolvedWorkType} ({toPersianDigits(labUnitCount)}) · {resolvedMaterial}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-bold">رنگ</span>
-                  <span className="font-black text-slate-800 dark:text-slate-200 inline-flex items-center gap-1">
+                  <span className="font-black text-slate-800 inline-flex items-center gap-1">
                     <span
-                      className="w-3 h-3 rounded-full border border-slate-300 dark:border-slate-600"
+                      className="w-3 h-3 rounded-full border border-slate-300"
                       style={{ backgroundColor: getShadeHex(shade) }}
                     />
                     <span className="dir-ltr">{shade}</span>
@@ -839,67 +856,67 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400 font-bold">موعد تحویل</span>
-                  <span className="font-black text-slate-800 dark:text-slate-200 tabular-nums">
+                  <span className="font-black text-slate-800 tabular-nums">
                     {formatJalaliDisplay(dueDate)}
                   </span>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1 text-xs tabular-nums">
+              <div className="pt-2 border-t border-slate-100 space-y-1 text-xs tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 font-bold">هزینه لابراتوار</span>
-                  <span className="font-black text-pink-700 dark:text-pink-400">{formatToman(labCost)}</span>
+                  <span className="text-slate-500 font-bold">هزینه لابراتوار</span>
+                  <span className="font-black text-pink-700">{formatToman(labCost)}</span>
                 </div>
                 {labPatientCharge > 0 && (
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500 dark:text-slate-400 font-bold">تعرفه بیمار</span>
-                    <span className="font-black text-cyan-700 dark:text-cyan-400">
+                    <span className="text-slate-500 font-bold">تعرفه بیمار</span>
+                    <span className="font-black text-cyan-700">
                       {formatToman(labPatientCharge)}
                     </span>
                   </div>
                 )}
               </div>
 
-              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-2.5 py-1.5 flex items-center justify-between text-[11px]">
-                <span className="font-bold text-amber-900 dark:text-amber-200">کد تحویل پیک (PIN)</span>
-                <span className="font-black text-amber-900 dark:text-amber-200 text-sm tracking-widest tabular-nums">
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 flex items-center justify-between text-[11px]">
+                <span className="font-bold text-amber-900">کد تحویل پیک (PIN)</span>
+                <span className="font-black text-amber-900 text-sm tracking-widest tabular-nums">
                   {toPersianDigits(pendingHandoverPin)}
                 </span>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-pink-200 dark:border-pink-800/70 p-3 space-y-2">
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+            <div className="rounded-2xl bg-white border border-pink-200 p-3 space-y-2">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={orderVerifyCheck1}
                   onChange={(e) => setOrderVerifyCheck1(e.target.checked)}
-                  className="rounded accent-pink-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                  className="rounded accent-pink-600 w-4 h-4"
                 />
                 <span>تطابق بیمار، دندان پالمر و قالب تأیید شد</span>
               </label>
-              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={orderVerifyCheck2}
                   onChange={(e) => setOrderVerifyCheck2(e.target.checked)}
-                  className="rounded accent-pink-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                  className="rounded accent-pink-600 w-4 h-4"
                 />
                 <span>نوع کار، متریال، رنگ و تاریخ تحویل صحیح است</span>
               </label>
             </div>
 
             {labInitialStage === 'sent' && (
-              <label className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3 text-xs font-black text-amber-900 dark:text-amber-200 cursor-pointer">
+              <label className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50/70 border border-amber-200 p-3 text-xs font-black text-amber-900 cursor-pointer">
                 <span className="flex items-center gap-1.5">
-                  <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  <Truck className="w-4 h-4 text-amber-600" />
                   <span>ارسال پیامک به پیک</span>
                 </span>
                 <input
                   type="checkbox"
                   checked={sendCourierSmsOnSave}
                   onChange={(e) => setSendCourierSmsOnSave(e.target.checked)}
-                  className="rounded accent-amber-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  className="rounded accent-amber-600 w-4 h-4"
                 />
               </label>
             )}
@@ -921,7 +938,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               triggerHaptic('success');
               setLabSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+            className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 text-white text-sm font-black shadow-md transition"
           >
             تأیید و بازگشت
           </button>
@@ -956,39 +973,39 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               triggerHaptic('success');
               setLabSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            className="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black shadow-md transition"
           >
             تأیید و بازگشت
           </button>
         }
       >
-        <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-3">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">نام پیک</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">نام پیک</label>
               <input
                 type="text"
                 value={labCourierName}
                 onChange={(e) => setLabCourierName(e.target.value)}
                 placeholder="نام پیک"
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">موبایل پیک</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">موبایل پیک</label>
               <input
                 type="tel"
                 value={labCourierPhone}
                 onChange={(e) => setLabCourierPhone(e.target.value)}
                 placeholder="۰۹..."
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs tabular-nums"
               />
             </div>
           </div>
 
           {patTreatmentsForLab.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">اتصال به درمان</label>
+            <div className="space-y-2 pt-2 border-t border-slate-100">
+              <label className="block text-xs font-bold text-slate-600">اتصال به درمان</label>
               <RadioSelectField
                 title="اتصال به درمان پرونده"
                 value={labLinkedTreatmentId}
@@ -1007,13 +1024,13 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 onChange={(val) => setLabLinkedTreatmentId(val)}
               />
               {labLinkedTreatmentId && (
-                <label className="flex items-center justify-between rounded-xl bg-pink-50/70 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-800 px-3 py-2 text-xs font-bold text-pink-800 dark:text-pink-200 cursor-pointer">
+                <label className="flex items-center justify-between rounded-xl bg-pink-50/70 border border-pink-200 px-3 py-2 text-xs font-bold text-pink-800 cursor-pointer">
                   <span>ثبت خودکار هزینه لابراتوار روی درمان</span>
                   <input
                     type="checkbox"
                     checked={syncLabCostToTreatment}
                     onChange={(e) => setSyncLabCostToTreatment(e.target.checked)}
-                    className="rounded accent-pink-600 w-4 h-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                    className="rounded accent-pink-600 w-4 h-4"
                   />
                 </label>
               )}
@@ -1036,16 +1053,16 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               triggerHaptic('success');
               setLabSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition"
           >
             تأیید و بازگشت
           </button>
         }
       >
-        <div className="rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-3">
+        <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">مرحله شروع</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1">مرحله شروع</label>
               <RadioSelectField
                 title="مرحله شروع لابراتوار"
                 value={labInitialStage}
@@ -1060,7 +1077,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-bold text-slate-600 mb-1">
                 یادآور (روز قبل)
               </label>
               <input
@@ -1072,12 +1089,12 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   const n = digits ? Math.max(0, Math.min(90, Number(digits))) : 0;
                   setLabRemDays(n);
                 }}
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+            <label className="block text-xs font-bold text-slate-600 mb-1">
               پین امنیتی تحویل پیک ۴ رقمی (اختیاری)
             </label>
             <input
@@ -1090,12 +1107,12 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               }
               dir={pendingHandoverPin ? 'ltr' : 'rtl'}
               placeholder="مثلاً ۴۸۲۱"
-              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3.5 py-2 text-xs font-black tracking-widest text-right tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-black tracking-widest text-right tabular-nums"
             />
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">یادداشت تکنسین</label>
+              <label className="text-xs font-bold text-slate-600">یادداشت تکنسین</label>
               <VoiceDictationButton
                 compact
                 onTranscript={(t) => setLabNotes((prev) => (prev ? `${prev} ${t}` : t))}
@@ -1106,7 +1123,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               value={labNotes}
               onChange={(e) => setLabNotes(e.target.value)}
               placeholder="یادداشت..."
-              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3.5 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-bold"
             />
           </div>
         </div>

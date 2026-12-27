@@ -321,6 +321,7 @@ export interface ReminderPrefs {
   quietStartHour?: number;
   quietEndHour?: number;
   autoBackupDaily: boolean;
+  autoBackupOnChange?: boolean;
   doctorShifts?: DoctorShiftSchedule[];
   autoclaveLogs?: AutoclaveLogEntry[];
   bankAccounts?: ClinicBankAccount[];
@@ -345,8 +346,19 @@ export interface ReminderPrefs {
   letterhead?: ClinicLetterhead;
   /** برندهای ایمپلنت تعریف‌شده توسط کلینیک (مانند F&B) — ذخیره همزمان در ابری و لوکال */
   customImplantBrands?: CustomImplantBrand[];
+  /** تعرفه‌های تنظیم‌شده مطب برای قطعات و بیومتریال (پودر استخوان، ممبران، کشیدن همزمان، GBR، روکش...) */
+  implantAdjunctPriceOverrides?: Record<
+    string,
+    { defaultPatientFee: number; defaultLabCost?: number }
+  >;
   /** وضعیت پیگیری و تأیید رادیوگرافی‌های اجباری نوبت (CBCT و OPG برای کاشت ایمپلنت و OPG جدید برای هیلینگ) */
   radiographyChecks?: Record<string, ImplantRadiographyCheckRecord>;
+  /** برچسب‌های رنگی پرونده‌ها/اسناد — همگام بین همه دستگاه‌های مطب */
+  recordColorTags?: Record<string, string>;
+  /** لاگ یادآورهای پیامکی ارسال‌شده امروز برای جلوگیری از ارسال تکراری از دو دستگاه */
+  sentReminderLog?: { dateKey: string; ids: string[] };
+  /** سوابق نسخه‌ها، رادیوگرافی‌ها و گواهی‌های صادرشده هر بیمار — همگام در PostgreSQL */
+  rxHistoryByPatient?: Record<string, import('../utils/formSafeguards').PrescriptionHistoryRecord[]>;
 }
 
 export interface CustomImplantBrand {
@@ -784,8 +796,14 @@ export interface ImplantSurgeryItem {
   brandOrDetail?: string;
   quantity?: number;
   unit?: string;
-  /** تعرفه بیمار بابت این جراحی/آیتم (دستی قابل تغییر) */
+  /** تعرفه بیمار بابت این جراحی/آیتم (دستی قابل تغییر — پس از کسر تخفیف) */
   patientFee: number;
+  /** تعرفه پایه پیش از تخفیف (برای مواردی مثل کشیدن همزمان با تخفیف یا رایگان) */
+  originalFee?: number;
+  /** مبلغ تخفیف اعمال‌شده روی این آیتم (۰ تا originalFee) */
+  discountAmount?: number;
+  /** آیا این مرحله داخل پکیج صفر تا صد ایمپلنت (فیکسچر + هیلینگ + اباتمنت) لحاظ شده است؟ */
+  includedInPackage?: boolean;
   /** هزینه خرید فیکسچر که ۱۰۰٪ با مطب/مالک است (فقط روی ردیف فیکسچر؛ روی جراحی‌های جانبی ۰ است) */
   materialOwnerCost: number;
   /** هزینه لابراتوار مرتبط با این مرحله (مثلاً روکش ایمپلنت) */
@@ -932,6 +950,10 @@ export interface ImplantCase {
   sessionPayments?: ImplantSessionPayment[];
   /** تاریخچه تغییر مراحل */
   stageHistory?: ImplantStageHistoryEntry[];
+  /** آیا چند ایمپلنت همزمان در یک پرونده مالی جمعی ثبت شده‌اند؟ (پیش‌فرض بله) */
+  consolidatedSessionBilling?: boolean;
+  /** آیا روکش ایمپلنت جدا از پکیج ۰ تا ۱۰۰ (فیکسچر + هیلینگ + اباتمنت) قیمت‌گذاری می‌شود؟ (پیش‌فرض بله) */
+  crownPricedSeparately?: boolean;
   stage: ImplantStage;
   reminderDaysBefore: number;
   notes: string;
@@ -1162,6 +1184,36 @@ export interface ClinicBackup {
   payloadJson: string;
 }
 
+export interface AutoBackupStatus {
+  enabled: boolean;
+  local: {
+    ok: boolean;
+    lastAtIso: string | null;
+    count: number;
+    error?: string;
+  };
+  cloud: {
+    ok: boolean;
+    lastAtIso: string | null;
+    lastLabel?: string | null;
+    lastSummary?: string | null;
+    totalBackups: number;
+    autoSaveCount: number;
+    lastDailyDateKey?: string | null;
+    inFlight?: boolean;
+    pending?: boolean;
+    error?: string;
+  };
+  drive: {
+    connected: boolean;
+    syncing: boolean;
+    pending: boolean;
+    lastAtIso: string | null;
+    lastFileName?: string | null;
+    error?: string;
+  };
+}
+
 export interface ClinicSnapshotPayload {
   clinicName: string;
   services: ServiceCatalogItem[];
@@ -1177,6 +1229,9 @@ export interface ClinicSnapshotPayload {
   inventory: InventoryItem[];
   messages: ClinicMessage[];
   customReminders?: CustomReminder[];
+  archivedPatientsRaw?: Array<Record<string, unknown>>;
+  patientAttachmentsRaw?: Array<Record<string, unknown>>;
+  patientConsentsRaw?: Array<Record<string, unknown>>;
 }
 
 export interface ClinicNotification {

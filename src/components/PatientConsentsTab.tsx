@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { secureRandomToken } from '../utils/secureId';
+import React, { useEffect, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
+import { copyTextSafely } from '../utils/clipboard';
 import {
   Camera,
   Check,
@@ -11,9 +12,11 @@ import {
   MessageSquareText,
   PenTool,
   Printer,
+  RefreshCw,
   Send,
   ShieldCheck,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import {
   Patient,
@@ -125,6 +128,9 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [offlineFallback, setOfflineFallback] = useState(false);
+  const [reloadSeq, setReloadSeq] = useState(0);
+  const consentSaveLockRef = useRef(false);
 
   const activeTemplate = getConsentTemplateById(templateId);
 
@@ -143,16 +149,22 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
         });
       }
     });
-    if (!cloudConnected || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    if (!cloudConnected || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      setOfflineFallback(true);
+      return;
+    }
     setLoading(true);
+    setOfflineFallback(false);
     fetchPatientConsentsSql(patient.id)
       .then((res) => {
         if (!active) return;
         setConsents(res);
+        setOfflineFallback(false);
         writeLocalConsents(patient.id, res);
         void idbSavePatientConsentsLocal(patient.id, res);
       })
       .catch((err) => {
+        if (active) setOfflineFallback(true);
         console.warn('[consents] server fetch failed; using local cache:', err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
@@ -161,7 +173,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
     return () => {
       active = false;
     };
-  }, [patient.id, patient.fullName, patient.nationalId, cloudConnected]);
+  }, [patient.id, patient.fullName, patient.nationalId, cloudConnected, reloadSeq]);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -246,15 +258,15 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       setMode('none');
       triggerHaptic('success');
       if (res.consent.publicUrl) {
-        void navigator.clipboard
-          ?.writeText(buildShareText(res.consent, res.consent.otpCodeOnce))
-          .then(() => {
-            setCopiedId(res.consent.id);
-            setTimeout(() => setCopiedId(null), 2500);
-          })
-          .catch(() => {
-            console.warn('[consents] clipboard write denied');
-          });
+        const copied = await copyTextSafely(
+          buildShareText(res.consent, res.consent.otpCodeOnce)
+        );
+        if (copied) {
+          setCopiedId(res.consent.id);
+          setTimeout(() => setCopiedId(null), 2500);
+        } else {
+          setErrorMsg('کپی خودکار انجام نشد؛ لطفاً از دکمه کپی یا ارسال پیامک استفاده کنید.');
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'خطا در ایجاد لینک زنده رضایت‌نامه');
@@ -328,10 +340,12 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       return;
     }
 
+    if (consentSaveLockRef.current) return;
+    consentSaveLockRef.current = true;
     setBusy(true);
     try {
       const reqPayload = {
-        id: `con_${Date.now()}_${secureRandomToken(8)}`,
+        id: securePrefixedId('con', 10),
         patientId: patient.id,
         patientName: patient.fullName,
         fileNumber: patient.fileNumber,
@@ -433,6 +447,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'ثبت رضایت‌نامه با خطا مواجه شد.');
     } finally {
+      consentSaveLockRef.current = false;
       setBusy(false);
     }
   };
@@ -440,10 +455,15 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
   const handleCopyLink = (c: PatientConsent) => {
     if (!c.publicUrl) return;
     const otp = sessionOtps[c.id] || c.otpCodeOnce;
-    void navigator.clipboard?.writeText(buildShareText(c, otp));
-    setCopiedId(c.id);
-    triggerHaptic('selection');
-    setTimeout(() => setCopiedId(null), 2200);
+    void copyTextSafely(buildShareText(c, otp)).then((ok) => {
+      if (ok) {
+        setCopiedId(c.id);
+        triggerHaptic('selection');
+        setTimeout(() => setCopiedId(null), 2200);
+      } else {
+        setErrorMsg('کپی لینک در این مرورگر مسدود است؛ لطفاً از دکمه ارسال پیامک استفاده کنید.');
+      }
+    });
   };
 
   const handleSendLinkSms = (c: PatientConsent) => {
@@ -545,6 +565,28 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
         }
       />
 
+      {offlineFallback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2"
+        >
+          <div className="flex items-center gap-2 font-bold min-w-0">
+            <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>در حال نمایش نسخه آفلاین / کش‌شده — ممکن است رضایت‌نامه‌های جدید سرور هنوز دریافت نشده باشند.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadSeq((n) => n + 1)}
+            disabled={loading}
+            className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-100 text-[11px] font-black flex items-center gap-1 shrink-0"
+          >
+            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>تلاش مجدد</span>
+          </button>
+        </div>
+      )}
+
       {/* Action Buttons */}
       {canWrite && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -583,7 +625,11 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
       )}
 
       {errorMsg && (
-        <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-extrabold text-rose-700">
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-extrabold text-rose-700"
+        >
           {errorMsg}
         </div>
       )}

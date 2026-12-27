@@ -14,6 +14,7 @@ export const DEFAULT_REMINDER_PREFS: ReminderPrefs = {
   labDaysBefore: 1,
   implantDaysBefore: 3,
   autoBackupDaily: true,
+  autoBackupOnChange: true,
   clinicUnits: ['یونیت آبی', 'یونیت زرد'],
   doctorShifts: [
     {

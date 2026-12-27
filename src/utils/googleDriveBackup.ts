@@ -50,20 +50,18 @@ export async function ensureDriveBackupFolder(accessToken: string): Promise<stri
   return created.id;
 }
 
-export async function uploadBackupToGoogleDrive(
-  accessToken: string,
+export function buildDriveMultipartBody(
   fileName: string,
-  jsonContent: string
-): Promise<GoogleDriveBackupFile> {
-  const folderId = await ensureDriveBackupFolder(accessToken);
-  const boundary = `-------minadental-${Date.now()}`;
+  folderId: string,
+  jsonContent: string,
+  boundary = `-------minadental-${Date.now()}`
+): { boundary: string; bodyText: string; bodyBytes: Uint8Array; contentType: string } {
   const metadata = {
     name: fileName,
     mimeType: 'application/json',
     parents: [folderId],
   };
-
-  const multipartBody =
+  const bodyText =
     `--${boundary}\r\n` +
     `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
     `${JSON.stringify(metadata)}\r\n` +
@@ -71,6 +69,25 @@ export async function uploadBackupToGoogleDrive(
     `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
     `${jsonContent}\r\n` +
     `--${boundary}--`;
+  const bodyBytes = new TextEncoder().encode(bodyText);
+  return {
+    boundary,
+    bodyText,
+    bodyBytes,
+    contentType: `multipart/related; boundary="${boundary}"`,
+  };
+}
+
+export async function uploadBackupToGoogleDrive(
+  accessToken: string,
+  fileName: string,
+  jsonContent: string
+): Promise<GoogleDriveBackupFile> {
+  const folderId = await ensureDriveBackupFolder(accessToken);
+  const { bodyBytes, contentType } = buildDriveMultipartBody(fileName, folderId, jsonContent);
+  const bodyBuffer = new ArrayBuffer(bodyBytes.byteLength);
+  new Uint8Array(bodyBuffer).set(bodyBytes);
+  const bodyBlob = new Blob([bodyBuffer], { type: contentType });
 
   return driveJsonFetch<GoogleDriveBackupFile>(
     `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,size,modifiedTime,webViewLink`,
@@ -78,9 +95,9 @@ export async function uploadBackupToGoogleDrive(
     {
       method: 'POST',
       headers: {
-        'Content-Type': `multipart/related; boundary="${boundary}"`,
+        'Content-Type': contentType,
       },
-      body: multipartBody,
+      body: bodyBlob,
     }
   );
 }

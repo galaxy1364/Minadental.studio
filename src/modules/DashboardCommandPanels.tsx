@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { secureRandomDigits } from '../utils/secureId';
+import { nextUniqueFileNumber } from '../utils/formSafeguards';
+import { isValidIranianMobile, normalizeIranianMobile } from '../utils/iranValidation';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -105,6 +107,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
     defaultDoctorNameForStaff,
     hasPermission,
     patients,
+    archivedPatients,
     treatments,
     staff,
     services,
@@ -401,7 +404,12 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           showTempBanner('لطفاً نام و نام خانوادگی بیمار جدید را وارد کنید.');
           return;
         }
-        const nextFileNo = `${1000 + patients.length + 1}`;
+        const cleanQuickPhone = aptNewPhone.trim() ? normalizeIranianMobile(aptNewPhone) : '';
+        if (cleanQuickPhone && !isValidIranianMobile(cleanQuickPhone)) {
+          showTempBanner('شماره موبایل واردشده نامعتبر است (۱۱ رقم با شروع ۰۹).');
+          return;
+        }
+        const nextFileNo = nextUniqueFileNumber([...patients, ...archivedPatients]);
         await requestTwoStepConfirmation({
           kind: 'create',
           moduleLabel: 'نوبت‌دهی و پرونده بیمار',
@@ -409,23 +417,21 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           summaryText: `پرونده شماره ${toPersianDigits(nextFileNo)} و نوبت امروز هم‌زمان ثبت می‌شوند.`,
           fields: [
             { label: 'بیمار جدید', afterValue: aptNewName.trim() },
-            { label: 'تلفن تماس', afterValue: aptNewPhone.trim() || 'ثبت‌نشده' },
+            { label: 'تلفن تماس', afterValue: cleanQuickPhone || 'ثبت‌نشده' },
             { label: 'پزشک معالج', afterValue: chosenDoctorName },
             { label: 'یونیت و ساعت', afterValue: `${aptUnitName} · ${toPersianDigits(aptTime)}` },
             { label: 'علت مراجعه', afterValue: aptReason.trim() },
           ],
         });
-
         targetPatient = await upsertPatient(
           {
             fileNumber: nextFileNo,
             fullName: aptNewName.trim(),
-            phone: aptNewPhone.trim() || '09120000000',
+            phone: cleanQuickPhone,
             nationalId: '',
-            birthYear: '1370',
-            gender: 'female',
+            birthYear: '',
             medicalAlerts: 'ندارد',
-            notes: 'ثبت سریع از پذیرش زنده داشبورد',
+            notes: 'ثبت سریع از پذیرش زنده داشبورد (نیاز به تکمیل کد ملی و جنسیت)',
           },
           { skipConfirmation: true }
         );

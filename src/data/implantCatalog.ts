@@ -759,6 +759,64 @@ export const IMPLANT_ADJUNCT_PRESETS: ImplantAdjunctProcedurePreset[] = [
   },
 ];
 
+export type ImplantAdjunctPriceOverrideMap = Record<
+  string,
+  { defaultPatientFee: number; defaultLabCost?: number }
+>;
+
+export const IMPLANT_ADJUNCT_OVERRIDES_STORAGE_KEY = 'minadental_implant_adjunct_prices_v1';
+
+let memoryAdjunctOverrides: ImplantAdjunctPriceOverrideMap | null = null;
+
+export function loadImplantAdjunctOverrides(): ImplantAdjunctPriceOverrideMap {
+  if (memoryAdjunctOverrides !== null) return memoryAdjunctOverrides;
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(IMPLANT_ADJUNCT_OVERRIDES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      memoryAdjunctOverrides = parsed as ImplantAdjunctPriceOverrideMap;
+      return memoryAdjunctOverrides;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
+
+export function setImplantAdjunctOverridesCache(overrides: ImplantAdjunctPriceOverrideMap): void {
+  memoryAdjunctOverrides = overrides;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        IMPLANT_ADJUNCT_OVERRIDES_STORAGE_KEY,
+        JSON.stringify(overrides)
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }
+}
+
+export function getAllImplantAdjunctPresets(
+  overridesInput?: ImplantAdjunctPriceOverrideMap
+): ImplantAdjunctProcedurePreset[] {
+  const overrides = overridesInput ?? loadImplantAdjunctOverrides();
+  return IMPLANT_ADJUNCT_PRESETS.map((preset) => {
+    const ov = overrides[preset.id];
+    if (!ov) return preset;
+    return {
+      ...preset,
+      defaultPatientFee: Math.max(0, Math.round(Number(ov.defaultPatientFee ?? preset.defaultPatientFee))),
+      defaultLabCost:
+        ov.defaultLabCost !== undefined
+          ? Math.max(0, Math.round(Number(ov.defaultLabCost)))
+          : preset.defaultLabCost,
+    };
+  });
+}
+
 export const ABUTMENT_OPTIONS = [
   'Ti-Base',
   'مستقیم',

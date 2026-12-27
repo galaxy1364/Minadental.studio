@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { secureRandomToken } from '../utils/secureId';
+import React, { useEffect, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
 import {
   BellRing,
   CheckCircle2,
@@ -473,11 +473,14 @@ export const ClinicComplianceTab: React.FC<{
     })
     .sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey));
 
+  const saveLockRef = useRef(false);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saveLockRef.current) return;
     if (!title.trim()) return;
     const entry: ClinicComplianceItem = {
-      id: `comp_${Date.now()}_${secureRandomToken(8)}`,
+      id: securePrefixedId('comp', 10),
       title: title.trim(),
       category,
       dueDateKey,
@@ -485,17 +488,26 @@ export const ClinicComplianceTab: React.FC<{
       reminderDaysBefore: Math.max(1, reminderDaysBefore || 30),
       provider: provider.trim() || undefined,
     };
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        complianceItems: [...items, entry],
-      },
-    });
-    setTitle('');
-    setProvider('');
-    setModalOpen(false);
-    triggerHaptic('success');
-    onFeedback(`یادآور «${entry.title}» ثبت شد.`);
+    saveLockRef.current = true;
+    try {
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          complianceItems: [...items, entry],
+        },
+      });
+      setTitle('');
+      setProvider('');
+      setModalOpen(false);
+      triggerHaptic('success');
+      onFeedback(`یادآور «${entry.title}» ثبت شد.`);
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ثبت یادآور انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      saveLockRef.current = false;
+    }
   };
 
   const handleRenew = async (item: ClinicComplianceItem) => {
@@ -624,6 +636,8 @@ export const ClinicComplianceTab: React.FC<{
       <GlassBottomSheet
         open={modalOpen}
         onClose={() => setModalOpen(false)}
+        confirmOnClose={Boolean(title.trim() || provider.trim())}
+        confirmCloseMessage="اطلاعات یادآور هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
         title="ثبت مجوز / بیمه / سرویس دستگاه"
         accentHex="#4F46E5"
         icon={<ShieldCheck className="w-5 h-5" />}
@@ -730,11 +744,13 @@ export const ReminderFollowupLogModal: React.FC<{
     ? reminderPrefs.reminderFollowups?.[target.id] ?? []
     : [];
 
+  const logLockRef = useRef(false);
+
   const handleSaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!target) return;
+    if (!target || logLockRef.current) return;
     const entry: ReminderFollowupLog = {
-      id: `flog_${Date.now()}`,
+      id: securePrefixedId('flog', 10),
       dateKey: getTodayJalaliKey(),
       time: getCurrentIranTehranTimeHHMM(),
       outcome,
@@ -745,28 +761,39 @@ export const ReminderFollowupLogModal: React.FC<{
       ...(reminderPrefs.reminderFollowups ?? {}),
       [target.id]: [entry, ...history].slice(0, 15),
     };
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        reminderFollowups: nextMap,
-      },
-    });
-    if (outcome === 'resolved' && !target.isCustom) {
-      await dismissReminder(target.id);
-    } else if (snoozeDays > 0 && !target.isCustom) {
-      await snoozeReminder(target.id, snoozeDays);
+    logLockRef.current = true;
+    try {
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          reminderFollowups: nextMap,
+        },
+      });
+      if (outcome === 'resolved' && !target.isCustom) {
+        await dismissReminder(target.id);
+      } else if (snoozeDays > 0 && !target.isCustom) {
+        await snoozeReminder(target.id, snoozeDays);
+      }
+      setNote('');
+      setSnoozeDays(0);
+      triggerHaptic('success');
+      onFeedback(`نتیجه تماس (${CALL_OUTCOME_LABELS[outcome]}) ثبت شد.`);
+      onClose();
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        onFeedback('ثبت نتیجه پیگیری انجام نشد.');
+      }
+    } finally {
+      logLockRef.current = false;
     }
-    setNote('');
-    setSnoozeDays(0);
-    triggerHaptic('success');
-    onFeedback(`نتیجه تماس (${CALL_OUTCOME_LABELS[outcome]}) ثبت شد.`);
-    onClose();
   };
 
   return (
     <GlassBottomSheet
       open={Boolean(target)}
       onClose={onClose}
+      confirmOnClose={Boolean(note.trim())}
+      confirmCloseMessage="یادداشت تماس هنوز ذخیره نشده است. می‌خواهید ببندید؟"
       title="ثبت نتیجه پیگیری / تماس"
       subtitle={target?.title}
       accentHex="#0EA5E9"

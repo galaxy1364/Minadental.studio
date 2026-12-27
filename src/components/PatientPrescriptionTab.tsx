@@ -1,14 +1,25 @@
-import React, { useMemo, useState } from 'react';
-import { AlertTriangle, FileText, Pill, Plus, Printer, ShieldAlert, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
+import { AlertTriangle, Copy, FileText, History, Pill, Plus, Printer, ShieldAlert, Trash2 } from 'lucide-react';
 import { Patient, PrescriptionLine, StaffMember } from '../types/clinic';
 import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
+import {
+  appendPrescriptionHistory,
+  PrescriptionHistoryRecord,
+  readPrescriptionHistory,
+} from '../utils/formSafeguards';
+import { mergePrescriptionHistories } from '../utils/clinicSyncHelpers';
+import {
+  appendPatientRxHistorySqlApi,
+  fetchPatientRxHistorySql,
+} from '../utils/sqlSyncClient';
 import { triggerHaptic } from '../utils/haptics';
 import {
   calculateJalaliAge,
   IRAN_DENTAL_RX_PRESETS,
   RADIOGRAPHY_REFERRAL_TYPES,
 } from '../utils/iranValidation';
-import { getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
 import { useClinic } from '../context/ClinicContext';
 import { ClinicalStepHeader } from './ClinicalStepHeader';
 import { DoctorLockField } from './DoctorLockField';
@@ -52,6 +63,36 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
   const [certHoursText, setCertHoursText] = useState('۰۹:۰۰ الی ۱۰:۳۰');
   const [certRestDays, setCertRestDays] = useState(1);
   const [certReason, setCertReason] = useState('انجام درمان تخصصی دندانپزشکی');
+  const [rxHistory, setRxHistory] = useState<PrescriptionHistoryRecord[]>(() =>
+    readPrescriptionHistory(patient.id)
+  );
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [showAllHistory, setShowAllHistory] = useState(false);
+
+  useEffect(() => {
+    const localItems = readPrescriptionHistory(patient.id);
+    setRxHistory(localItems);
+    let active = true;
+    fetchPatientRxHistorySql(patient.id)
+      .then((cloudItems) => {
+        if (!active || cloudItems.length === 0) return;
+        const merged =
+          mergePrescriptionHistories(
+            { [patient.id]: localItems },
+            { [patient.id]: cloudItems }
+          )[patient.id] ?? [];
+        setRxHistory(merged);
+        for (const item of [...merged].reverse()) {
+          appendPrescriptionHistory(patient.id, item);
+        }
+      })
+      .catch(() => {
+        // Offline / local fallback already displayed above
+      });
+    return () => {
+      active = false;
+    };
+  }, [patient.id]);
 
   const riskEvaluation = useMemo(
     () => evaluateDentalDrugInteractions(patient, rxLines),
@@ -72,7 +113,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
     setRxLines((prev) => [
       ...prev,
       {
-        id: `${preset.id}-${Date.now()}`,
+        id: securePrefixedId(preset.id, 6),
         drugName: preset.drugName,
         dosage: preset.dosage,
         quantity: preset.quantity,
@@ -87,7 +128,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
     setRxLines((prev) => [
       ...prev,
       {
-        id: `custom-${Date.now()}`,
+        id: securePrefixedId('custom', 8),
         drugName: customDrug.trim(),
         dosage: '',
         quantity: customQty.trim() ? toPersianDigits(customQty.trim()) : '۱ عدد',
@@ -120,9 +161,19 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
       rxMetaRows.push({ label: 'سن بیمار', value: `${toPersianDigits(patientAge)} سال` });
     }
     const allergyFlags: string[] = [];
-    if (patient.medicalChecklist?.penicillinAllergy) allergyFlags.push('حساسیت به پنی‌سیلین');
-    if (patient.medicalChecklist?.anestheticAllergy) allergyFlags.push('حساسیت به داروی بی‌حسی');
-    if (patient.medicalAlerts?.trim()) allergyFlags.push(patient.medicalAlerts.trim());
+    const mc = patient.medicalChecklist;
+    if (mc?.penicillinAllergy) allergyFlags.push('حساسیت به پنی‌سیلین');
+    if (mc?.anestheticAllergy) allergyFlags.push('حساسیت به داروی بی‌حسی');
+    if (mc?.bloodThinners) allergyFlags.push('مصرف رقیق‌کننده خون');
+    if (mc?.bisphosphonates) allergyFlags.push('سابقه بیس‌فسفونات / دنوسوماب (خطر MRONJ)');
+    if (mc?.heartOrValve) allergyFlags.push('بیماری قلبی / دریچه‌ای');
+    if (mc?.hypertension) allergyFlags.push('فشار خون بالا');
+    if (mc?.diabetes) allergyFlags.push('دیابت');
+    if (mc?.asthmaOrEpilepsy) allergyFlags.push('آسم / صرع');
+    if (mc?.infectiousRisk) allergyFlags.push('ریسک بیماری عفونی (پروتکل کنترل عفونت)');
+    if (patient.medicalAlerts?.trim() && patient.medicalAlerts.trim() !== 'ندارد') {
+      allergyFlags.push(patient.medicalAlerts.trim());
+    }
     if (allergyFlags.length > 0) {
       rxMetaRows.push({
         label: 'هشدار حساسیت / پزشکی',
@@ -130,7 +181,7 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         highlight: 'danger',
       });
     }
-    if (patient.medicalChecklist?.pregnantOrNursing) {
+    if (mc?.pregnantOrNursing) {
       rxMetaRows.push({
         label: 'وضعیت بارداری / شیردهی',
         value: 'بیمار باردار یا شیرده — رعایت احتیاط کامل در تحویل دارو',
@@ -168,6 +219,42 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
       });
     }
 
+    const slipNumber = epTrackingCode.trim()
+      ? `EP-${epTrackingCode.trim()}`
+      : securePrefixedId('RX', 6).toUpperCase();
+    const todayKey = getTodayJalaliKey();
+    const newRxEntry: PrescriptionHistoryRecord = {
+      id: securePrefixedId('rxh', 10),
+      slipNumber,
+      kind:
+        rxLines.length > 0 && selectedRads.length > 0
+          ? 'prescription_and_radiography'
+          : selectedRads.length > 0
+          ? 'radiography'
+          : 'prescription',
+      dateKey: todayKey,
+      doctorName,
+      epPortal,
+      epTrackingCode: epTrackingCode.trim() || undefined,
+      drugs: rxLines.map((r) => ({
+        drugName: r.drugName,
+        quantity: r.quantity,
+        instructions: r.instructions,
+      })),
+      radiographyOrders: formattedRads,
+      notes: rxNotes.trim() || undefined,
+      createdAtIso: new Date().toISOString(),
+    };
+    const updatedHistory = appendPrescriptionHistory(patient.id, newRxEntry);
+    setRxHistory(updatedHistory);
+    void appendPatientRxHistorySqlApi(patient.id, newRxEntry)
+      .then((serverItems) => {
+        if (serverItems.length > 0) setRxHistory(serverItems);
+      })
+      .catch(() => {
+        // Persisted locally; syncs on next online update
+      });
+
     onOpenPrint({
       kind: 'prescription',
       title:
@@ -176,10 +263,8 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
           : selectedRads.length > 0
           ? 'برگه معرفی رادیوگرافی دندانپزشکی'
           : 'نسخه دارویی دندانپزشکی',
-      slipNumber: epTrackingCode.trim()
-        ? `EP-${epTrackingCode.trim()}`
-        : `RX-${Date.now().toString().slice(-6)}`,
-      dateKey: getTodayJalaliKey(),
+      slipNumber,
+      dateKey: todayKey,
       patientName: patient.fullName,
       patientPhone: patient.phone,
       patientNationalId: patient.nationalId,
@@ -213,10 +298,34 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
       ...(councilCode ? [{ label: 'شماره نظام پزشکی پزشک معالج', value: toPersianDigits(councilCode) }] : []),
     ];
 
+    const certSlipNumber = securePrefixedId('CERT', 6).toUpperCase();
+    const newCertEntry: PrescriptionHistoryRecord = {
+      id: securePrefixedId('rxh', 10),
+      slipNumber: certSlipNumber,
+      kind: 'certificate',
+      dateKey: todayKey,
+      doctorName,
+      drugs: [],
+      radiographyOrders: [],
+      notes:
+        certMode === 'rest'
+          ? `گواهی استراحت پزشکی (${toPersianDigits(certRestDays)} روز) · ${certReason.trim() || 'انجام درمان دندانپزشکی'}`
+          : `گواهی حضور (${toPersianDigits(certHoursText.trim() || 'بازه درمانی')}) · ${certReason.trim() || 'انجام درمان دندانپزشکی'}`,
+      createdAtIso: new Date().toISOString(),
+    };
+    setRxHistory(appendPrescriptionHistory(patient.id, newCertEntry));
+    void appendPatientRxHistorySqlApi(patient.id, newCertEntry)
+      .then((serverItems) => {
+        if (serverItems.length > 0) setRxHistory(serverItems);
+      })
+      .catch(() => {
+        // Persisted locally; syncs on next online update
+      });
+
     onOpenPrint({
       kind: 'prescription',
       title: certMode === 'rest' ? 'گواهی استراحت پزشکی دندانپزشکی' : 'گواهی حضور در مطب دندانپزشکی',
-      slipNumber: `CERT-${Date.now().toString().slice(-6)}`,
+      slipNumber: certSlipNumber,
       dateKey: todayKey,
       patientName: patient.fullName,
       patientPhone: patient.phone,
@@ -242,6 +351,37 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
         }
         nextActionHint="۱) پزشک و کد نسخه الکترونیک را بزنید، ۲) دارو یا رادیوگرافی/گواهی حضور را انتخاب کنید، ۳) چاپ روی سربرگ رسمی مطب."
       />
+
+      {/* Baseline Systemic Medical Risk Summary (always visible when patient has flags) */}
+      {(() => {
+        const mc = patient.medicalChecklist;
+        const systemicFlags: string[] = [];
+        if (mc?.penicillinAllergy) systemicFlags.push('حساسیت به پنی‌سیلین');
+        if (mc?.anestheticAllergy) systemicFlags.push('حساسیت به داروی بی‌حسی');
+        if (mc?.pregnantOrNursing) systemicFlags.push('بارداری / شیردهی');
+        if (mc?.bloodThinners) systemicFlags.push('مصرف رقیق‌کننده خون (خطر خونریزی / منع NSAID)');
+        if (mc?.bisphosphonates) systemicFlags.push('سابقه بیس‌فسفونات / دنوسوماب (خطر نکروز استخوان فک)');
+        if (mc?.heartOrValve) systemicFlags.push('بیماری قلبی / دریچه‌ای');
+        if (mc?.hypertension) systemicFlags.push('فشار خون بالا');
+        if (mc?.diabetes) systemicFlags.push('دیابت');
+        if (mc?.asthmaOrEpilepsy) systemicFlags.push('آسم / صرع');
+        if (mc?.infectiousRisk) systemicFlags.push('ریسک بیماری عفونی');
+        if (patient.medicalAlerts?.trim() && patient.medicalAlerts.trim() !== 'ندارد') {
+          systemicFlags.push(patient.medicalAlerts.trim());
+        }
+        if (systemicFlags.length === 0) return null;
+        return (
+          <div className="rounded-2xl bg-rose-50/90 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-900/60 p-3 text-xs text-rose-900 dark:text-rose-100 space-y-1">
+            <div className="flex items-center gap-1.5 font-black">
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span>سوابق و هشدارهای پزشکی فعال بیمار (لحاظ‌شده در برگه چاپی)</span>
+            </div>
+            <p className="text-[11px] font-bold leading-relaxed">
+              {systemicFlags.join(' · ')}
+            </p>
+          </div>
+        );
+      })()}
 
       {/* Smart Pharmacology & Systemic Drug Interaction Alerts */}
       {(riskEvaluation.alerts.length > 0 || riskEvaluation.anesthesiaAlerts.length > 0) && (
@@ -610,6 +750,175 @@ export const PatientPrescriptionTab: React.FC<PatientPrescriptionTabProps> = ({
           <Printer className="w-4 h-4" />
           <span>چاپ گواهی رسمی حضور / استراحت با مهر مطب</span>
         </button>
+      </div>
+
+      {/* Saved Prescription & Certificate History */}
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 p-3 space-y-2">
+        <button
+          type="button"
+          aria-expanded={historyOpen}
+          onClick={() => setHistoryOpen((prev) => !prev)}
+          className="w-full flex items-center justify-between gap-2 text-xs font-black text-slate-800 dark:text-slate-100"
+        >
+          <span className="flex items-center gap-1.5">
+            <History className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+            <span>سوابق نسخه‌ها و گواهی‌های صادرشده ({toPersianDigits(rxHistory.length)})</span>
+          </span>
+          <span className="text-[11px] font-bold text-slate-500">
+            {historyOpen ? 'بستن' : 'مشاهده'}
+          </span>
+        </button>
+        {historyOpen && (
+          rxHistory.length === 0 ? (
+            <p className="text-xs font-bold text-slate-500 py-2 text-center">
+              هنوز نسخه یا گواهی ثبت‌شده‌ای برای این بیمار وجود ندارد.
+            </p>
+          ) : (
+            <div className="space-y-2 pt-1 max-h-80 overflow-y-auto">
+              {(showAllHistory ? rxHistory : rxHistory.slice(0, 15)).map((item) => {
+                const isCertificate = item.kind === 'certificate';
+                const handleReprintSaved = () => {
+                  triggerHaptic('selection');
+                  const baseRows: PrintSlipData['rows'] = [];
+                  if (item.epPortal && item.epPortal !== 'none') {
+                    baseRows.push({
+                      label: 'سامانه نسخه الکترونیک',
+                      value:
+                        item.epPortal === 'tamin'
+                          ? 'تأمین اجتماعی'
+                          : item.epPortal === 'salamat'
+                          ? 'بیمه سلامت'
+                          : 'ساخد نیروهای مسلح',
+                    });
+                  }
+                  if (item.epTrackingCode) {
+                    baseRows.push({
+                      label: 'کد رهگیری نسخه الکترونیک',
+                      value: toPersianDigits(item.epTrackingCode),
+                      highlight: 'primary',
+                    });
+                  }
+                  onOpenPrint({
+                    kind: 'prescription',
+                    title: isCertificate
+                      ? 'گواهی حضور / استراحت پزشکی دندانپزشکی'
+                      : item.kind === 'radiography'
+                      ? 'برگه معرفی رادیوگرافی دندانپزشکی'
+                      : item.kind === 'prescription_and_radiography'
+                      ? 'نسخه دارویی و درخواست رادیوگرافی'
+                      : 'نسخه دارویی دندانپزشکی',
+                    slipNumber: item.slipNumber,
+                    dateKey: item.dateKey,
+                    patientName: patient.fullName,
+                    patientPhone: patient.phone,
+                    patientNationalId: patient.nationalId,
+                    fileNumber: patient.fileNumber,
+                    doctorName: item.doctorName,
+                    rxLines: item.drugs.map((d, idx) => ({
+                      id: `${item.id}-d-${idx}`,
+                      drugName: d.drugName,
+                      dosage: '',
+                      quantity: d.quantity,
+                      instructions: d.instructions,
+                    })),
+                    radiographyOrders: item.radiographyOrders,
+                    rows: baseRows,
+                    notes: item.notes,
+                  });
+                };
+
+                const handleRenewSaved = () => {
+                  triggerHaptic('selection');
+                  setRxLines(
+                    item.drugs.map((d, idx) => ({
+                      id: securePrefixedId(`rx-${idx}`, 6),
+                      drugName: d.drugName,
+                      dosage: '',
+                      quantity: d.quantity,
+                      instructions: d.instructions,
+                    }))
+                  );
+                  setSelectedRads(item.radiographyOrders.map((r) => r.split(' (')[0].trim()).filter(Boolean));
+                  if (item.epPortal) setEpPortal(item.epPortal);
+                  setEpTrackingCode('');
+                  setRxNotes(item.notes ?? '');
+                  setCriticalOverrideConfirmed(false);
+                  setHistoryOpen(false);
+                };
+
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 p-2.5 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-slate-900 dark:text-slate-100">
+                        {isCertificate
+                          ? 'گواهی حضور / استراحت'
+                          : item.kind === 'radiography'
+                          ? 'ارجاع رادیوگرافی'
+                          : item.kind === 'prescription_and_radiography'
+                          ? 'نسخه + رادیوگرافی'
+                          : 'نسخه دارویی'}
+                      </span>
+                      <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                        {formatJalaliDisplay(item.dateKey)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                      {item.doctorName} · شماره {toPersianDigits(item.slipNumber)}
+                      {item.epTrackingCode ? ` · کد رهگیری: ${toPersianDigits(item.epTrackingCode)}` : ''}
+                    </p>
+                    {item.drugs.length > 0 && (
+                      <p className="text-[11px] font-bold text-teal-800 dark:text-teal-300">
+                        داروها: {item.drugs.map((d) => d.drugName).join('، ')}
+                      </p>
+                    )}
+                    {item.radiographyOrders.length > 0 && (
+                      <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                        گرافی: {item.radiographyOrders.join('، ')}
+                      </p>
+                    )}
+                    {item.notes && (
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">{item.notes}</p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleReprintSaved}
+                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-black text-slate-700 dark:text-slate-200 hover:bg-slate-100 inline-flex items-center gap-1"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>چاپ مجدد</span>
+                      </button>
+                      {!isCertificate && (
+                        <button
+                          type="button"
+                          onClick={handleRenewSaved}
+                          className="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-900/30 border border-teal-200 dark:border-teal-800 text-[11px] font-black text-teal-800 dark:text-teal-200 hover:bg-teal-100 inline-flex items-center gap-1"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>تمدید / کپی در نسخه</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {rxHistory.length > 15 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllHistory((prev) => !prev)}
+                  className="w-full py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-600 text-[11px] font-black text-teal-700 dark:text-teal-300 hover:bg-teal-50/50 transition"
+                >
+                  {showAllHistory
+                    ? 'نمایش ۱۵ مورد اخیر'
+                    : `نمایش همه (${toPersianDigits(rxHistory.length)} مورد)`}
+                </button>
+              )}
+            </div>
+          )
+        )}
       </div>
     </div>
   );

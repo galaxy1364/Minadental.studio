@@ -458,7 +458,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         className={
           isKeyboardOpen
             ? 'hidden'
-            : 'shrink-0 z-30 px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] pb-1'
+            : 'shrink-0 z-30 px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] pb-1 lg:pr-[256px]'
         }
       >
         <header className="max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
@@ -508,7 +508,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     </span>
                   ))}
                 </h1>
-                <span className="inline-flex items-center gap-1 mt-0.5 text-[11px] font-bold text-slate-600 leading-none truncate max-w-full tabular-nums">
+                <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-bold text-slate-600 leading-none truncate max-w-full tabular-nums">
                   <span>{formatJalaliDisplay(getTodayJalaliKey())}</span>
                   <span aria-hidden="true" className="text-slate-400">·</span>
                   <span>{toPersianDigits(nowClock)}</span>
@@ -586,7 +586,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   style={{
                     background: 'linear-gradient(135deg, #F43F5E 0%, #BE123C 100%)',
                   }}
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[11px] font-black flex items-center justify-center tabular-nums ring-1.5 ring-white"
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-black flex items-center justify-center tabular-nums ring-1.5 ring-white"
                 >
                   {toPersianDigits(notifications.length)}
                 </span>
@@ -674,7 +674,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             className={
               isKeyboardOpen
                 ? 'hidden'
-                : 'fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex lg:hidden justify-center pointer-events-none hide-on-keyboard'
+                : 'lg:hidden fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
             }
           >
             <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-[26px] px-1.5 py-1 select-none">
@@ -761,7 +761,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                             ? { color: '#FFFFFF' }
                             : { color: itemTheme.textDarkHex }
                         }
-                        className={`text-[11px] leading-none mt-1 whitespace-nowrap ${
+                        className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
                           isHighlighted ? 'font-black' : 'font-extrabold'
                         }`}
                       >
@@ -968,7 +968,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                             </button>
                           )}
                           <span
-                            className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg shrink-0 ${
+                            className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-lg shrink-0 ${
                               n.urgency === 'urgent'
                                 ? 'bg-rose-100 text-rose-700'
                                 : n.urgency === 'soon'
@@ -1044,7 +1044,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                               await dismissReminder(n.id);
                             }
                           }}
-                          className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-black flex items-center gap-1 transition"
+                          className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10.5px] font-black flex items-center gap-1 transition"
                         >
                           <CheckCircle2 className="w-3 h-3" />
                           <span>
@@ -1396,7 +1396,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                         <div className="rounded-xl bg-white border border-sky-200 p-2.5 space-y-1">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 font-black text-[11px]">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 font-black text-[10px]">
                             تغییر دستگاه من (آفلاین)
                           </span>
                           <p className="font-bold text-slate-800">
@@ -1406,7 +1406,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         </div>
 
                         <div className="rounded-xl bg-white border border-emerald-200 p-2.5 space-y-1">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-black text-[11px]">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-black text-[10px]">
                             نسخه فعلی سرور (دستگاه دیگر)
                           </span>
                           <p className="font-bold text-slate-800">

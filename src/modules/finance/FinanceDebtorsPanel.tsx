@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, MessageSquareText } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { PaginatedCardList } from '../../components/PaginatedCardList';
 import { PalmerBadge } from '../../components/PalmerBadge';
 import type { SmartSmsTarget } from '../../components/SmartSmsModal';
@@ -58,6 +58,7 @@ export const FinanceDebtorsPanel: React.FC<FinanceDebtorsPanelProps> = ({
 }) => {
   return (
     <PaginatedCardList
+      desktopCols={2}
       items={debtors}
       pageSize={30}
       emptyState={
@@ -113,7 +114,19 @@ export const FinanceDebtorsPanel: React.FC<FinanceDebtorsPanelProps> = ({
             balanceTone="danger"
             accentHex="#E11D48"
             smsContextHint="debt"
-            onOpenSmartSms={onOpenSmartSms}
+            onOpenSmartSms={(target) =>
+              onOpenSmartSms({
+                ...target,
+                patientId: d.patient.id,
+                patientName: d.patient.fullName,
+                patientPhone: d.patient.phone,
+                preferredContext: 'installment',
+                customTitle: 'یادآوری تسویه مانده حساب',
+                customMessage: `سلام ${d.patient.fullName} عزیز، یادآوری کلینیک مینادنتال جهت تسویه مانده حساب درمانی به مبلغ ${formatToman(
+                  d.remaining
+                )}. با سپاس از همراهی شما.`,
+              })
+            }
             collapsible
             expanded={isOpen}
             onToggleExpand={() =>
@@ -146,25 +159,6 @@ export const FinanceDebtorsPanel: React.FC<FinanceDebtorsPanelProps> = ({
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenSmartSms({
-                      patientId: d.patient.id,
-                      patientName: d.patient.fullName,
-                      patientPhone: d.patient.phone,
-                      preferredContext: 'installment',
-                      customTitle: 'یادآوری تسویه مانده حساب',
-                      customMessage: `سلام ${d.patient.fullName} عزیز، یادآوری کلینیک مینادنتال جهت تسویه مانده حساب درمانی به مبلغ ${formatToman(
-                        d.remaining
-                      )}. با سپاس از همراهی شما.`,
-                    })
-                  }
-                  className="min-h-[38px] py-2 px-2.5 rounded-xl bg-cyan-50 hover:bg-cyan-100 dark:bg-cyan-950/60 dark:hover:bg-cyan-900/60 text-cyan-800 dark:text-cyan-200 border border-cyan-200 dark:border-cyan-800/70 text-[11px] font-black flex items-center gap-1 transition"
-                >
-                  <MessageSquareText className="w-3.5 h-3.5" />
-                  <span>پیامک</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => {

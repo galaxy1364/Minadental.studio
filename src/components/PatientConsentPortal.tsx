@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
@@ -55,6 +55,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
   const [photoBusy, setPhotoBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const submitLockRef = useRef(false);
   const [signedDoneIso, setSignedDoneIso] = useState('');
 
   useEffect(() => {
@@ -97,7 +98,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!consent) return;
+    if (!consent || submitLockRef.current) return;
     setSubmitError('');
 
     if (consent.requiresIdentityCheck && !verificationCode.trim()) {
@@ -148,6 +149,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
     const signedTime = getCurrentIranTehranTimeHHMM();
     const todayKey = getTodayJalaliKey();
 
+    submitLockRef.current = true;
     setSubmitting(true);
     try {
       const out = await submitPublicConsentByToken(token, {
@@ -184,6 +186,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'ثبت رضایت‌نامه با خطا مواجه شد.');
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -615,7 +618,7 @@ export const PatientConsentPortal: React.FC<PatientConsentPortalProps> = ({ toke
         <DigitalSignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
 
         {submitError && (
-          <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs font-extrabold text-rose-700 flex items-center gap-2">
+          <div role="alert" aria-live="assertive" className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-xs font-extrabold text-rose-700 flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{submitError}</span>
           </div>

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -6,22 +7,20 @@ import {
   Bell,
   BellPlus,
   Calendar,
-  CalendarPlus,
   Camera,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  ClipboardCheck,
   Clock,
   CreditCard,
+  Loader2,
   Edit3,
   FileCheck2,
   Image as ImageIcon,
   Lock,
   MessageSquareText,
-  Phone,
   Plus,
   Printer,
   QrCode,
@@ -44,18 +43,21 @@ import {
   FinanceExtendedTabs,
 } from '../components/FinanceExtendedTabs';
 import { PosTransfersTab } from '../components/PosTransfersTab';
-import { openRadiographyCheckPopup } from '../components/ImplantRadiographyReminderPopup';
 import {
-  CALL_OUTCOME_LABELS,
-  CALL_OUTCOME_TONE,
   ClinicComplianceTab,
-  PhoneNotifAndSmsTestPanel,
   ReminderFollowupLogModal,
 } from '../components/RemindersComplianceAndTestPanel';
 import { ClinicAutoPilotPanel } from '../components/ClinicAutoPilotPanel';
 import { FinanceOverviewPanel } from './finance/FinanceOverviewPanel';
 import { FinanceDebtorsPanel } from './finance/FinanceDebtorsPanel';
 import { DoctorSettlementPanel } from './finance/DoctorSettlementPanel';
+import { RemindersListPanel } from './finance/RemindersListPanel';
+import {
+  RemindersArchivePanel,
+  ReminderSettingsPanel,
+} from './finance/RemindersArchiveAndSettingsPanel';
+import { CheckLifecycleSheets } from './finance/CheckLifecycleSheets';
+import { ReminderActionSheets } from './finance/ReminderActionSheets';
 import { compressImageFile } from '../utils/imageCompress';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
@@ -110,7 +112,6 @@ import {
   FinancialCheckStage,
   FinancialItem,
   ImplantCase,
-  ImplantStage,
   ModuleId,
   ReminderRecurrence,
   SayadiCheckStatus,
@@ -127,9 +128,6 @@ import {
   PAYMENT_METHOD_LABELS,
   SAYADI_STATUS_LABELS,
 } from '../utils/financeEngine';
-import {
-  ensureImplantSurgeryItems,
-} from '../utils/implantShareCalc';
 import { buildTelHref, isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
 import {
   getNotificationPermissionState,
@@ -150,7 +148,6 @@ import { triggerHaptic } from '../utils/haptics';
 import {
   buildSmsHref,
   buildWhatsAppHref,
-  downloadReminderIcs,
 } from '../utils/iosCapabilities';
 import {
   addDaysToJalaliKey,
@@ -291,7 +288,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [finColorTag, setFinColorTag] = useState<RecordColorTagId>('none');
   const [expandedCheckRowId, setExpandedCheckRowId] = useState<string | null>(null);
   const [expandedDebtors, setExpandedDebtors] = useState<Record<string, boolean>>({});
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedbackRaw] = useState('');
+  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
+  const setFeedback = (msg: string) => {
+    setFeedbackTone('success');
+    setFeedbackRaw(msg);
+  };
+  const setErrorFeedback = (msg: string) => {
+    setFeedbackTone('error');
+    setFeedbackRaw(msg);
+  };
+  const finRowActionLockRef = useRef<string | null>(null);
+  const guaranteeReturnLockRef = useRef(false);
+  const labMonthSettleLockRef = useRef(false);
+  const batchDocSettleLockRef = useRef(false);
   const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
   const [globalRemOn, setGlobalRemOn] = useState<boolean>(() => isGlobalRemindersEnabled());
@@ -355,6 +365,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [splitCheckDue, setSplitCheckDue] = useState<string>(addDaysToJalaliKey(today, 30));
   const [splitCheckBank, setSplitCheckBank] = useState<string>('');
   const [splitCheckNo, setSplitCheckNo] = useState<string>('');
+  const [splitCheckSayadiId, setSplitCheckSayadiId] = useState<string>('');
+  const [isSavingFin, setIsSavingFin] = useState<boolean>(false);
   const [finReceiptPhoto, setFinReceiptPhoto] = useState<string>('');
   const [finReceiptBusy, setFinReceiptBusy] = useState<boolean>(false);
   const [photoPreviewModal, setPhotoPreviewModal] = useState<{ title: string; url: string } | null>(
@@ -1307,12 +1319,28 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setSayadiEditBounceReason(f.bounceReason || '');
   };
 
+  const sayadiSaveLockRef = useRef(false);
+
   const handleSaveSayadiLifecycle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!sayadiTargetCheck) return;
+    if (!sayadiTargetCheck || sayadiSaveLockRef.current) return;
     const cleanSayadi = normalizeSayadiId(sayadiEditId);
     if (cleanSayadi.length > 0 && !isValidSayadiIdFormat(cleanSayadi)) {
-      setFeedback('شناسه صیادی باید دقیقاً ۱۶ رقم معتبر باشد.');
+      setErrorFeedback('شناسه صیادی باید دقیقاً ۱۶ رقم معتبر باشد.');
+      return;
+    }
+    if (
+      cleanSayadi.length > 0 &&
+      financials.some(
+        (f) =>
+          f.id !== sayadiTargetCheck.id &&
+          (f.kind === 'check' || f.kind === 'guarantee_check') &&
+          f.status !== 'returned' &&
+          f.sayadiStatus !== 'replaced' &&
+          normalizeSayadiId(f.sayadiId || '') === cleanSayadi
+      )
+    ) {
+      setErrorFeedback('این شناسه صیادی قبلاً برای چک فعال دیگری ثبت شده است.');
       return;
     }
     const nextStatus: FinancialItem['status'] =
@@ -1324,19 +1352,28 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         ? 'returned'
         : 'pending';
     const wasPaid = sayadiTargetCheck.status === 'paid';
-    await upsertFinancial({
-      ...sayadiTargetCheck,
-      status: nextStatus,
-      sayadiId: cleanSayadi || undefined,
-      sayadiStatus: sayadiEditStatus,
-      depositedBank: sayadiEditStatus === 'deposited' ? sayadiEditBank.trim() || undefined : sayadiTargetCheck.depositedBank,
-      bounceReason: sayadiEditStatus === 'bounced' ? sayadiEditBounceReason.trim() || undefined : undefined,
-    });
-    if (!wasPaid && nextStatus === 'paid') {
-      await syncClearedFinancialToImplant(sayadiTargetCheck, sayadiTargetCheck.amount);
+    sayadiSaveLockRef.current = true;
+    try {
+      await upsertFinancial({
+        ...sayadiTargetCheck,
+        status: nextStatus,
+        sayadiId: cleanSayadi || undefined,
+        sayadiStatus: sayadiEditStatus,
+        depositedBank: sayadiEditStatus === 'deposited' ? sayadiEditBank.trim() || undefined : sayadiTargetCheck.depositedBank,
+        bounceReason: sayadiEditStatus === 'bounced' ? sayadiEditBounceReason.trim() || undefined : undefined,
+      });
+      if (!wasPaid && nextStatus === 'paid') {
+        await syncClearedFinancialToImplant(sayadiTargetCheck, sayadiTargetCheck.amount);
+      }
+      setFeedback(`وضعیت صیادی چک ${sayadiTargetCheck.patientName} به‌روزرسانی شد.`);
+      setSayadiTargetCheck(null);
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('به‌روزرسانی وضعیت صیادی چک انجام نشد؛ لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      sayadiSaveLockRef.current = false;
     }
-    setFeedback(`وضعیت صیادی چک ${sayadiTargetCheck.patientName} به‌روزرسانی شد.`);
-    setSayadiTargetCheck(null);
   };
 
   const openReplaceCheckSheet = (oldCheck: FinancialItem) => {
@@ -1357,8 +1394,15 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     setFinModalOpen(true);
   };
 
+  const finSubmitLockRef = useRef(false);
+  const installmentPayLockRef = useRef(false);
+  const spendCheckLockRef = useRef(false);
+  const docPayoutLockRef = useRef(false);
+  const remSubmitLockRef = useRef(false);
+
   const handleSaveFinancial = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (finSubmitLockRef.current) return;
     setFinFormError('');
     const pat = patients.find((p) => p.id === finPatientId);
     if (finKind !== 'expense' && !pat) {
@@ -1381,6 +1425,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         dueDateKey: string;
         bankName?: string;
         checkNumber?: string;
+        sayadiId?: string;
       }> = [];
       if (splitPosAmount > 0) {
         legs.push({
@@ -1416,6 +1461,24 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           setFinFormError('برای بخش چک در پرداخت ترکیبی، نام بانک و شماره چک الزامی است.');
           return;
         }
+        const cleanSplitSayadi = normalizeSayadiId(splitCheckSayadiId);
+        if (cleanSplitSayadi.length > 0 && !isValidSayadiIdFormat(cleanSplitSayadi)) {
+          setFinFormError('شناسه صیادی چک ترکیبی باید دقیقاً ۱۶ رقم معتبر (و غیرتکراری) باشد.');
+          return;
+        }
+        if (
+          cleanSplitSayadi.length > 0 &&
+          financials.some(
+            (f) =>
+              (f.kind === 'check' || f.kind === 'guarantee_check') &&
+              f.status !== 'returned' &&
+              f.sayadiStatus !== 'replaced' &&
+              normalizeSayadiId(f.sayadiId || '') === cleanSplitSayadi
+          )
+        ) {
+          setFinFormError('این شناسه صیادی قبلاً در سیستم ثبت شده است.');
+          return;
+        }
         legs.push({
           kind: 'check',
           amount: splitCheckAmount,
@@ -1423,6 +1486,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           dueDateKey: splitCheckDue,
           bankName: splitCheckBank.trim(),
           checkNumber: splitCheckNo.trim(),
+          sayadiId: cleanSplitSayadi || undefined,
         });
       }
       if (legs.length === 0) {
@@ -1431,60 +1495,118 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       }
       const baseTitle = finTitle.trim() || 'پرداخت ترکیبی بیمار';
       const splitTotal = legs.reduce((s, l) => s + l.amount, 0);
-      await requestTwoStepConfirmation({
-        kind: 'create',
-        moduleLabel: 'مالی و پرداخت ترکیبی',
-        actionTitle: `تأیید ثبت پرداخت ترکیبی (${toPersianDigits(legs.length)} ردیف)`,
-        summaryText: `بیمار: ${pat?.fullName} · جمع کل: ${formatToman(splitTotal)}`,
-        fields: [
-          { label: 'نام بیمار', afterValue: pat?.fullName ?? '—' },
-          { label: 'پزشک معالج', afterValue: finDoctorName },
-          { label: 'عنوان پرداخت', afterValue: baseTitle },
-          ...legs.map((leg, idx) => ({
-            label: `ردیف ${toPersianDigits(idx + 1)} (${leg.label})`,
-            afterValue: `${formatToman(leg.amount)}${leg.checkNumber ? ` · چک ${leg.checkNumber}` : ''}`,
-            isChanged: true,
-          })),
-          { label: 'جمع کل پرداخت ترکیبی', afterValue: formatToman(splitTotal), isChanged: true },
-        ],
-      });
-      for (let i = 0; i < legs.length; i += 1) {
-        const leg = legs[i];
-        await upsertFinancial(
-          {
-            patientId: pat?.id ?? '',
-            patientName: pat?.fullName ?? '',
-            doctorName: finDoctorName,
-            toothPalmer: finTooth,
-            kind: leg.kind,
-            title: `${baseTitle} (${leg.label})`,
-            amount: leg.amount,
-            issueDateKey: today,
-            dueDateKey: leg.dueDateKey,
-            status: leg.kind === 'payment' ? 'paid' : 'pending',
-            paymentMethod: leg.method,
-            bankAccountId: leg.accountId,
-            bankAccountName: leg.accountId
-              ? bankAccounts.find((b) => b.id === leg.accountId)?.label
-              : undefined,
-            bankName: leg.bankName || '',
-            checkNumber: leg.checkNumber || '',
-            receiptPhotoDataUrl: i === 0 && finReceiptPhoto ? finReceiptPhoto : undefined,
-            reminderDaysBefore: leg.kind === 'check' ? finRemDays : 0,
-            notes: 'پرداخت ترکیبی (Split)',
-          },
-          { skipConfirmation: true }
-        );
+      const splitFpKey = `split|${pat?.id || ''}|${splitTotal}|${finDueDate}|${baseTitle}|${legs
+        .map((l) => `${l.kind}:${l.method || ''}:${l.amount}:${l.checkNumber || ''}`)
+        .join(',')}`;
+      if (isDuplicateSubmission('financial', splitFpKey, 90_000)) {
+        setFinFormError('این پرداخت ترکیبی همین لحظه ثبت شده است (جلوگیری از ثبت تکراری).');
+        return;
       }
-      setFinModalOpen(false);
-      setSplitPosAmount(0);
-      setSplitTransferAmount(0);
-      setSplitCashAmount(0);
-      setSplitCheckAmount(0);
-      setSplitCheckNo('');
-      setFinReceiptPhoto('');
-      setFinSplitMode('single');
-      setFeedback(`پرداخت ترکیبی (${toPersianDigits(legs.length)} ردیف) برای ${pat?.fullName} ثبت شد.`);
+      const dupCheckLeg = legs.find(
+        (leg) =>
+          leg.kind === 'check' &&
+          leg.checkNumber &&
+          financials.some(
+            (f) =>
+              (f.kind === 'check' || f.kind === 'guarantee_check') &&
+              f.status !== 'returned' &&
+              f.sayadiStatus !== 'replaced' &&
+              String(f.checkNumber || '').trim() === leg.checkNumber?.trim() &&
+              String(f.bankName || '').trim() === String(leg.bankName || '').trim()
+          )
+      );
+      if (dupCheckLeg) {
+        setFinFormError(
+          `چک شماره ${toPersianDigits(dupCheckLeg.checkNumber || '')} در بانک «${dupCheckLeg.bankName || ''}» قبلاً ثبت شده است.`
+        );
+        return;
+      }
+      finSubmitLockRef.current = true;
+      setIsSavingFin(true);
+      const createdLegIds: string[] = [];
+      try {
+        await requestTwoStepConfirmation({
+          kind: 'create',
+          moduleLabel: 'مالی و پرداخت ترکیبی',
+          actionTitle: `تأیید ثبت پرداخت ترکیبی (${toPersianDigits(legs.length)} ردیف)`,
+          summaryText: `بیمار: ${pat?.fullName} · جمع کل: ${formatToman(splitTotal)}`,
+          fields: [
+            { label: 'نام بیمار', afterValue: pat?.fullName ?? '—' },
+            { label: 'پزشک معالج', afterValue: finDoctorName },
+            { label: 'عنوان پرداخت', afterValue: baseTitle },
+            ...legs.map((leg, idx) => ({
+              label: `ردیف ${toPersianDigits(idx + 1)} (${leg.label})`,
+              afterValue: `${formatToman(leg.amount)}${leg.checkNumber ? ` · چک ${leg.checkNumber}` : ''}`,
+              isChanged: true,
+            })),
+            { label: 'جمع کل پرداخت ترکیبی', afterValue: formatToman(splitTotal), isChanged: true },
+          ],
+        });
+        for (let i = 0; i < legs.length; i += 1) {
+          const leg = legs[i];
+          const savedLeg = await upsertFinancial(
+            {
+              patientId: pat?.id ?? '',
+              patientName: pat?.fullName ?? '',
+              doctorName: finDoctorName,
+              toothPalmer: finTooth,
+              kind: leg.kind,
+              title: `${baseTitle} (${leg.label})`,
+              amount: leg.amount,
+              issueDateKey: today,
+              dueDateKey: leg.dueDateKey,
+              status: leg.kind === 'payment' ? 'paid' : 'pending',
+              paymentMethod: leg.method,
+              bankAccountId: leg.accountId,
+              bankAccountName: leg.accountId
+                ? bankAccounts.find((b) => b.id === leg.accountId)?.label
+                : undefined,
+              bankName: leg.bankName || '',
+              checkNumber: leg.checkNumber || '',
+              sayadiId: leg.sayadiId,
+              sayadiStatus:
+                leg.kind === 'check'
+                  ? leg.sayadiId
+                    ? 'registered'
+                    : 'unregistered'
+                  : undefined,
+              receiptPhotoDataUrl: i === 0 && finReceiptPhoto ? finReceiptPhoto : undefined,
+              reminderDaysBefore: leg.kind === 'check' ? finRemDays : 0,
+              notes: 'پرداخت ترکیبی (Split)',
+            },
+            { skipConfirmation: true }
+          );
+          createdLegIds.push(savedLeg.id);
+        }
+        recordSubmissionFingerprint('financial', splitFpKey);
+        setFinModalOpen(false);
+        setSplitPosAmount(0);
+        setSplitTransferAmount(0);
+        setSplitCashAmount(0);
+        setSplitCheckAmount(0);
+        setSplitCheckNo('');
+        setSplitCheckSayadiId('');
+        setFinReceiptPhoto('');
+        setFinSplitMode('single');
+        setFeedback(`پرداخت ترکیبی (${toPersianDigits(legs.length)} ردیف) برای ${pat?.fullName} ثبت شد.`);
+      } catch (err) {
+        if (err instanceof Error && err.message === 'CANCELLED') return;
+        for (const rollbackId of createdLegIds) {
+          try {
+            await deleteFinancial(rollbackId);
+          } catch {
+            // Best-effort rollback for partial split legs
+          }
+        }
+        setFinFormError(
+          createdLegIds.length > 0
+            ? 'یکی از ردیف‌های پرداخت ترکیبی ثبت نشد و ردیف‌های قبلی برگردانده شدند. لطفاً دوباره تلاش کنید.'
+            : 'ثبت پرداخت ترکیبی تکمیل نشد. لطفاً دوباره تلاش کنید.'
+        );
+      } finally {
+        finSubmitLockRef.current = false;
+        setIsSavingFin(false);
+      }
       return;
     }
 
@@ -1566,7 +1688,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         }
       }
 
-      const planId = `plan_${Date.now().toString(36)}`;
+      const planId = securePrefixedId('plan', 8);
       const totalMonths = autoMonthlySchedule.length;
       const baseTitle = finTitle.trim() || 'قسط درمان';
 
@@ -1665,86 +1787,127 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setFinFormError('شناسه صیادی در صورت ثبت باید دقیقاً ۱۶ رقم معتبر باشد.');
       return;
     }
-    const saved = await upsertFinancial({
-      patientId: finKind === 'expense' ? '' : pat?.id ?? '',
-      patientName: finKind === 'expense' ? 'هزینه مطب' : pat?.fullName ?? '',
-      doctorName: finKind === 'expense' ? defaultDoctorNameForStaff : finDoctorName,
-      toothPalmer: finKind === 'expense' ? 'مطب' : finTooth,
-      kind: finKind,
-      title: finTitle.trim() || FIN_KIND_LABELS[finKind],
-      amount: finAmount,
-      issueDateKey: today,
-      dueDateKey: finDueDate,
-      status: finKind === 'payment' || finKind === 'expense' ? 'paid' : 'pending',
-      paymentMethod:
-        (finKind === 'payment' || finKind === 'expense') && finPaymentMethod
-          ? finPaymentMethod
-          : undefined,
-      bankAccountId:
-        (finKind === 'payment' || finKind === 'expense') && finBankAccountId
-          ? finBankAccountId
-          : undefined,
-      bankAccountName:
-        (finKind === 'payment' || finKind === 'expense') && finBankAccountId
-          ? bankAccounts.find((b) => b.id === finBankAccountId)?.label
-          : undefined,
-      expenseCategory: finKind === 'expense' && finExpenseCategory ? finExpenseCategory : undefined,
-      bankName: finKind === 'check' || finKind === 'guarantee_check' ? finBank : '',
-      checkNumber:
-        finKind === 'check' || finKind === 'guarantee_check' || finKind === 'promissory_note'
-          ? finCheckNo
-          : '',
-      sayadiId:
-        (finKind === 'check' || finKind === 'guarantee_check') && cleanSayadi
-          ? cleanSayadi
-          : undefined,
-      sayadiStatus:
-        finKind === 'check' || finKind === 'guarantee_check' ? finSayadiStatus : undefined,
-      checkStage:
-        finKind === 'check' || finKind === 'guarantee_check' ? finCheckStage : undefined,
-      isOnAccount:
-        finKind === 'check' && (finIsOnAccount || finCheckStage === 'on_account')
-          ? true
-          : undefined,
-      backedTotalAmount:
-        finKind === 'guarantee_check' && finBackedTotal > 0 ? finBackedTotal : undefined,
-      guarantorName: finKind === 'promissory_note' ? finGuarantorName.trim() : undefined,
-      guarantorPhone: finKind === 'promissory_note' ? finGuarantorPhone.trim() : undefined,
-      receiptPhotoDataUrl: finReceiptPhoto || undefined,
-      reminderDaysBefore: finRemDays,
-      notes: replacingCheckId ? 'چک جایگزین' : '',
-    });
-
-    if (replacingCheckId) {
-      const oldCheck = financials.find((x) => x.id === replacingCheckId);
-      if (oldCheck) {
-        await upsertFinancial(
-          {
-            ...oldCheck,
-            status: 'returned',
-            sayadiStatus: 'replaced',
-            replacedByCheckId: saved.id,
-          },
-          { skipConfirmation: true }
-        );
+    if (
+      (finKind === 'check' || finKind === 'guarantee_check') &&
+      cleanSayadi.length > 0 &&
+      financials.some(
+        (f) =>
+          f.id !== replacingCheckId &&
+          (f.kind === 'check' || f.kind === 'guarantee_check') &&
+          f.status !== 'returned' &&
+          f.sayadiStatus !== 'replaced' &&
+          normalizeSayadiId(f.sayadiId || '') === cleanSayadi
+      )
+    ) {
+      setFinFormError('این شناسه صیادی قبلاً برای چک فعال دیگری ثبت شده است.');
+      return;
+    }
+    if (
+      (finKind === 'check' || finKind === 'guarantee_check') &&
+      finCheckNo.trim() &&
+      finBank.trim() &&
+      financials.some(
+        (f) =>
+          f.id !== replacingCheckId &&
+          (f.kind === 'check' || f.kind === 'guarantee_check') &&
+          f.status !== 'returned' &&
+          f.sayadiStatus !== 'replaced' &&
+          String(f.checkNumber || '').trim() === finCheckNo.trim() &&
+          String(f.bankName || '').trim() === finBank.trim()
+      )
+    ) {
+      setFinFormError('چک دیگری با همین شماره چک و نام بانک قبلاً در سیستم ثبت شده است.');
+      return;
+    }
+    finSubmitLockRef.current = true;
+    setIsSavingFin(true);
+    try {
+      const saved = await upsertFinancial({
+        patientId: finKind === 'expense' ? '' : pat?.id ?? '',
+        patientName: finKind === 'expense' ? 'هزینه مطب' : pat?.fullName ?? '',
+        doctorName: finKind === 'expense' ? defaultDoctorNameForStaff : finDoctorName,
+        toothPalmer: finKind === 'expense' ? 'مطب' : finTooth,
+        kind: finKind,
+        title: finTitle.trim() || FIN_KIND_LABELS[finKind],
+        amount: finAmount,
+        issueDateKey: today,
+        dueDateKey: finDueDate,
+        status: finKind === 'payment' || finKind === 'expense' ? 'paid' : 'pending',
+        paymentMethod:
+          (finKind === 'payment' || finKind === 'expense') && finPaymentMethod
+            ? finPaymentMethod
+            : undefined,
+        bankAccountId:
+          (finKind === 'payment' || finKind === 'expense') && finBankAccountId
+            ? finBankAccountId
+            : undefined,
+        bankAccountName:
+          (finKind === 'payment' || finKind === 'expense') && finBankAccountId
+            ? bankAccounts.find((b) => b.id === finBankAccountId)?.label
+            : undefined,
+        expenseCategory: finKind === 'expense' && finExpenseCategory ? finExpenseCategory : undefined,
+        bankName: finKind === 'check' || finKind === 'guarantee_check' ? finBank : '',
+        checkNumber:
+          finKind === 'check' || finKind === 'guarantee_check' || finKind === 'promissory_note'
+            ? finCheckNo
+            : '',
+        sayadiId:
+          (finKind === 'check' || finKind === 'guarantee_check') && cleanSayadi
+            ? cleanSayadi
+            : undefined,
+        sayadiStatus:
+          finKind === 'check' || finKind === 'guarantee_check' ? finSayadiStatus : undefined,
+        checkStage:
+          finKind === 'check' || finKind === 'guarantee_check' ? finCheckStage : undefined,
+        isOnAccount:
+          finKind === 'check' && (finIsOnAccount || finCheckStage === 'on_account')
+            ? true
+            : undefined,
+        backedTotalAmount:
+          finKind === 'guarantee_check' && finBackedTotal > 0 ? finBackedTotal : undefined,
+        guarantorName: finKind === 'promissory_note' ? finGuarantorName.trim() : undefined,
+        guarantorPhone: finKind === 'promissory_note' ? finGuarantorPhone.trim() : undefined,
+        receiptPhotoDataUrl: finReceiptPhoto || undefined,
+        reminderDaysBefore: finRemDays,
+        notes: replacingCheckId ? 'چک جایگزین' : '',
+      });
+      if (replacingCheckId) {
+        const oldCheck = financials.find((x) => x.id === replacingCheckId);
+        if (oldCheck) {
+          await upsertFinancial(
+            {
+              ...oldCheck,
+              status: 'returned',
+              sayadiStatus: 'replaced',
+              replacedByCheckId: saved.id,
+            },
+            { skipConfirmation: true }
+          );
+        }
+        setReplacingCheckId(null);
+        setFinModalOpen(false);
+        setFeedback('چک جایگزین ثبت و چک قبلی جایگزین شد.');
+      } else {
+        setFinModalOpen(false);
+        setFeedback(`${FIN_KIND_LABELS[finKind]} ثبت شد.`);
       }
-      setReplacingCheckId(null);
-      setFinModalOpen(false);
-      setFeedback('چک جایگزین ثبت و چک قبلی جایگزین شد.');
-    } else {
-      setFinModalOpen(false);
-      setFeedback(`${FIN_KIND_LABELS[finKind]} ثبت شد.`);
+      if (finColorTag !== 'none') {
+        setRecordColorTag(saved.id, finColorTag);
+      }
+      setFinGuarantorName('');
+      setFinGuarantorPhone('');
+      setFinSayadiId('');
+      setFinSayadiStatus('unregistered');
+      setFinIsOnAccount(false);
+      setFinReceiptPhoto('');
+      setFinColorTag('none');
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      setFinFormError('ثبت سند مالی تکمیل نشد. لطفاً دوباره تلاش کنید.');
+    } finally {
+      finSubmitLockRef.current = false;
+      setIsSavingFin(false);
     }
-    if (finColorTag !== 'none') {
-      setRecordColorTag(saved.id, finColorTag);
-    }
-    setFinGuarantorName('');
-    setFinGuarantorPhone('');
-    setFinSayadiId('');
-    setFinSayadiStatus('unregistered');
-    setFinIsOnAccount(false);
-    setFinReceiptPhoto('');
-    setFinColorTag('none');
   };
 
   // Two-way sync: when a Check or Installment linked to a patient's Implant Case is cleared in the Finance module,
@@ -1775,7 +1938,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     if (alreadySynced) return;
 
     const newSessionPay = {
-      id: `pay-fin-${Date.now().toString(36)}`,
+      id: securePrefixedId('pay-fin', 8),
       stageTag: matchedImp.stage,
       sessionTitle: `وصول ${f.kind === 'check' ? 'چک صیادی' : 'قسط'}: ${f.title}`,
       amount: clearedAmount,
@@ -1803,7 +1966,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   };
 
   const handlePayOneInstallment = async (f: FinancialItem) => {
-    if (f.installmentPlanId) {
+    if (installmentPayLockRef.current) return;
+    if (f.status === 'paid') {
+      setErrorFeedback('این قسط قبلاً تسویه شده است.');
+      return;
+    }
+    installmentPayLockRef.current = true;
+    try {
+      if (f.installmentPlanId) {
       await upsertFinancial({
         ...f,
         installmentPaidCount: 1,
@@ -1875,49 +2045,78 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         ? `تمام اقساط ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`
         : `قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} برای ${f.patientName} ثبت و با پرونده همگام‌سازی شد.`
     );
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('ثبت وصول قسط تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      installmentPayLockRef.current = false;
+    }
   };
 
   const handleConfirmSpendCheck = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!endorsingCheck || !endorseRecipient.trim()) return;
-    const linkedLab = endorseLabOrderId
-      ? labOrders.find((l) => l.id === endorseLabOrderId)
-      : undefined;
-    const finalRecipient = linkedLab
-      ? `لابراتوار ${linkedLab.labName} (${linkedLab.patientName})`
-      : endorseRecipient.trim();
-
-    await upsertFinancial({
-      ...endorsingCheck,
-      status: 'paid',
-      endorsedTo: finalRecipient,
-      spentDateKey: today,
-      notes: endorsingCheck.notes
-        ? `${endorsingCheck.notes} · خرج‌شده به ${finalRecipient}`
-        : `خرج‌شده به ${finalRecipient}`,
-    });
-    if (linkedLab) {
-      try {
-        await upsertLabOrder(
-          {
-            ...linkedLab,
-            paymentStatus: 'paid',
-            linkedFinancialId: endorsingCheck.id,
-          },
-          { skipConfirmation: true }
-        );
-      } catch {
-        // non-blocking lab sync
-      }
+    if (spendCheckLockRef.current) return;
+    if (!endorsingCheck || !endorseRecipient.trim()) {
+      setErrorFeedback('لطفاً نام گیرنده یا لابراتوار مقصد چک را وارد کنید.');
+      return;
     }
-    await syncClearedFinancialToImplant(endorsingCheck, endorsingCheck.amount, endorsingCheck.id);
-    setFeedback(
-      linkedLab
-        ? `چک ${endorsingCheck.patientName} به «${finalRecipient}» خرج شد و تسویه لابراتوار نیز ثبت گردید.`
-        : `چک ${endorsingCheck.patientName} به «${finalRecipient}» خرج و با پرونده بیمار همگام‌سازی شد.`
-    );
-    setEndorsingCheck(null);
-    setEndorseLabOrderId('');
+    if (
+      endorsingCheck.status === 'bounced' ||
+      endorsingCheck.status === 'returned' ||
+      endorsingCheck.status === 'paid' ||
+      Boolean(endorsingCheck.endorsedTo)
+    ) {
+      setErrorFeedback('این چک به‌دلیل وضعیت فعلی (برگشتی، عودت‌داده‌شده، وصول‌شده یا خرج‌شده) قابل خرج‌کرد نیست.');
+      return;
+    }
+    spendCheckLockRef.current = true;
+    try {
+      const linkedLab = endorseLabOrderId
+        ? labOrders.find((l) => l.id === endorseLabOrderId)
+        : undefined;
+      const finalRecipient = linkedLab
+        ? `لابراتوار ${linkedLab.labName} (${linkedLab.patientName})`
+        : endorseRecipient.trim();
+
+      await upsertFinancial({
+        ...endorsingCheck,
+        status: 'paid',
+        endorsedTo: finalRecipient,
+        spentDateKey: today,
+        notes: endorsingCheck.notes
+          ? `${endorsingCheck.notes} · خرج‌شده به ${finalRecipient}`
+          : `خرج‌شده به ${finalRecipient}`,
+      });
+      if (linkedLab) {
+        try {
+          await upsertLabOrder(
+            {
+              ...linkedLab,
+              paymentStatus: 'paid',
+              linkedFinancialId: endorsingCheck.id,
+            },
+            { skipConfirmation: true }
+          );
+        } catch {
+          setErrorFeedback('چک خرج شد ولی همگام‌سازی وضعیت پرداخت لابراتوار انجام نشد.');
+        }
+      }
+      await syncClearedFinancialToImplant(endorsingCheck, endorsingCheck.amount, endorsingCheck.id);
+      setFeedback(
+        linkedLab
+          ? `چک ${endorsingCheck.patientName} به «${finalRecipient}» خرج شد و تسویه لابراتوار نیز ثبت گردید.`
+          : `چک ${endorsingCheck.patientName} به «${finalRecipient}» خرج و با پرونده بیمار همگام‌سازی شد.`
+      );
+      setEndorsingCheck(null);
+      setEndorseLabOrderId('');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('ثبت خرج‌کرد چک تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      spendCheckLockRef.current = false;
+    }
   };
 
   const computeTreatmentDoctorShare = (
@@ -2070,12 +2269,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
   const handleSettleLabMonth = async (labNameInput: string) => {
     const stats = getLabPeriodStats(labNameInput);
-    if (!stats.targetLab || stats.unpaidOrders.length === 0 || settlingLabMonth) return;
+    if (!stats.targetLab || stats.unpaidOrders.length === 0 || settlingLabMonth || labMonthSettleLockRef.current) return;
     const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
     const monthKey =
       perfScope === 'month'
         ? `${perfYear}-${String(perfMonth).padStart(2, '0')}`
         : undefined;
+    labMonthSettleLockRef.current = true;
     setSettlingLabMonth(true);
     try {
       await requestTwoStepConfirmation({
@@ -2128,9 +2328,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       );
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setFeedback('تسویه ماهانه لابراتوار تکمیل نشد.');
+        setErrorFeedback('تسویه ماهانه لابراتوار تکمیل نشد.');
       }
     } finally {
+      labMonthSettleLockRef.current = false;
       setSettlingLabMonth(false);
     }
   };
@@ -2138,7 +2339,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const openLabMonthlyStatement = (labNameInput: string) => {
     const { targetLab, orders, totalCost, paidCost, unpaidCost } = getLabPeriodStats(labNameInput);
     if (!targetLab) {
-      setFeedback('سفارش لابراتواری برای صدور صورت‌حساب ثبت نشده است.');
+      setErrorFeedback('سفارش لابراتواری برای صدور صورت‌حساب ثبت نشده است.');
       return;
     }
 
@@ -2191,62 +2392,77 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
   const handleConfirmDoctorPayout = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!settlingDocRow || settleAmount <= 0 || !settleMethod) {
-      if (!settleMethod) setFeedback('لطفاً روش پرداخت تسویه پزشک را انتخاب کنید.');
+    if (docPayoutLockRef.current) return;
+    if (!settlingDocRow || settleAmount <= 0 || !Number.isInteger(settleAmount) || !settleMethod) {
+      setErrorFeedback(
+        !settleMethod
+          ? 'لطفاً روش پرداخت تسویه پزشک را انتخاب کنید.'
+          : 'مبلغ تسویه باید عدد صحیح و بزرگ‌تر از صفر باشد.'
+      );
       return;
     }
-    const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
-    const monthKey =
-      perfScope === 'month'
-        ? `${perfYear}-${String(perfMonth).padStart(2, '0')}`
-        : undefined;
-    const chosenAcc = bankAccounts.find((a) => a.id === settleBankAccountId);
-    const chosenDate = settleDateKey || today;
-    await upsertFinancial({
-      patientId: '',
-      patientName: `تسویه ${settlingDocRow.doc.name}`,
-      doctorName: settlingDocRow.doc.name,
-      toothPalmer: 'مطب',
-      kind: 'expense',
-      subType: 'doctor_payout',
-      expenseCategory: 'payroll',
-      staffMemberId: settlingDocRow.doc.id,
-      payrollMonthKey: monthKey,
-      title: `تسویه پزشک — ${settlingDocRow.doc.name} (${periodLabel})`,
-      amount: settleAmount,
-      issueDateKey: chosenDate,
-      dueDateKey: chosenDate,
-      status: 'paid',
-      paymentMethod: settleMethod,
-      bankAccountId: chosenAcc?.id,
-      bankAccountName: chosenAcc?.label,
-      bankName: chosenAcc?.bankName || '',
-      checkNumber: '',
-      reminderDaysBefore: 0,
-      notes: settleNote.trim() || `پرداخت سهم کارکرد انجام‌شده (${periodLabel})`,
-    });
-    triggerHaptic('success');
-    setFeedback(
-      `مبلغ ${shortToman(settleAmount)} بابت تسویه حساب ${settlingDocRow.doc.name} (${periodLabel}) در تاریخ ${formatJalaliDisplay(chosenDate)} ثبت شد.`
-    );
-    setSettlingDocRow(null);
-    setSettleAmount(0);
-    setSettleMethod('');
-    setSettleNote('');
-    setSettleBankAccountId('');
+    docPayoutLockRef.current = true;
+    try {
+      const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
+      const monthKey =
+        perfScope === 'month'
+          ? `${perfYear}-${String(perfMonth).padStart(2, '0')}`
+          : undefined;
+      const chosenAcc = bankAccounts.find((a) => a.id === settleBankAccountId);
+      const chosenDate = settleDateKey || today;
+      await upsertFinancial({
+        patientId: '',
+        patientName: `تسویه ${settlingDocRow.doc.name}`,
+        doctorName: settlingDocRow.doc.name,
+        toothPalmer: 'مطب',
+        kind: 'expense',
+        subType: 'doctor_payout',
+        expenseCategory: 'payroll',
+        staffMemberId: settlingDocRow.doc.id,
+        payrollMonthKey: monthKey,
+        title: `تسویه پزشک — ${settlingDocRow.doc.name} (${periodLabel})`,
+        amount: settleAmount,
+        issueDateKey: chosenDate,
+        dueDateKey: chosenDate,
+        status: 'paid',
+        paymentMethod: settleMethod,
+        bankAccountId: chosenAcc?.id,
+        bankAccountName: chosenAcc?.label,
+        bankName: chosenAcc?.bankName || '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: settleNote.trim() || `پرداخت سهم کارکرد انجام‌شده (${periodLabel})`,
+      });
+      triggerHaptic('success');
+      setFeedback(
+        `مبلغ ${shortToman(settleAmount)} بابت تسویه حساب ${settlingDocRow.doc.name} (${periodLabel}) در تاریخ ${formatJalaliDisplay(chosenDate)} ثبت شد.`
+      );
+      setSettlingDocRow(null);
+      setSettleAmount(0);
+      setSettleMethod('');
+      setSettleNote('');
+      setSettleBankAccountId('');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('ثبت تسویه پزشک تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      docPayoutLockRef.current = false;
+    }
   };
 
   const handleBatchMonthEndDoctorSettlement = async (rowsToSettle: DoctorShareReportRow[]) => {
     const actionable = rowsToSettle.filter(
       (r) => r.remainingPayableToDoctor > 0 && r.doc.shareModel !== 'owner_full'
     );
-    if (actionable.length === 0 || batchSettlingDocs) return;
+    if (actionable.length === 0 || batchSettlingDocs || batchDocSettleLockRef.current) return;
     const periodLabel = perfScope === 'month' ? perfMonthLabel : 'کل دوره';
     const monthKey =
       perfScope === 'month'
         ? `${perfYear}-${String(perfMonth).padStart(2, '0')}`
         : undefined;
     const totalBatch = actionable.reduce((s, r) => s + r.remainingPayableToDoctor, 0);
+    batchDocSettleLockRef.current = true;
     setBatchSettlingDocs(true);
     try {
       await requestTwoStepConfirmation({
@@ -2292,14 +2508,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       );
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setFeedback('ثبت تسویه گروهی پایان ماه تکمیل نشد.');
+        setErrorFeedback('ثبت تسویه گروهی پایان ماه تکمیل نشد.');
       }
     } finally {
+      batchDocSettleLockRef.current = false;
       setBatchSettlingDocs(false);
     }
   };
 
   const handleReturnGuaranteeCheck = async (f: FinancialItem) => {
+    if (guaranteeReturnLockRef.current) return;
     const cov = evaluatePatientGuaranteeCoverage({
       patientId: f.patientId,
       patientName: f.patientName,
@@ -2308,52 +2526,71 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       implants,
     });
     if (!cov.canReturnGuarantee) {
-      setFeedback(
+      setErrorFeedback(
         `امکان عودت چک ضمانت ${f.patientName} نیست (${formatGuaranteeReturnBlockers(cov)}) و چک باید نزد مطب بماند.`
       );
       return;
     }
-    await upsertFinancial({ ...f, status: 'returned' });
-    setFeedback(`چک ضمانت ${f.patientName} پس از تسویه کامل عودت داده شد.`);
+    guaranteeReturnLockRef.current = true;
+    try {
+      await upsertFinancial({ ...f, status: 'returned' });
+      setFeedback(`چک ضمانت ${f.patientName} پس از تسویه کامل عودت داده شد.`);
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('ثبت عودت چک ضمانت تکمیل نشد؛ لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      guaranteeReturnLockRef.current = false;
+    }
   };
 
   const handleSaveCustomReminder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (remSubmitLockRef.current) return;
     if (!remTitle.trim() || !remCategory || !remPriority) {
-      setFeedback('لطفاً عنوان، بخش و اولویت یادآوری را انتخاب کنید.');
+      setErrorFeedback('لطفاً عنوان، بخش و اولویت یادآوری را انتخاب کنید.');
       return;
     }
     const remFpKey = `${remTitle.trim()}|${remPatientId || 'clinic'}|${remDateKey}|${remTime}`;
     if (isDuplicateSubmission('reminder', remFpKey, 90_000)) {
-      setFeedback('این یادآوری همین لحظه ثبت شده است.');
+      setErrorFeedback('این یادآوری همین لحظه ثبت شده است.');
       return;
     }
-    const pat = patients.find((p) => p.id === remPatientId);
-    const assigned = staff.find((s) => s.id === remAssignedStaffId);
-    await upsertCustomReminder({
-      title: remTitle.trim(),
-      notes: remDesc.trim() || undefined,
-      patientId: pat?.id,
-      patientName: pat?.fullName,
-      dueDateKey: remDateKey,
-      time: remTime,
-      category: remCategory,
-      priority: remPriority,
-      recurrence: remRecurrence !== 'none' ? remRecurrence : undefined,
-      assignedToStaffId: assigned?.id,
-      assignedToName: assigned?.name,
-      done: false,
-    });
-    recordSubmissionFingerprint('reminder', remFpKey);
-    setRemTitle('');
-    setRemDesc('');
-    setRemPatientId('');
-    setRemCategory('');
-    setRemPriority('');
-    setRemRecurrence('none');
-    setRemAssignedStaffId('');
-    setRemModalOpen(false);
-    setFeedback('یادآوری جدید ثبت شد.');
+    remSubmitLockRef.current = true;
+    try {
+      const pat = patients.find((p) => p.id === remPatientId);
+      const assigned = staff.find((s) => s.id === remAssignedStaffId);
+      await upsertCustomReminder({
+        title: remTitle.trim(),
+        notes: remDesc.trim() || undefined,
+        patientId: pat?.id,
+        patientName: pat?.fullName,
+        dueDateKey: remDateKey,
+        time: remTime,
+        category: remCategory,
+        priority: remPriority,
+        recurrence: remRecurrence !== 'none' ? remRecurrence : undefined,
+        assignedToStaffId: assigned?.id,
+        assignedToName: assigned?.name,
+        done: false,
+      });
+      recordSubmissionFingerprint('reminder', remFpKey);
+      setRemTitle('');
+      setRemDesc('');
+      setRemPatientId('');
+      setRemCategory('');
+      setRemPriority('');
+      setRemRecurrence('none');
+      setRemAssignedStaffId('');
+      setRemModalOpen(false);
+      setFeedback('یادآوری جدید ثبت شد.');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('ثبت یادآوری تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      remSubmitLockRef.current = false;
+    }
   };
 
   return (
@@ -2403,15 +2640,22 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     >
       {feedback && (
         <div
-          role="status"
-          aria-live="polite"
-          className="mb-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2 text-xs font-bold text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2"
+          role={feedbackTone === 'error' ? 'alert' : 'status'}
+          aria-live={feedbackTone === 'error' ? 'assertive' : 'polite'}
+          className={`mb-2.5 rounded-2xl border px-3.5 py-2 text-xs font-bold flex items-center justify-between ${
+            feedbackTone === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
         >
           <span>{feedback}</span>
           <button
             type="button"
-            onClick={() => setFeedback('')}
-            className="underline rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:focus-visible:ring-emerald-400"
+            onClick={() => {
+              setFeedbackRaw('');
+              setFeedbackTone('success');
+            }}
+            className="underline"
           >
             بستن
           </button>
@@ -2432,6 +2676,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             canManageFinance={canManageFinance}
             isAdminUser={isAdminUser}
             onFeedback={setFeedback}
+            onErrorFeedback={setErrorFeedback}
             onPrintSlip={setPrintSlip}
           />
         )}
@@ -2443,6 +2688,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           canManageFinance={canManageFinance}
           isAdminUser={isAdminUser}
           onFeedback={setFeedback}
+          onErrorFeedback={setErrorFeedback}
           onPrintSlip={setPrintSlip}
         />
       )}
@@ -2612,7 +2858,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     );
                   })}
                 </div>
-                <span className="shrink-0 text-[11px] font-black text-slate-500 tabular-nums whitespace-nowrap">
+                <span className="shrink-0 text-[10.5px] font-black text-slate-500 tabular-nums whitespace-nowrap">
                   {toPersianDigits(filteredFinancials.length)} فقره
                 </span>
               </div>
@@ -2634,7 +2880,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   activeChip === 'guarantee' ||
                   activeChip === 'promissory' ||
                   activeChip === 'installments') && (
-                  <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-white/10 p-0.5 text-[11px] font-black">
+                  <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-white/10 p-0.5 text-[10.5px] font-black">
                     <button
                       type="button"
                       onClick={() => setCheckViewMode('monthly')}
@@ -2763,7 +3009,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                         triggerHaptic('success');
                                         void handlePayOneInstallment(plan.nextDueItem!);
                                       }}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black"
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black"
                                     >
                                       ثبت پرداخت قسط بعدی
                                     </button>
@@ -2771,7 +3017,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                   <button
                                     type="button"
                                     onClick={() => setCheckViewMode('cards')}
-                                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 text-slate-700 text-[11px] font-black"
+                                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 text-slate-700 text-[10.5px] font-black"
                                   >
                                     مشاهده همه اقساط
                                   </button>
@@ -2786,24 +3032,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 </div>
               ) : (
               <PaginatedCardList
+                desktopCols={2}
                 items={groupedInstallmentPlans}
                 pageSize={30}
                 emptyState={
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto">
-                      <Repeat className="w-6 h-6" aria-hidden="true" />
+                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mx-auto">
+                      <Repeat className="w-6 h-6" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-black text-slate-800 dark:text-slate-100">
+                      <p className="text-sm font-black text-slate-800">
                         {searchQuery.trim()
                           ? 'طرح اقساطی با این جستجو یافت نشد'
                           : 'هنوز طرح اقساطی ثبت نشده است'}
                       </p>
-                      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      <p className="text-xs font-bold text-slate-500">
                         با ثبت طرح اقساط، سررسید ماهانه و یادآور پیامکی بیمار خودکار زمان‌بندی می‌شود.
                       </p>
                     </div>
@@ -2812,7 +3055,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
                         >
                           پاک کردن جستجو
                         </button>
@@ -2821,9 +3064,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => openNewFinancialSheet('installment')}
-                          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 dark:bg-violet-500 dark:hover:bg-violet-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                         >
-                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Plus className="w-3.5 h-3.5" />
                           <span>ثبت طرح اقساط</span>
                         </button>
                       )}
@@ -2924,7 +3167,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void deleteFinancial((nextInst ?? f).id)}
+                                onClick={() => {
+                                  void deleteFinancial((nextInst ?? f).id).catch((err) => {
+                                    if (err instanceof Error && err.message === 'CANCELLED') return;
+                                    setErrorFeedback('حذف سند مالی انجام نشد؛ قفل رمز مدیر یا دسترسی را بررسی کنید.');
+                                  });
+                                }}
                                 className="w-[38px] h-[38px] rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
                                 aria-label="حذف"
                                 title="حذف (قفل رمز مدیر)"
@@ -3107,7 +3355,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             <span className="text-xs font-black text-slate-800 dark:text-slate-100 tabular-nums whitespace-nowrap">
                               {group.label}
                             </span>
-                            <span className="text-[11px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
+                            <span className="text-[10.5px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
                               · {toPersianDigits(group.items.length)} فقره
                             </span>
                           </div>
@@ -3159,7 +3407,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                           {formatJalaliDisplay(f.dueDateKey)}
                                         </span>
                                         {f.bankName && (
-                                          <span className="text-[11px] font-bold text-slate-500 truncate">
+                                          <span className="text-[10.5px] font-bold text-slate-500 truncate">
                                             · {f.bankName}
                                           </span>
                                         )}
@@ -3177,7 +3425,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                       </div>
                                     </div>
                                     <div className="text-left shrink-0 space-y-0.5">
-                                      <div className={`text-[11px] font-black ${statusColor}`}>
+                                      <div className={`text-[10.5px] font-black ${statusColor}`}>
                                         {statusLabel}
                                       </div>
                                       <div className="text-xs font-black text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
@@ -3211,13 +3459,25 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                               <button
                                                 type="button"
                                                 onClick={async () => {
-                                                  await upsertFinancial({
-                                                    ...f,
-                                                    status: 'paid',
-                                                    sayadiStatus: 'cleared',
-                                                  });
-                                                  await syncClearedFinancialToImplant(f, f.amount);
-                                                  setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
+                                                  if (finRowActionLockRef.current === f.id) return;
+                                                  finRowActionLockRef.current = f.id;
+                                                  try {
+                                                    await upsertFinancial({
+                                                      ...f,
+                                                      status: 'paid',
+                                                      sayadiStatus: 'cleared',
+                                                    });
+                                                    await syncClearedFinancialToImplant(f, f.amount);
+                                                    setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
+                                                  } catch (err) {
+                                                    if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                                      setErrorFeedback('ثبت وصول چک انجام نشد؛ لطفاً دوباره تلاش کنید.');
+                                                    }
+                                                  } finally {
+                                                    if (finRowActionLockRef.current === f.id) {
+                                                      finRowActionLockRef.current = null;
+                                                    }
+                                                  }
                                                 }}
                                                 className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1"
                                               >
@@ -3236,13 +3496,26 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                               </button>
                                               <button
                                                 type="button"
-                                                onClick={() =>
-                                                  void upsertFinancial({
-                                                    ...f,
-                                                    status: 'bounced',
-                                                    sayadiStatus: 'bounced',
-                                                  })
-                                                }
+                                                onClick={async () => {
+                                                  if (finRowActionLockRef.current === f.id) return;
+                                                  finRowActionLockRef.current = f.id;
+                                                  try {
+                                                    await upsertFinancial({
+                                                      ...f,
+                                                      status: 'bounced',
+                                                      sayadiStatus: 'bounced',
+                                                    });
+                                                    setErrorFeedback(`چک ${f.patientName} به‌عنوان برگشتی ثبت شد.`);
+                                                  } catch (err) {
+                                                    if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                                      setErrorFeedback('ثبت برگشت چک انجام نشد.');
+                                                    }
+                                                  } finally {
+                                                    if (finRowActionLockRef.current === f.id) {
+                                                      finRowActionLockRef.current = null;
+                                                    }
+                                                  }
+                                                }}
                                                 className="h-8 px-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black flex items-center gap-1"
                                               >
                                                 <XCircle className="w-3.5 h-3.5" />
@@ -3259,6 +3532,39 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                               جایگزینی
                                             </button>
                                           )}
+                                          {canManageFinance &&
+                                            f.kind !== 'guarantee_check' &&
+                                            !f.endorsedTo &&
+                                            (f.status === 'paid' || f.status === 'bounced') && (
+                                              <button
+                                                type="button"
+                                                onClick={async () => {
+                                                  if (finRowActionLockRef.current === f.id) return;
+                                                  finRowActionLockRef.current = f.id;
+                                                  try {
+                                                    await upsertFinancial({
+                                                      ...f,
+                                                      status: 'pending',
+                                                      sayadiStatus: 'registered',
+                                                    });
+                                                    triggerHaptic('success');
+                                                    setFeedback(`چک ${f.patientName} به وضعیت «در جریان» بازگردانی شد.`);
+                                                  } catch (err) {
+                                                    if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                                      setErrorFeedback('بازگردانی وضعیت چک به «در جریان» انجام نشد.');
+                                                    }
+                                                  } finally {
+                                                    if (finRowActionLockRef.current === f.id) {
+                                                      finRowActionLockRef.current = null;
+                                                    }
+                                                  }
+                                                }}
+                                                className="h-8 px-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-black flex items-center gap-1"
+                                              >
+                                                <RotateCcw className="w-3 h-3" />
+                                                <span>برگشت به در جریان</span>
+                                              </button>
+                                            )}
                                           {isAdminUser && (
                                             <button
                                               type="button"
@@ -3353,7 +3659,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                     onClick={() =>
                                       setAdminEditTarget({ type: 'financial', record: f })
                                     }
-                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-black"
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10.5px] font-black"
                                   >
                                     ویرایش کامل
                                   </button>
@@ -3369,19 +3675,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </div>
             ) : (
               <PaginatedCardList
+                desktopCols={2}
                 items={filteredFinancials}
                 pageSize={30}
                 emptyState={
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)] p-6 text-center space-y-3"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 flex items-center justify-center mx-auto">
-                      <FileCheck2 className="w-6 h-6" aria-hidden="true" />
+                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                      <FileCheck2 className="w-6 h-6" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-black text-slate-800 dark:text-slate-100">
+                      <p className="text-sm font-black text-slate-800">
                         {searchQuery.trim()
                           ? 'سندی با این مشخصات یافت نشد'
                           : activeChip === 'guarantee'
@@ -3390,7 +3693,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           ? 'هنوز سفته‌ای ثبت نشده است'
                           : 'هنوز چک صیادی ثبت نشده است'}
                       </p>
-                      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      <p className="text-xs font-bold text-slate-500">
                         اسناد دریافتی با سررسید شمسی و شناسه صیادی در این بخش پیگیری می‌شوند.
                       </p>
                     </div>
@@ -3399,7 +3702,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setCheckColorFilter('none')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
                         >
                           پاک کردن فیلتر رنگ
                         </button>
@@ -3408,7 +3711,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
                         >
                           پاک کردن جستجو
                         </button>
@@ -3417,9 +3720,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => openNewFinancialSheet()}
-                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 dark:bg-amber-500 dark:hover:bg-amber-400 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                         >
-                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <Plus className="w-3.5 h-3.5" />
                           <span>ثبت سند جدید</span>
                         </button>
                       )}
@@ -3540,18 +3843,65 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               </button>
                             )}
 
+                            {canManageFinance &&
+                              !isGuarantee &&
+                              !f.endorsedTo &&
+                              (isCheck || f.kind === 'promissory_note') &&
+                              (f.status === 'paid' || f.status === 'bounced') && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (finRowActionLockRef.current === f.id) return;
+                                    finRowActionLockRef.current = f.id;
+                                    try {
+                                      await upsertFinancial({
+                                        ...f,
+                                        status: 'pending',
+                                        sayadiStatus: isCheck ? 'registered' : f.sayadiStatus,
+                                      });
+                                      triggerHaptic('success');
+                                      setFeedback(`${f.title} به وضعیت «در جریان» بازگردانی شد.`);
+                                    } catch (err) {
+                                      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                        setErrorFeedback('بازگردانی وضعیت سند به «در جریان» انجام نشد.');
+                                      }
+                                    } finally {
+                                      if (finRowActionLockRef.current === f.id) {
+                                        finRowActionLockRef.current = null;
+                                      }
+                                    }
+                                  }}
+                                  className="h-8.5 px-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>برگشت به در جریان</span>
+                                </button>
+                              )}
+
                             {canManageFinance && f.status === 'pending' && !isGuarantee && (
                               <>
                                 <button
                                   type="button"
                                   onClick={async () => {
-                                    await upsertFinancial({
-                                      ...f,
-                                      status: 'paid',
-                                      sayadiStatus: isCheck ? 'cleared' : f.sayadiStatus,
-                                    });
-                                    await syncClearedFinancialToImplant(f, f.amount);
-                                    setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
+                                    if (finRowActionLockRef.current === f.id) return;
+                                    finRowActionLockRef.current = f.id;
+                                    try {
+                                      await upsertFinancial({
+                                        ...f,
+                                        status: 'paid',
+                                        sayadiStatus: isCheck ? 'cleared' : f.sayadiStatus,
+                                      });
+                                      await syncClearedFinancialToImplant(f, f.amount);
+                                      setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
+                                    } catch (err) {
+                                      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                        setErrorFeedback('ثبت وصول/تسویه انجام نشد؛ لطفاً دوباره تلاش کنید.');
+                                      }
+                                    } finally {
+                                      if (finRowActionLockRef.current === f.id) {
+                                        finRowActionLockRef.current = null;
+                                      }
+                                    }
                                   }}
                                   className="h-8.5 px-3 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
                                 >
@@ -3572,13 +3922,26 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    void upsertFinancial({
-                                      ...f,
-                                      status: 'bounced',
-                                      sayadiStatus: isCheck ? 'bounced' : f.sayadiStatus,
-                                    })
-                                  }
+                                  onClick={async () => {
+                                    if (finRowActionLockRef.current === f.id) return;
+                                    finRowActionLockRef.current = f.id;
+                                    try {
+                                      await upsertFinancial({
+                                        ...f,
+                                        status: 'bounced',
+                                        sayadiStatus: isCheck ? 'bounced' : f.sayadiStatus,
+                                      });
+                                      setErrorFeedback(`${f.title} به‌عنوان برگشتی ثبت شد.`);
+                                    } catch (err) {
+                                      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                        setErrorFeedback('ثبت برگشت انجام نشد.');
+                                      }
+                                    } finally {
+                                      if (finRowActionLockRef.current === f.id) {
+                                        finRowActionLockRef.current = null;
+                                      }
+                                    }
+                                  }}
                                   className="h-8.5 px-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
                                 >
                                   <XCircle className="w-3.5 h-3.5" />
@@ -3640,7 +4003,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void deleteFinancial(f.id)}
+                                  onClick={() => {
+                                    void deleteFinancial(f.id).catch((err) => {
+                                      if (err instanceof Error && err.message === 'CANCELLED') return;
+                                      setErrorFeedback('حذف سند مالی انجام نشد؛ قفل رمز مدیر یا دسترسی را بررسی کنید.');
+                                    });
+                                  }}
                                   className="w-8.5 h-8.5 rounded-xl bg-white border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 flex items-center justify-center shrink-0"
                                   aria-label="حذف"
                                   title="حذف (قفل رمز مدیر)"
@@ -3845,779 +4213,105 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         />
       )}
 
-      {/* ==================== REMINDERS MODULE (MATCHING 001542) ==================== */}
+      {/* ==================== REMINDERS MODULE ==================== */}
       {mode === 'reminders' &&
         activeChip !== 'rem_settings' &&
         activeChip !== 'done_rem' &&
         activeChip !== 'compliance' &&
         activeChip !== 'autopilot' && (
-        <div className="space-y-3">
-          <WorkflowProgressionRail
-            workflowId="recall"
-            compact
-            currentStepIndex={
-              tomorrowAppointments.length > 0 ? 1 : notifications.length > 0 ? 0 : 3
-            }
-            stepCounts={{
-              identify: notifications.length,
-              contact: tomorrowAppointments.length,
-              outcome: Object.keys(reminderPrefs.reminderFollowups ?? {}).length,
-            }}
-          />
-
-          {/* 3 Crisp KPI Cards: Today / Overdue / Urgent */}
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveChip('today_rem')}
-              className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 text-center shadow-[0_3px_12px_rgba(15,23,42,0.04)] active:scale-97 transition"
-            >
-              <div className="w-7 h-7 mx-auto rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mb-1">
-                <Calendar className="w-3.5 h-3.5" />
-              </div>
-              <span className="block text-lg font-black text-amber-600 tabular-nums">
-                {toPersianDigits(todayRemCount)}
-              </span>
-              <span className="block text-[11px] font-bold text-slate-500">امروز</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveChip('overdue_rem')}
-              className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 text-center shadow-[0_3px_12px_rgba(15,23,42,0.04)] active:scale-97 transition"
-            >
-              <div className="w-7 h-7 mx-auto rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mb-1">
-                <AlertTriangle className="w-3.5 h-3.5" />
-              </div>
-              <span className="block text-lg font-black text-rose-600 tabular-nums">
-                {toPersianDigits(overdueRemCount)}
-              </span>
-              <span className="block text-[11px] font-bold text-slate-500">گذشته</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveChip('urgent_rem')}
-              className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 text-center shadow-[0_3px_12px_rgba(15,23,42,0.04)] active:scale-97 transition"
-            >
-              <div className="w-7 h-7 mx-auto rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center mb-1">
-                <Bell className="w-3.5 h-3.5" />
-              </div>
-              <span className="block text-lg font-black text-orange-600 tabular-nums">
-                {toPersianDigits(urgentRemCount)}
-              </span>
-              <span className="block text-[11px] font-bold text-slate-500">فوری</span>
-            </button>
+          <div className="space-y-3">
+            <WorkflowProgressionRail
+              workflowId="recall"
+              compact
+              currentStepIndex={
+                tomorrowAppointments.length > 0 ? 1 : notifications.length > 0 ? 0 : 3
+              }
+              stepCounts={{
+                identify: notifications.length,
+                contact: tomorrowAppointments.length,
+                outcome: Object.keys(reminderPrefs.reminderFollowups ?? {}).length,
+              }}
+            />
+            <RemindersListPanel
+              activeChip={activeChip}
+              setActiveChip={setActiveChip}
+              searchQuery={searchQuery}
+              notifications={notifications}
+              reminderPrefs={reminderPrefs}
+              todayRemCount={todayRemCount}
+              overdueRemCount={overdueRemCount}
+              urgentRemCount={urgentRemCount}
+              tomorrowAppointmentsCount={tomorrowAppointments.length}
+              onOpenBatchTomorrow={() => setBatchTomorrowOpen(true)}
+              remViewMode={remViewMode}
+              setRemViewMode={setRemViewMode}
+              collapsedCheckMonths={collapsedCheckMonths}
+              setCollapsedCheckMonths={setCollapsedCheckMonths}
+              activeStaff={activeStaff}
+              patientById={patientMetricsAndMap.byId}
+              patientByName={patientMetricsAndMap.byName}
+              implants={implants}
+              customReminders={customReminders}
+              isAdminUser={isAdminUser}
+              today={today}
+              onToggleCustomReminderDone={toggleCustomReminderDone}
+              onUpsertImplant={upsertImplant}
+              onDismissReminder={dismissReminder}
+              onDeleteCustomReminder={deleteCustomReminder}
+              onOpenNewReminder={() => setRemModalOpen(true)}
+              onOpenSmartSms={(target) => setSmsTarget(target)}
+              onOpenFollowup={(n) => setFollowupTarget(n)}
+              onOpenSnooze={(n, defaultDateKey) => {
+                setSnoozeTarget(n);
+                setSnoozeCustomDate(defaultDateKey);
+              }}
+              onEditCustomReminder={(record) =>
+                setAdminEditTarget({ type: 'reminder', record })
+              }
+              onNavigate={onNavigate}
+              onFeedback={setFeedback}
+              onErrorFeedback={setErrorFeedback}
+            />
           </div>
-
-          {/* 1-Tap Batch Tomorrow Appointment Reminder Bar */}
-          {tomorrowAppointments.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setBatchTomorrowOpen(true)}
-              className="w-full rounded-[20px] bg-white/95 border border-sky-200 px-3.5 py-2.5 flex items-center justify-between shadow-xs active:scale-[0.99] transition"
-            >
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
-                  <Send className="w-4 h-4" />
-                </div>
-                <span className="text-xs font-black text-slate-800">
-                  یادآور گروهی نوبت‌های فردا ({toPersianDigits(tomorrowAppointments.length)})
-                </span>
-              </div>
-              <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[11px] font-black">
-                ارسال
-              </span>
-            </button>
-          )}
-
-          {remViewMode === 'monthly' && notifications.length > 0 ? (() => {
-            const remFiltered = notifications.filter((n) => {
-              if (activeChip === 'today_rem' && n.daysLeft !== 0) return false;
-              if (activeChip === 'overdue_rem' && n.daysLeft >= 0) return false;
-              if (activeChip === 'urgent_rem' && n.urgency !== 'urgent') return false;
-              if (
-                activeChip === 'my_rem' &&
-                !(
-                  (n.assignedToStaffId && n.assignedToStaffId === activeStaff?.id) ||
-                  (n.assignedToName && activeStaff?.name && n.assignedToName === activeStaff.name)
-                )
-              ) {
-                return false;
-              }
-              const q = normalizePersianSearch(searchQuery);
-              if (!q) return true;
-              return (
-                matchesPersianSearch(n.title, q) ||
-                matchesPersianSearch(n.subtitle, q) ||
-                matchesPersianSearch(n.patientName, q) ||
-                matchesPersianSearch(n.dueDateKey, q)
-              );
-            });
-            return remFiltered.length > 0 ? (
-              <div className="space-y-2">
-                {groupItemsByJalaliMonth(remFiltered, (n) => n.dueDateKey, undefined, 'asc').map(
-                  (group) => {
-                    const gKey = `rem-${group.ymKey}`;
-                    const collapsed = Boolean(collapsedCheckMonths[gKey]);
-                    return (
-                      <div key={gKey} className="space-y-1.5">
-                        <MonthlyGroupHeader
-                          label={group.label}
-                          count={group.items.length}
-                          countUnit="یادآور"
-                          collapsed={collapsed}
-                          onToggle={() =>
-                            setCollapsedCheckMonths((prev) => ({ ...prev, [gKey]: !prev[gKey] }))
-                          }
-                        />
-                        {!collapsed && (
-                          <div className="space-y-1.5">
-                            {group.items.map((n) => {
-                              const tone =
-                                n.daysLeft < 0
-                                  ? 'rose'
-                                  : n.urgency === 'urgent' || n.daysLeft === 0
-                                  ? 'amber'
-                                  : 'indigo';
-                              return (
-                                <MonthlyCompactRow
-                                  key={n.id}
-                                  tone={tone}
-                                  title={n.patientName ? `${n.patientName} · ${n.title}` : n.title}
-                                  subtitle={`${n.subtitle || 'یادآوری مطب'} · ${formatJalaliDisplay(n.dueDateKey)}`}
-                                  metric={
-                                    n.daysLeft < 0
-                                      ? `${toPersianDigits(Math.abs(n.daysLeft))} روز گذشته`
-                                      : n.daysLeft === 0
-                                      ? 'امروز'
-                                      : `${toPersianDigits(n.daysLeft)} روز مانده`
-                                  }
-                                  metricTone={tone}
-                                  badgeText={n.urgency === 'urgent' ? 'فوری' : 'عادی'}
-                                  badgeTone={n.urgency === 'urgent' ? 'rose' : tone}
-                                  onClick={() => setRemViewMode('cards')}
-                                />
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-                )}
-              </div>
-            ) : (
-              <div className="rounded-2xl bg-white/95 border border-slate-200/80 p-5 text-center text-xs font-bold text-slate-500">
-                یادآوری با این فیلتر یافت نشد.
-              </div>
-            );
-          })() : (
-          <PaginatedCardList
-            items={notifications.filter((n) => {
-              if (activeChip === 'today_rem' && n.daysLeft !== 0) return false;
-              if (activeChip === 'overdue_rem' && n.daysLeft >= 0) return false;
-              if (activeChip === 'urgent_rem' && n.urgency !== 'urgent') return false;
-              if (
-                activeChip === 'my_rem' &&
-                !(
-                  (n.assignedToStaffId && n.assignedToStaffId === activeStaff?.id) ||
-                  (n.assignedToName && activeStaff?.name && n.assignedToName === activeStaff.name)
-                )
-              ) {
-                return false;
-              }
-              if (activeChip === 'fin_rem' && n.category !== 'check' && n.category !== 'installment') {
-                return false;
-              }
-              if (
-                activeChip === 'clin_rem' &&
-                n.category !== 'appointment' &&
-                n.category !== 'lab' &&
-                n.category !== 'implant'
-              ) {
-                return false;
-              }
-              if (activeChip === 'inv_rem' && n.category !== 'inventory') {
-                return false;
-              }
-              const q = normalizePersianSearch(searchQuery);
-              if (!q) return true;
-              return (
-                matchesPersianSearch(n.title, q) ||
-                matchesPersianSearch(n.subtitle, q) ||
-                matchesPersianSearch(n.patientName, q) ||
-                matchesPersianSearch(n.patientPhone, q) ||
-                matchesPersianSearch(n.doctorName, q) ||
-                matchesPersianSearch(n.assignedToName, q) ||
-                matchesPersianSearch(n.toothPalmer, q) ||
-                matchesPersianSearch(n.dueDateKey, q)
-              );
-            })}
-            pageSize={30}
-            emptyState={
-              <div
-                role="status"
-                aria-live="polite"
-                className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-6 text-center space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:shadow-[0_3px_16px_rgba(0,0,0,0.35)]"
-              >
-                <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300 flex items-center justify-center">
-                  <Bell className="w-6 h-6" aria-hidden="true" />
-                </div>
-                <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
-                    یادآوری فعالی در این بخش وجود ندارد
-                  </p>
-                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                    می‌توانید یادآوری پیگیری جدید برای تیم مطب یا بیماران ثبت کنید.
-                  </p>
-                </div>
-                <div className="flex items-center justify-center gap-2 flex-wrap pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setRemModalOpen(true)}
-                    className="min-h-[42px] px-4 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 dark:bg-rose-500 dark:hover:bg-rose-400 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
-                  >
-                    <BellPlus className="w-4 h-4" aria-hidden="true" />
-                    <span>ثبت یادآوری جدید</span>
-                  </button>
-                  {activeChip !== 'all_rem' && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveChip('all_rem')}
-                      className="min-h-[42px] px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-black transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
-                    >
-                      نمایش همه یادآوری‌ها
-                    </button>
-                  )}
-                </div>
-              </div>
-            }
-            renderItem={(n) => {
-              const badgeMeta =
-                n.urgency === 'urgent'
-                  ? { label: 'فوری', cls: 'bg-rose-100 text-rose-700', iconBg: 'bg-rose-50 text-rose-600' }
-                  : n.urgency === 'soon'
-                  ? { label: 'مهم', cls: 'bg-amber-100 text-amber-800', iconBg: 'bg-amber-50 text-amber-600' }
-                  : { label: 'در انتظار', cls: 'bg-sky-100 text-sky-700', iconBg: 'bg-sky-50 text-sky-600' };
-
-              const matchedPat =
-                (n.patientId ? patientMetricsAndMap.byId.get(n.patientId) : undefined) ||
-                (n.patientName ? patientMetricsAndMap.byName.get(n.patientName.trim()) : undefined);
-              const contactPhone = n.patientPhone || matchedPat?.phone || '';
-              const waMessage = `سلام ${n.patientName || 'بیمار گرامی'} عزیز، یادآوری کلینیک مینادنتال: ${n.title} (${n.subtitle || ''}) · تاریخ ${formatJalaliDisplay(n.dueDateKey)}`;
-              const recLabel =
-                n.recurrence === 'daily'
-                  ? 'روزانه'
-                  : n.recurrence === 'weekly'
-                  ? 'هفتگی'
-                  : n.recurrence === 'monthly'
-                  ? 'ماهانه'
-                  : n.recurrence === 'yearly'
-                  ? 'سالانه'
-                  : '';
-
-              return (
-                <MinaCard
-                  key={n.id}
-                  moduleId="reminders"
-                  patientId={n.patientId}
-                  patientName={n.patientName || n.title}
-                  patientPhone={contactPhone}
-                  fileNumber={matchedPat?.fileNumber}
-                  recordTitle={n.patientName ? n.title : n.subtitle || n.title}
-                  toothPalmer={n.toothPalmer}
-                  statusLabel={badgeMeta.label}
-                  statusTone={
-                    n.urgency === 'urgent'
-                      ? 'danger'
-                      : n.urgency === 'soon'
-                      ? 'warning'
-                      : 'info'
-                  }
-                  doctorName={n.assignedToName || 'پذیرش'}
-                  dateLabel="موعد"
-                  dateText={formatJalaliDisplay(n.dueDateKey)}
-                  amountLabel="زمان"
-                  amountText={n.time ? toPersianDigits(n.time) : recLabel || '—'}
-                  balanceLabel="بخش"
-                  balanceText={n.subBadge || (n.targetModule === 'patients' ? 'پرونده' : 'کلینیک')}
-                  accentHex="#F59E0B"
-                  smsContextHint="followup"
-                  collapsible
-                >
-                  <div className="space-y-2">
-                    {n.subtitle && (
-                      <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-tight">
-                        {n.subtitle}
-                      </p>
-                    )}
-
-                  {(() => {
-                    const latestLog = reminderPrefs.reminderFollowups?.[n.id]?.[0];
-                    if (!latestLog) return null;
-                    return (
-                      <div
-                        className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-black flex items-center justify-between gap-2 ${
-                          CALL_OUTCOME_TONE[latestLog.outcome]
-                        }`}
-                      >
-                        <span className="truncate">
-                          پیگیری: {CALL_OUTCOME_LABELS[latestLog.outcome]}
-                          {latestLog.note ? ` · ${latestLog.note}` : ''}
-                        </span>
-                        <span className="shrink-0 tabular-nums opacity-75">
-                          {formatJalaliDisplay(latestLog.dateKey)}
-                        </span>
-                      </div>
-                    );
-                  })()}
-
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        triggerHaptic('success');
-                        if (n.id.startsWith('not-rad-')) {
-                          openRadiographyCheckPopup(n.appointmentId);
-                          return;
-                        }
-                        if (n.isCustom && n.customReminderId) {
-                          await toggleCustomReminderDone(n.customReminderId);
-                        } else if (n.id.startsWith('not-imp-suture-')) {
-                          const impId = n.id.replace('not-imp-suture-', '');
-                          const foundImp = implants.find((im) => im.id === impId);
-                          if (foundImp) {
-                            await upsertImplant({ ...foundImp, sutureRemoved: true });
-                          }
-                          await dismissReminder(n.id);
-                        } else if (
-                          n.id.startsWith('not-imp-') &&
-                          !n.id.startsWith('not-imp-war-') &&
-                          !n.id.startsWith('not-imp-recall-')
-                        ) {
-                          const impId = n.id.replace('not-imp-', '');
-                          const foundImp = implants.find((im) => im.id === impId);
-                          if (foundImp) {
-                            const stageOrder: ImplantStage[] = [
-                              'planned',
-                              'surgery',
-                              'osseointegration',
-                              'healing',
-                              'impression',
-                              'lab',
-                              'delivered',
-                            ];
-                            const curIdx = stageOrder.indexOf(foundImp.stage);
-                            const nextStage =
-                              curIdx >= 0 && curIdx < stageOrder.length - 1
-                                ? stageOrder[curIdx + 1]
-                                : foundImp.stage;
-                            const updatedItems = ensureImplantSurgeryItems(foundImp).map((it) =>
-                              (it.stageTag || it.stage) === nextStage ||
-                              (it.stageTag || it.stage) === foundImp.stage
-                                ? { ...it, done: true }
-                                : it
-                            );
-                            await upsertImplant({
-                              ...foundImp,
-                              stage: nextStage,
-                              surgeryItems: updatedItems,
-                            });
-                          }
-                          await dismissReminder(n.id);
-                        } else {
-                          await dismissReminder(n.id);
-                        }
-                        setFeedback(`یادآور «${n.title}» انجام شد.`);
-                      }}
-                      className="flex-1 min-w-[92px] py-2 px-2.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-black flex items-center justify-center gap-1 hover:bg-emerald-100"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {n.id.startsWith('not-rad-')
-                        ? 'بررسی و تأیید / تغییر زمان'
-                        : n.id.startsWith('not-imp-suture-')
-                        ? 'بخیه کشیده شد ✓'
-                        : n.id.startsWith('not-imp-') &&
-                          !n.id.startsWith('not-imp-war-') &&
-                          !n.id.startsWith('not-imp-recall-')
-                        ? 'مرحله بعد'
-                        : 'انجام شد'}
-                    </button>
-
-                    {contactPhone && (
-                      <a
-                        href={buildTelHref(contactPhone)}
-                        className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0"
-                        title="تماس مستقیم"
-                        aria-label="تماس مستقیم"
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-
-                    {contactPhone && (
-                      <a
-                        href={buildWhatsAppHref(contactPhone, waMessage)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="py-2 px-2.5 rounded-xl bg-green-50 text-green-700 border border-green-200 text-[11px] font-black shrink-0"
-                        title="واتساپ"
-                      >
-                        واتساپ
-                      </a>
-                    )}
-
-                    {(contactPhone || n.patientName) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSmsTarget({
-                            patientId: n.patientId || matchedPat?.id,
-                            patientName: n.patientName || matchedPat?.fullName || 'بیمار گرامی',
-                            patientPhone: contactPhone,
-                            preferredContext:
-                              n.category === 'implant'
-                                ? 'implant'
-                                : n.category === 'lab'
-                                ? 'lab'
-                                : n.category === 'check'
-                                ? 'check'
-                                : n.category === 'installment'
-                                ? 'installment'
-                                : 'appointment',
-                            customTitle: n.title,
-                            customMessage: waMessage,
-                          });
-                        }}
-                        className="w-9 h-9 rounded-xl bg-cyan-50 text-cyan-800 border border-cyan-200 flex items-center justify-center shrink-0"
-                        title="پیامک"
-                        aria-label="پیامک"
-                      >
-                        <MessageSquareText className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadReminderIcs({
-                          id: n.id,
-                          title: n.title,
-                          subtitle: n.subtitle,
-                          dateKey: n.dueDateKey,
-                          time: n.time,
-                          recurrence: n.recurrence,
-                        })
-                      }
-                      className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center justify-center shrink-0"
-                      title="افزودن به تقویم گوشی (.ics)"
-                      aria-label="تقویم گوشی"
-                    >
-                      <CalendarPlus className="w-3.5 h-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFollowupTarget(n)}
-                      className="py-2 px-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-xs font-black flex items-center gap-1"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5" />
-                      نتیجه تماس
-                    </button>
-
-                    {!n.isCustom && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSnoozeTarget(n);
-                          setSnoozeCustomDate(addDaysToJalaliKey(today, 3));
-                        }}
-                        className="py-2 px-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-black flex items-center gap-1 hover:bg-slate-200"
-                      >
-                        <Clock className="w-3.5 h-3.5" />
-                        تعویق
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (n.patientId || n.patientName) {
-                          const initialTab = n.id.startsWith('not-debt-')
-                            ? 'payments'
-                            : n.id.startsWith('not-recall-')
-                            ? 'info'
-                            : n.isCustom
-                            ? 'reminders'
-                            : 'info';
-                          sessionStorage.setItem(
-                            'minadental_focus_patient_module',
-                            JSON.stringify({
-                              patientId: n.patientId,
-                              patientName: n.patientName,
-                              targetModule: n.targetModule,
-                              chip: n.id.startsWith('not-ins-overdue-') ? 'insurance' : undefined,
-                              openDossier: n.targetModule === 'patients',
-                              initialTab,
-                            })
-                          );
-                        }
-                        onNavigate(n.targetModule);
-                      }}
-                      className="py-2 px-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200"
-                    >
-                      {n.targetModule === 'patients' ? 'پرونده' : 'بخش'}
-                    </button>
-
-                    {n.isCustom && n.customReminderId && isAdminUser && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const foundRem = customReminders.find((r) => r.id === n.customReminderId);
-                            if (foundRem) {
-                              setAdminEditTarget({ type: 'reminder', record: foundRem });
-                            }
-                          }}
-                          className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center hover:bg-indigo-100 shrink-0"
-                          title="ویرایش کامل مدیر"
-                          aria-label="ویرایش مدیر"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await deleteCustomReminder(n.customReminderId!);
-                            setFeedback('یادآوری حذف شد.');
-                          }}
-                          className="w-9 h-9 rounded-xl bg-slate-100 text-rose-600 flex items-center justify-center hover:bg-rose-50 shrink-0"
-                          title="حذف (قفل رمز مدیر)"
-                          aria-label="حذف"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  </div>
-                </MinaCard>
-              );
-            }}
-          />
-          )}
-        </div>
-      )}
+        )}
 
       {/* ==================== COMPLETED REMINDERS ARCHIVE ==================== */}
       {mode === 'reminders' && activeChip === 'done_rem' && (
-        <div className="space-y-2.5">
-          {hiddenRemindersCount > 0 && (
-            <div className="rounded-[20px] bg-white/95 border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-600 tabular-nums">
-                یادآورهای سیستمی بایگانی/تعویق‌شده: {toPersianDigits(hiddenRemindersCount)}
-              </span>
-              <button
-                type="button"
-                onClick={async () => {
-                  await restoreDismissedReminders();
-                  setFeedback('یادآوری‌های بایگانی‌شده بازگردانی شدند.');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black flex items-center gap-1"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                بازگردانی
-              </button>
-            </div>
-          )}
-
-          {completedCustomReminders.length === 0 ? (
-            <div className="rounded-[20px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
-              مورد انجام‌شده‌ای ثبت نشده است.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {completedCustomReminders.map((cr) => (
-                <div
-                  key={cr.id}
-                  className="rounded-[20px] bg-white/95 border border-slate-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-xs font-black text-slate-700 line-through truncate">
-                      {cr.title}
-                    </h4>
-                    <p className="text-[11px] font-bold text-slate-400 tabular-nums mt-0.5 truncate">
-                      {cr.completedAtKey ? `انجام: ${formatJalaliDisplay(cr.completedAtKey)}` : formatJalaliDisplay(cr.dueDateKey)}
-                      {cr.assignedToName ? ` · ${cr.assignedToName}` : ''}
-                      {cr.patientName ? ` · ${cr.patientName}` : ''}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void toggleCustomReminderDone(cr.id)}
-                    className="px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black shrink-0"
-                  >
-                    برگشت
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <RemindersArchivePanel
+          hiddenRemindersCount={hiddenRemindersCount}
+          completedCustomReminders={completedCustomReminders}
+          onRestoreDismissed={restoreDismissedReminders}
+          onToggleCustomReminderDone={toggleCustomReminderDone}
+          onFeedback={setFeedback}
+          onErrorFeedback={setErrorFeedback}
+        />
       )}
 
       {/* ==================== REMINDER SETTINGS ==================== */}
       {mode === 'reminders' && activeChip === 'rem_settings' && (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3.5">
-          <h3 className="text-sm font-black text-slate-900">تنظیمات یادآور (روز قبل)</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {[
-              { key: 'checkDaysBefore', label: 'چک‌ها', fallback: 3 },
-              { key: 'installmentDaysBefore', label: 'اقساط', fallback: 3 },
-              { key: 'appointmentDaysBefore', label: 'نوبت‌ها', fallback: 1 },
-              { key: 'labDaysBefore', label: 'لابراتوار', fallback: 2 },
-              { key: 'implantDaysBefore', label: 'ایمپلنت', fallback: 7 },
-              { key: 'inventoryExpiryDaysBefore', label: 'انقضای انبار', fallback: 30 },
-              { key: 'insuranceOverdueDays', label: 'پیگیری بیمه (روز)', fallback: 30 },
-              { key: 'plannedFollowupDays', label: 'طرح درمان (روز)', fallback: 14 },
-              { key: 'expenseDaysBefore', label: 'هزینه‌های ثابت (روز)', fallback: 3 },
-              { key: 'recallDaysBefore', label: 'ریکال ۶ ماهه (روز)', fallback: 7 },
-            ].map((item) => {
-              const curVal =
-                (reminderPrefs[item.key as keyof typeof reminderPrefs] as number | undefined) ??
-                item.fallback;
-              return (
-                <div key={item.key} className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80">
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">{item.label}</label>
-                  <input
-                    key={`${item.key}-${curVal}`}
-                    type="text"
-                    inputMode="numeric"
-                    defaultValue={toPersianDigits(curVal)}
-                    onBlur={(e) => {
-                      const digits = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-                      const v = digits ? Math.max(0, Math.min(120, Number(digits))) : 0;
-                      e.target.value = toPersianDigits(v);
-                      if (!Number.isNaN(v) && v !== curVal) {
-                        void updateClinicCatalogs({
-                          reminderPrefs: {
-                            ...reminderPrefs,
-                            [item.key]: v,
-                          },
-                        });
-                      }
-                    }}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold tabular-nums bg-white"
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Quiet Hours Settings */}
-          <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/80 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-black text-slate-800">ساعت سکوت اعلان</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(reminderPrefs.quietHoursEnabled)}
-                onClick={() => {
-                  void updateClinicCatalogs({
-                    reminderPrefs: {
-                      ...reminderPrefs,
-                      quietHoursEnabled: !reminderPrefs.quietHoursEnabled,
-                      quietStartHour: reminderPrefs.quietStartHour ?? 22,
-                      quietEndHour: reminderPrefs.quietEndHour ?? 8,
-                    },
-                  });
-                }}
-                className={`relative w-11 h-6 rounded-full transition-colors ${
-                  reminderPrefs.quietHoursEnabled ? 'bg-indigo-600' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    reminderPrefs.quietHoursEnabled ? 'left-0.5' : 'left-[22px]'
-                  }`}
-                />
-              </button>
-            </div>
-            {reminderPrefs.quietHoursEnabled && (
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">از ساعت</label>
-                  <RadioSelectField
-                    title="شروع ساعات سکوت"
-                    stackLevel={1}
-                    searchable
-                    value={String(reminderPrefs.quietStartHour ?? 22)}
-                    onChange={(val) =>
-                      void updateClinicCatalogs({
-                        reminderPrefs: {
-                          ...reminderPrefs,
-                          quietStartHour: Number(val),
-                        },
-                      })
-                    }
-                    options={Array.from({ length: 24 }).map((_, h) => ({
-                      value: String(h),
-                      label: `${toPersianDigits(String(h).padStart(2, '0'))}:۰۰`,
-                    }))}
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">تا ساعت</label>
-                  <RadioSelectField
-                    title="پایان ساعات سکوت"
-                    stackLevel={1}
-                    searchable
-                    value={String(reminderPrefs.quietEndHour ?? 8)}
-                    onChange={(val) =>
-                      void updateClinicCatalogs({
-                        reminderPrefs: {
-                          ...reminderPrefs,
-                          quietEndHour: Number(val),
-                        },
-                      })
-                    }
-                    options={Array.from({ length: 24 }).map((_, h) => ({
-                      value: String(h),
-                      label: `${toPersianDigits(String(h).padStart(2, '0'))}:۰۰`,
-                    }))}
-                    className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          <PhoneNotifAndSmsTestPanel onFeedback={setFeedback} />
-
-          {hiddenRemindersCount > 0 && (
-            <div className="rounded-2xl bg-slate-50 p-3 border border-slate-200/80 flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-600 tabular-nums">
-                یادآورهای بایگانی‌شده: {toPersianDigits(hiddenRemindersCount)}
-              </span>
-              <button
-                type="button"
-                onClick={async () => {
-                  await restoreDismissedReminders();
-                  setFeedback('یادآورهای بایگانی‌شده بازگردانی شدند.');
-                }}
-                className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-black"
-              >
-                بازگردانی همه
-              </button>
-            </div>
-          )}
-        </div>
+        <ReminderSettingsPanel
+          reminderPrefs={reminderPrefs}
+          hiddenRemindersCount={hiddenRemindersCount}
+          onUpdatePrefs={(next) => updateClinicCatalogs({ reminderPrefs: next })}
+          onRestoreDismissed={restoreDismissedReminders}
+          onFeedback={setFeedback}
+          onErrorFeedback={setErrorFeedback}
+        />
       )}
 
       {/* ==================== NEW FINANCIAL ENTRY SHEET ==================== */}
       <GlassBottomSheet
         open={finModalOpen}
         onClose={() => setFinModalOpen(false)}
+        confirmOnClose={Boolean(
+          finTitle.trim() ||
+            finAmount > 0 ||
+            splitPosAmount > 0 ||
+            splitTransferAmount > 0 ||
+            splitCashAmount > 0 ||
+            splitCheckAmount > 0 ||
+            finCheckNo.trim()
+        )}
         title={
           finKind === 'installment'
             ? 'طرح اقساطی جدید'
@@ -4637,16 +4331,21 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           <button
             type="submit"
             form="fin-entry-form"
-            disabled={Boolean(liveFinValidationError)}
-            className="w-full py-3 rounded-2xl bg-green-600 hover:bg-green-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
+            disabled={Boolean(liveFinValidationError) || isSavingFin}
+            className="w-full py-3 rounded-2xl bg-green-600 hover:bg-green-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-2"
           >
-            {finKind === 'installment'
-              ? 'ثبت طرح اقساطی'
-              : finKind === 'check' || finKind === 'guarantee_check'
-              ? 'ثبت چک'
-              : finKind === 'promissory_note'
-              ? 'ثبت سفته'
-              : 'ذخیره'}
+            {isSavingFin && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>
+              {isSavingFin
+                ? 'در حال ذخیره...'
+                : finKind === 'installment'
+                ? 'ثبت طرح اقساطی'
+                : finKind === 'check' || finKind === 'guarantee_check'
+                ? 'ثبت چک'
+                : finKind === 'promissory_note'
+                ? 'ثبت سفته'
+                : 'ذخیره'}
+            </span>
           </button>
         }
       >
@@ -4682,7 +4381,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200 truncate">
                   پیشنهاد هوشمند: {latest.patientName} · {latest.title}
                 </span>
-                <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 shrink-0">
+                <span className="text-[10.5px] font-black text-emerald-700 dark:text-emerald-300 shrink-0">
                   انتخاب سریع
                 </span>
               </button>
@@ -4816,13 +4515,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <div className="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/90 dark:border-white/10 p-2.5 space-y-2">
                 <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
                   <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
-                    <span className="block text-[11px] font-bold text-slate-500">کل کارکرد</span>
+                    <span className="block text-[10px] font-bold text-slate-500">کل کارکرد</span>
                     <span className="block text-[11px] font-black text-slate-900 dark:text-slate-100 mt-0.5 truncate">
                       {shortToman(debtSummary.totalCost)}
                     </span>
                   </div>
                   <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
-                    <span className="block text-[11px] font-bold text-slate-500">پرداخت‌شده</span>
+                    <span className="block text-[10px] font-bold text-slate-500">پرداخت‌شده</span>
                     <span className="block text-[11px] font-black text-emerald-700 mt-0.5 truncate">
                       {shortToman(debtSummary.totalPaid)}
                     </span>
@@ -4836,7 +4535,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         : 'bg-white border-slate-100'
                     }`}
                   >
-                    <span className="block text-[11px] font-bold text-slate-600">
+                    <span className="block text-[10px] font-bold text-slate-600">
                       {debtSummary.creditBalance > 0 ? 'اعتبار کیف‌پول' : 'مانده بدهی'}
                     </span>
                     <span
@@ -4917,7 +4616,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             if (t.doctorName) setFinDoctorName(t.doctorName);
                             if (rem > 0) setFinAmount(rem);
                           }}
-                          className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold transition ${
+                          className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-extrabold transition ${
                             isSel
                               ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                               : 'bg-white text-slate-700 border-emerald-200 hover:bg-emerald-100/60'
@@ -5037,7 +4736,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   )}
                   {finPaymentMethod === 'pos' && finAmount > 0 && (
                     <div className="col-span-full space-y-1.5">
-                      <p className="text-[11px] font-bold text-sky-700 bg-sky-50/80 border border-sky-200/80 rounded-xl px-2.5 py-1.5">
+                      <p className="text-[10.5px] font-bold text-sky-700 bg-sky-50/80 border border-sky-200/80 rounded-xl px-2.5 py-1.5">
                         این مبلغ به‌صورت خودکار در بخش «پوز و جابجایی» ثبت می‌شود.
                       </p>
                       <button
@@ -5078,7 +4777,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       </button>
                       {posBridgeStatus && (
                         <p
-                          className={`text-[11px] font-bold rounded-xl px-2.5 py-1.5 border ${
+                          className={`text-[10.5px] font-bold rounded-xl px-2.5 py-1.5 border ${
                             posBridgeStatus.startsWith('ثبت دستی')
                               ? 'text-amber-800 bg-amber-50 border-amber-200'
                               : posBridgeStatus.includes('خطا')
@@ -5161,22 +4860,60 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     </div>
                   )}
                   {splitCheckAmount > 0 && (
-                    <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-sky-200/70">
-                      <input
-                        type="text"
-                        value={splitCheckBank}
-                        onChange={(e) => setSplitCheckBank(e.target.value)}
-                        placeholder="بانک چک"
-                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold"
-                      />
-                      <input
-                        type="text"
-                        value={splitCheckNo}
-                        onChange={(e) => setSplitCheckNo(e.target.value)}
-                        placeholder="شماره چک"
-                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold tabular-nums"
-                      />
-                      <JalaliDatePicker value={splitCheckDue} onChange={setSplitCheckDue} />
+                    <div className="space-y-2 pt-2 border-t border-sky-200/70">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={splitCheckBank}
+                          onChange={(e) => setSplitCheckBank(e.target.value)}
+                          placeholder="نام بانک چک *"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                        />
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={splitCheckNo ? toPersianDigits(splitCheckNo) : ''}
+                          onChange={(e) => setSplitCheckNo(toEnglishDigits(e.target.value))}
+                          dir={splitCheckNo ? 'ltr' : 'rtl'}
+                          placeholder="شماره چک *"
+                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold tabular-nums text-right"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-[11px] font-bold text-slate-600">شناسه ۱۶ رقمی صیادی</span>
+                            <span
+                              className={`text-[11px] font-bold tabular-nums ${
+                                splitCheckSayadiId && isValidSayadiIdFormat(splitCheckSayadiId)
+                                  ? 'text-emerald-600'
+                                  : splitCheckSayadiId
+                                  ? 'text-rose-600'
+                                  : 'text-slate-500'
+                              }`}
+                            >
+                              {toPersianDigits(normalizeSayadiId(splitCheckSayadiId).length)}/۱۶
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={16}
+                            value={splitCheckSayadiId ? toPersianDigits(splitCheckSayadiId) : ''}
+                            onChange={(e) => setSplitCheckSayadiId(normalizeSayadiId(e.target.value))}
+                            dir={splitCheckSayadiId ? 'ltr' : 'rtl'}
+                            placeholder="شناسه صیادی (اختیاری)"
+                            className={`w-full rounded-xl border bg-white px-3 py-2.5 text-xs font-bold tabular-nums text-right ${
+                              splitCheckSayadiId && !isValidSayadiIdFormat(splitCheckSayadiId)
+                                ? 'border-rose-400'
+                                : splitCheckSayadiId && isValidSayadiIdFormat(splitCheckSayadiId)
+                                ? 'border-emerald-400'
+                                : 'border-slate-200'
+                            }`}
+                          />
+                        </div>
+                        <JalaliDatePicker label="تاریخ سررسید" value={splitCheckDue} onChange={setSplitCheckDue} />
+                      </div>
                     </div>
                   )}
                   <div className="flex items-center justify-between pt-1.5 border-t border-sky-200 text-xs tabular-nums">
@@ -5311,7 +5048,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-bold text-slate-600">شناسه صیادی</label>
                     <span
-                      className={`text-[11px] font-black tabular-nums ${
+                      className={`text-[10px] font-black tabular-nums ${
                         finSayadiId && isValidSayadiIdFormat(finSayadiId)
                           ? 'text-emerald-700'
                           : finSayadiId
@@ -5487,7 +5224,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             setFinAmount(selectedPatientCoverage.unpaidTreatmentDebt);
                           }
                         }}
-                        className="text-[11px] font-black text-emerald-700"
+                        className="text-[10px] font-black text-emerald-700"
                       >
                         مانده
                       </button>
@@ -5719,7 +5456,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           </div>
 
           {finFormError && (
-            <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-black text-rose-700 flex items-center gap-1.5">
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-black text-rose-700 flex items-center gap-1.5"
+            >
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{finFormError}</span>
             </div>
@@ -5740,255 +5481,29 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         </form>
       </GlassBottomSheet>
 
-      {/* ==================== SAYADI CHECK LIFECYCLE SHEET ==================== */}
-      <GlassBottomSheet
-        open={Boolean(sayadiTargetCheck)}
-        onClose={() => setSayadiTargetCheck(null)}
-        title="چرخه چک صیادی"
-        subtitle={
-          sayadiTargetCheck
-            ? `${sayadiTargetCheck.patientName} · ${shortToman(sayadiTargetCheck.amount)}`
-            : ''
-        }
-        accentHex="#0284C7"
-        icon={<QrCode className="w-5 h-5" />}
-        footer={
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              form="fin-sayadi-form"
-              className="flex-1 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-black shadow-md"
-            >
-              ذخیره وضعیت صیاد
-            </button>
-            {sayadiTargetCheck &&
-              (sayadiTargetCheck.status === 'pending' ||
-                sayadiTargetCheck.status === 'bounced') && (
-                <button
-                  type="button"
-                  onClick={() => openReplaceCheckSheet(sayadiTargetCheck)}
-                  className="px-4 py-3 rounded-2xl bg-violet-50 text-violet-700 border border-violet-200 text-xs font-black whitespace-nowrap"
-                >
-                  جایگزینی چک
-                </button>
-              )}
-          </div>
-        }
-      >
-        <form id="fin-sayadi-form" onSubmit={handleSaveSayadiLifecycle} className="space-y-3">
-          {sayadiTargetCheck && (
-            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-1 text-xs font-bold tabular-nums">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">مبلغ چک</span>
-                <strong className="font-black text-amber-600">
-                  {shortToman(sayadiTargetCheck.amount)}
-                </strong>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500">سررسید</span>
-                <strong className="font-black text-cyan-700">
-                  {formatJalaliDisplay(sayadiTargetCheck.dueDateKey)}
-                </strong>
-              </div>
-            </div>
-          )}
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-bold text-slate-600">شناسه صیادی (۱۶ رقم)</label>
-              <span
-                className={`text-[11px] font-black tabular-nums ${
-                  sayadiEditId && isValidSayadiIdFormat(sayadiEditId)
-                    ? 'text-emerald-600'
-                    : sayadiEditId
-                    ? 'text-rose-600'
-                    : 'text-sky-700'
-                }`}
-              >
-                {toPersianDigits(normalizeSayadiId(sayadiEditId).length)}/۱۶
-              </span>
-            </div>
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={16}
-              value={sayadiEditId ? toPersianDigits(normalizeSayadiId(sayadiEditId)) : ''}
-              onChange={(e) => setSayadiEditId(normalizeSayadiId(e.target.value))}
-              dir={sayadiEditId ? 'ltr' : 'rtl'}
-              placeholder="شناسه ۱۶ رقمی صیاد"
-              className={`w-full rounded-2xl border bg-slate-50 px-3.5 py-2.5 text-sm font-black tracking-wider text-right tabular-nums ${
-                sayadiEditId && !isValidSayadiIdFormat(sayadiEditId)
-                  ? 'border-rose-400'
-                  : sayadiEditId && isValidSayadiIdFormat(sayadiEditId)
-                  ? 'border-emerald-400'
-                  : 'border-slate-200'
-              }`}
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">مرحله صیاد</label>
-            <RadioSelectField
-              title="مرحله صیاد"
-              stackLevel={2}
-              value={sayadiEditStatus}
-              onChange={(val) => setSayadiEditStatus(val as SayadiCheckStatus)}
-              options={[
-                { value: 'unregistered', label: 'ثبت‌نشده' },
-                { value: 'registered', label: 'ثبت در صیاد' },
-                { value: 'confirmed', label: 'تأیید صیادی' },
-                { value: 'deposited', label: 'واگذار به بانک' },
-                { value: 'cleared', label: 'پاس‌شده' },
-                { value: 'bounced', label: 'برگشتی / واخواست' },
-              ]}
-              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-            />
-          </div>
-
-          {sayadiEditStatus === 'deposited' && (
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">بانک واگذاری</label>
-              <input
-                type="text"
-                value={sayadiEditBank}
-                onChange={(e) => setSayadiEditBank(e.target.value)}
-                placeholder="نام بانک یا شعبه"
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
-              />
-            </div>
-          )}
-
-          {sayadiEditStatus === 'bounced' && (
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">علت برگشت</label>
-              <RadioSelectField
-                title="علت برگشت چک"
-                stackLevel={2}
-                placeholder="انتخاب علت"
-                value={sayadiEditBounceReason}
-                onChange={setSayadiEditBounceReason}
-                options={[
-                  { value: '', label: 'انتخاب علت' },
-                  { value: 'کسری موجودی', label: 'کسری موجودی' },
-                  { value: 'عدم مطابقت امضا', label: 'عدم مطابقت امضا' },
-                  { value: 'عدم ثبت در سامانه صیاد', label: 'عدم ثبت در سامانه صیاد' },
-                  { value: 'مسدودی حساب', label: 'مسدودی حساب' },
-                  { value: 'سایر', label: 'سایر' },
-                ]}
-                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-              />
-            </div>
-          )}
-        </form>
-      </GlassBottomSheet>
-
-      {/* ==================== ENDORSE / SPEND CHECK SHEET ==================== */}
-      <GlassBottomSheet
-        open={Boolean(endorsingCheck)}
-        onClose={() => {
-          setEndorsingCheck(null);
-          setEndorseLabOrderId('');
-        }}
-        title="خرج کردن چک پاس‌شدنی"
-        subtitle={
-          endorsingCheck
-            ? `${endorsingCheck.patientName} · ${formatToman(endorsingCheck.amount)}`
-            : ''
-        }
-        accentHex="#0D9488"
-        icon={<ArrowUpRight className="w-5 h-5" />}
-        footer={
-          <button
-            type="submit"
-            form="fin-endorse-form"
-            className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black shadow-md"
-          >
-            تأیید و ثبت خرج چک
-          </button>
-        }
-      >
-        <form id="fin-endorse-form" onSubmit={handleConfirmSpendCheck} className="space-y-3">
-          <ClinicalStepHeader
-            step={1}
-            title="بابت چه موردی خرج می‌شود؟"
-            hint="انتخاب سریع گیرنده"
-            tone="emerald"
-          />
-          <div>
-            <RadioSelectField
-              title="بابت خرج چک"
-              stackLevel={2}
-              placeholder="انتخاب..."
-              value={
-                ['لابراتوار', 'تجهیزات', 'پزشک همکار', 'هزینه مطب'].includes(endorseRecipient)
-                  ? endorseRecipient
-                  : ''
-              }
-              onChange={(v) => {
-                if (!v) return;
-                setEndorseRecipient(v);
-                if (v !== 'لابراتوار') setEndorseLabOrderId('');
-              }}
-              options={[
-                { value: '', label: 'انتخاب...' },
-                { value: 'لابراتوار', label: 'لابراتوار' },
-                { value: 'تجهیزات', label: 'تجهیزات' },
-                { value: 'پزشک همکار', label: 'پزشک همکار' },
-                { value: 'هزینه مطب', label: 'هزینه مطب' },
-              ]}
-              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-            />
-          </div>
-          {labOrders.some((l) => l.paymentStatus !== 'paid') && (
-            <div className="space-y-1.5">
-              <ClinicalStepHeader
-                step={2}
-                title="اتصال به فاکتور لابراتوار (اختیاری)"
-                hint="تسویه خودکار فاکتور"
-                tone="pink"
-              />
-              <RadioSelectField
-                title="اتصال به فاکتور لابراتوار"
-                stackLevel={2}
-                searchable
-                placeholder="بدون اتصال"
-                value={endorseLabOrderId}
-                onChange={(lid) => {
-                  setEndorseLabOrderId(lid);
-                  const found = labOrders.find((l) => l.id === lid);
-                  if (found) setEndorseRecipient(`لابراتوار ${found.labName}`);
-                }}
-                options={[
-                  { value: '', label: 'بدون اتصال' },
-                  ...labOrders
-                    .filter((l) => l.paymentStatus !== 'paid')
-                    .map((l) => ({
-                      value: l.id,
-                      label: `${l.labName} · ${l.patientName}`,
-                      subtitle: `${l.workType} — ${shortToman(l.cost)}`,
-                    })),
-                ]}
-                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-              />
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <ClinicalStepHeader
-              step={labOrders.some((l) => l.paymentStatus !== 'paid') ? 3 : 2}
-              title="نام گیرنده نهایی و تأیید خرج چک"
-              tone="emerald"
-            />
-            <input
-              type="text"
-              required
-              value={endorseRecipient}
-              onChange={(e) => setEndorseRecipient(e.target.value)}
-              placeholder="نام شخص یا مرکز..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
-            />
-          </div>
-        </form>
-      </GlassBottomSheet>
+      <CheckLifecycleSheets
+        sayadiTargetCheck={sayadiTargetCheck}
+        onCloseSayadi={() => setSayadiTargetCheck(null)}
+        sayadiEditId={sayadiEditId}
+        setSayadiEditId={setSayadiEditId}
+        sayadiEditStatus={sayadiEditStatus}
+        setSayadiEditStatus={setSayadiEditStatus}
+        sayadiEditBank={sayadiEditBank}
+        setSayadiEditBank={setSayadiEditBank}
+        sayadiEditBounceReason={sayadiEditBounceReason}
+        setSayadiEditBounceReason={setSayadiEditBounceReason}
+        onSaveSayadiLifecycle={handleSaveSayadiLifecycle}
+        onOpenReplaceCheck={openReplaceCheckSheet}
+        endorsingCheck={endorsingCheck}
+        onCloseEndorse={() => setEndorsingCheck(null)}
+        endorseRecipient={endorseRecipient}
+        setEndorseRecipient={setEndorseRecipient}
+        endorseLabOrderId={endorseLabOrderId}
+        setEndorseLabOrderId={setEndorseLabOrderId}
+        labOrders={labOrders}
+        onConfirmSpendCheck={handleConfirmSpendCheck}
+        shortToman={shortToman}
+      />
 
       {/* ==================== DOCTOR PAYOUT SETTLEMENT SHEET ==================== */}
       <GlassBottomSheet
@@ -6069,14 +5584,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <button
                     type="button"
                     onClick={() => setSettleAmount(Math.round(settlingDocRow.remainingPayableToDoctor / 2))}
-                    className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10.5px] font-black"
                   >
                     ۵۰٪
                   </button>
                   <button
                     type="button"
                     onClick={() => setSettleAmount(settlingDocRow.remainingPayableToDoctor)}
-                    className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-700 text-[11px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-700 text-[10.5px] font-black"
                   >
                     کل مانده
                   </button>
@@ -6156,346 +5671,53 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         </form>
       </GlassBottomSheet>
 
-      {/* ==================== NEW CUSTOM REMINDER SHEET ==================== */}
-      <GlassBottomSheet
-        open={remModalOpen}
-        onClose={() => setRemModalOpen(false)}
-        title="یادآوری جدید"
-        accentHex="#EF4444"
-        icon={<BellPlus className="w-5 h-5" />}
-        footer={
-          <button
-            type="submit"
-            form="rem-entry-form"
-            className="w-full py-3 rounded-2xl bg-red-500 text-white text-sm font-black hover:bg-red-600 shadow-md"
-          >
-            ذخیره
-          </button>
-        }
-      >
-        <form id="rem-entry-form" onSubmit={handleSaveCustomReminder} className="space-y-3">
-          {!remPatientId && (() => {
-            const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
-            if (!latest?.patientId) return null;
-            return (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setRemPatientId(latest.patientId!);
-                  if (!remTitle.trim()) {
-                    setRemTitle(`پیگیری ${latest.title} — ${latest.patientName}`);
-                  }
-                }}
-                className="w-full rounded-2xl bg-sky-50/90 border border-sky-200/80 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
-              >
-                <span className="text-[11px] font-black text-sky-900 truncate">
-                  پیشنهاد هوشمند: {latest.patientName} · {latest.title}
-                </span>
-                <span className="text-[11px] font-black text-sky-700 shrink-0">انتخاب سریع</span>
-              </button>
-            );
-          })()}
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              عنوان <span className="text-rose-500 font-black">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={remTitle}
-              onChange={(e) => setRemTitle(e.target.value)}
-              placeholder="عنوان یادآوری"
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">شرح</label>
-            <textarea
-              rows={2}
-              value={remDesc}
-              onChange={(e) => setRemDesc(e.target.value)}
-              placeholder="شرح..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">بیمار (اختیاری)</label>
-            <RadioSelectField
-              title="انتخاب بیمار (اختیاری)"
-              stackLevel={2}
-              searchable
-              placeholder="بدون بیمار"
-              value={remPatientId}
-              onChange={setRemPatientId}
-              options={buildSmartPatientOptions(patients, {
-                emptyLabel: 'بدون بیمار',
-              })}
-              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                تاریخ <span className="text-rose-500 font-black">*</span>
-              </label>
-              <JalaliDatePicker value={remDateKey} onChange={setRemDateKey} required />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ساعت (۲۴ ساعته)</label>
-              <PersianTimeSelect
-                value={remTime}
-                onChange={setRemTime}
-                startHour={7}
-                endHour={23}
-                stepMinutes={15}
-                allowEmpty
-                emptyLabel="بدون ساعت مشخص"
-                ariaLabel="ساعت یادآوری"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                بخش <span className="text-rose-500 font-black">*</span>
-              </label>
-              <RadioSelectField
-                title="بخش یادآوری"
-                stackLevel={2}
-                placeholder="— انتخاب بخش —"
-                value={remCategory}
-                onChange={(val) => setRemCategory(val as CustomReminder['category'] | '')}
-                options={[
-                  { value: '', label: '— انتخاب بخش —' },
-                  ...(Object.keys(REM_CATEGORY_LABELS) as CustomReminder['category'][]).map((k) => ({
-                    value: k,
-                    label: REM_CATEGORY_LABELS[k],
-                  })),
-                ]}
-                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                اولویت <span className="text-rose-500 font-black">*</span>
-              </label>
-              <RadioSelectField
-                title="اولویت یادآوری"
-                stackLevel={2}
-                placeholder="— انتخاب اولویت —"
-                value={remPriority}
-                onChange={(val) => setRemPriority(val as CustomReminder['priority'] | '')}
-                options={[
-                  { value: '', label: '— انتخاب اولویت —' },
-                  { value: 'low', label: 'عادی' },
-                  { value: 'medium', label: 'متوسط' },
-                  { value: 'high', label: 'فوری' },
-                ]}
-                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تکرار خودکار</label>
-              <RadioSelectField
-                title="تکرار خودکار"
-                stackLevel={2}
-                value={remRecurrence}
-                onChange={(val) => setRemRecurrence(val as ReminderRecurrence)}
-                options={[
-                  { value: 'none', label: 'بدون تکرار' },
-                  { value: 'daily', label: 'روزانه' },
-                  { value: 'weekly', label: 'هفتگی' },
-                  { value: 'monthly', label: 'ماهانه' },
-                  { value: 'yearly', label: 'سالانه' },
-                ]}
-                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ارجاع به پرسنل</label>
-              <RadioSelectField
-                title="ارجاع به پرسنل"
-                stackLevel={2}
-                placeholder="همه پرسنل"
-                value={remAssignedStaffId}
-                onChange={setRemAssignedStaffId}
-                options={[
-                  { value: '', label: 'همه پرسنل' },
-                  ...staff
-                    .filter((s) => s.active)
-                    .map((s) => ({ value: s.id, label: s.name })),
-                ]}
-                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
-              />
-            </div>
-          </div>
-        </form>
-      </GlassBottomSheet>
-
-      {/* ==================== SMART SNOOZE SHEET ==================== */}
-      <GlassBottomSheet
-        open={Boolean(snoozeTarget)}
-        onClose={() => setSnoozeTarget(null)}
-        title="تعویق هوشمند"
-        subtitle={snoozeTarget?.title || ''}
-        accentHex="#4F46E5"
-        icon={<Clock className="w-5 h-5" />}
-        footer={
-          <button
-            type="button"
-            onClick={async () => {
-              if (!snoozeTarget) return;
-              await snoozeReminder(snoozeTarget.id, snoozeCustomDate);
-              setFeedback(`تا ${formatJalaliDisplay(snoozeCustomDate)} تعویق افتاد.`);
-              setSnoozeTarget(null);
-            }}
-            className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-black shadow-md"
-          >
-            ثبت تعویق به تاریخ انتخابی
-          </button>
-        }
-      >
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { days: 1, label: 'فردا' },
-              { days: 3, label: '۳ روز بعد' },
-              { days: 7, label: '۱ هفته بعد' },
-            ].map((opt) => (
-              <button
-                key={opt.days}
-                type="button"
-                onClick={async () => {
-                  if (!snoozeTarget) return;
-                  await snoozeReminder(snoozeTarget.id, opt.days);
-                  setFeedback(`${opt.label} یادآوری می‌شود.`);
-                  setSnoozeTarget(null);
-                }}
-                className="py-2.5 rounded-2xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-black"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">یا تاریخ دلخواه</label>
-            <JalaliDatePicker value={snoozeCustomDate} onChange={setSnoozeCustomDate} />
-          </div>
-        </div>
-      </GlassBottomSheet>
-
-      {/* ==================== BATCH TOMORROW APPOINTMENTS SMS SHEET ==================== */}
-      <GlassBottomSheet
-        open={batchTomorrowOpen}
-        onClose={() => setBatchTomorrowOpen(false)}
-        title="یادآور گروهی نوبت‌های فردا"
-        subtitle={`${formatJalaliDisplay(tomorrowKey)} · ${toPersianDigits(tomorrowAppointments.length)} نوبت`}
-        accentHex="#0284C7"
-        icon={<Send className="w-5 h-5" />}
-        footer={
-          <button
-            type="button"
-            onClick={() => setBatchTomorrowOpen(false)}
-            className="w-full py-3 rounded-2xl bg-slate-900 text-white text-sm font-black"
-          >
-            بستن
-          </button>
-        }
-      >
-        <div className="space-y-2">
-          {tomorrowAppointments.map((apt) => {
-            const pat = patients.find((p) => p.id === apt.patientId);
-            const phone = apt.patientPhone || pat?.phone || '';
-            const msg = `سلام ${apt.patientName} عزیز، یادآوری نوبت فردا (${formatJalaliDisplay(apt.dateKey)}) ساعت ${toPersianDigits(apt.time)} نزد ${apt.doctorName} در کلینیک مینادنتال.`;
-            const isSent = Boolean(batchSentIds[apt.id]);
-            return (
-              <div
-                key={apt.id}
-                className={`rounded-2xl border p-3 flex items-center justify-between gap-2 ${
-                  isSent ? 'bg-emerald-50/70 border-emerald-200' : 'bg-white border-slate-200'
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-black text-slate-900 truncate">{apt.patientName}</p>
-                  <p className="text-[11px] font-bold text-slate-500 tabular-nums truncate">
-                    ساعت {toPersianDigits(apt.time)} · {apt.doctorName}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {phone && (
-                    <>
-                      <a
-                        href={buildSmsHref(phone, msg)}
-                        onClick={() => setBatchSentIds((p) => ({ ...p, [apt.id]: true }))}
-                        className="px-2.5 py-1.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-black"
-                      >
-                        پیامک
-                      </a>
-                      <a
-                        href={buildWhatsAppHref(phone, msg)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => setBatchSentIds((p) => ({ ...p, [apt.id]: true }))}
-                        className="px-2.5 py-1.5 rounded-xl bg-green-50 text-green-700 border border-green-200 text-[11px] font-black"
-                      >
-                        واتساپ
-                      </a>
-                    </>
-                  )}
-                  {isSent && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </GlassBottomSheet>
+      <ReminderActionSheets
+        remModalOpen={remModalOpen}
+        onCloseRemModal={() => setRemModalOpen(false)}
+        remTitle={remTitle}
+        setRemTitle={setRemTitle}
+        remDesc={remDesc}
+        setRemDesc={setRemDesc}
+        remPatientId={remPatientId}
+        setRemPatientId={setRemPatientId}
+        remDateKey={remDateKey}
+        setRemDateKey={setRemDateKey}
+        remTime={remTime}
+        setRemTime={setRemTime}
+        remCategory={remCategory}
+        setRemCategory={setRemCategory}
+        remPriority={remPriority}
+        setRemPriority={setRemPriority}
+        remRecurrence={remRecurrence}
+        setRemRecurrence={setRemRecurrence}
+        remAssignedStaffId={remAssignedStaffId}
+        setRemAssignedStaffId={setRemAssignedStaffId}
+        remCategoryLabels={REM_CATEGORY_LABELS}
+        onSaveCustomReminder={handleSaveCustomReminder}
+        snoozeTarget={snoozeTarget}
+        onCloseSnooze={() => setSnoozeTarget(null)}
+        snoozeCustomDate={snoozeCustomDate}
+        setSnoozeCustomDate={setSnoozeCustomDate}
+        onSnoozeReminder={snoozeReminder}
+        batchTomorrowOpen={batchTomorrowOpen}
+        onCloseBatchTomorrow={() => setBatchTomorrowOpen(false)}
+        tomorrowKey={tomorrowKey}
+        tomorrowAppointments={tomorrowAppointments}
+        batchSentIds={batchSentIds}
+        setBatchSentIds={setBatchSentIds}
+        patients={patients}
+        staff={staff}
+        onFeedback={setFeedback}
+        onErrorFeedback={setErrorFeedback}
+        photoPreviewModal={photoPreviewModal}
+        onClosePhotoPreview={() => setPhotoPreviewModal(null)}
+      />
 
       <ReminderFollowupLogModal
         target={followupTarget}
         onClose={() => setFollowupTarget(null)}
         onFeedback={setFeedback}
       />
-
-      {/* Receipt / Check Photo Lightbox */}
-      {photoPreviewModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={photoPreviewModal.title}
-          className="fixed inset-0 z-[70] bg-slate-950/85 flex items-center justify-center p-4"
-          onClick={() => setPhotoPreviewModal(null)}
-        >
-          <div
-            className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
-              <span className="text-xs font-black text-slate-900 truncate">
-                {photoPreviewModal.title}
-              </span>
-              <button
-                type="button"
-                aria-label="بستن پیش‌نمایش تصویر"
-                onClick={() => setPhotoPreviewModal(null)}
-                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-3 bg-slate-50">
-              <img
-                src={photoPreviewModal.url}
-                alt={photoPreviewModal.title}
-                className="w-full max-h-[70vh] object-contain rounded-2xl"
-              />
-            </div>
-          </div>
-        </div>
-      )}
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />

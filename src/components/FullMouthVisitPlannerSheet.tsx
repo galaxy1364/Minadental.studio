@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { secureRandomToken } from '../utils/secureId';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
+import { executeBatchWithRollback } from '../utils/formSafeguards';
 import {
   CheckCircle2,
   ClipboardList,
@@ -107,6 +108,33 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
   const [draftRestored, setDraftRestored] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
+  const [undoSnapshot, setUndoSnapshot] = useState<{
+    treatment: Treatment;
+    previousStatus: Treatment['status'];
+    previousDateKey: string;
+  } | null>(null);
+  const saveLockRef = useRef(false);
+  const progressLockRef = useRef(false);
+  const deleteLockRef = useRef(false);
+
+  const handleDeleteRoadmapItem = async (id: string) => {
+    if (deleteLockRef.current) return;
+    deleteLockRef.current = true;
+    try {
+      await deleteTreatment(id);
+      triggerHaptic('warning');
+      setFeedbackTone('success');
+      setFeedback('ردیف از طرح درمان حذف شد.');
+    } catch (err) {
+      if (err instanceof Error && err.message === 'CANCELLED') return;
+      triggerHaptic('error');
+      setFeedbackTone('error');
+      setFeedback('حذف ردیف طرح درمان انجام نشد؛ دسترسی یا قفل رمز مدیر را بررسی کنید.');
+    } finally {
+      deleteLockRef.current = false;
+    }
+  };
 
   const resolvedPatient = useMemo(
     () =>
@@ -300,7 +328,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
   ) => {
     triggerHaptic('selection');
     const nextItem: VisitPlannedDraftItem = {
-      id: `vp-${Date.now().toString(36)}-${secureRandomToken(8)}`,
+      id: securePrefixedId('vp', 10),
       toothPalmer: activeToothKey,
       title,
       categoryLabel,
@@ -333,57 +361,75 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
   };
 
   const handleSaveVisitPlan = async () => {
+    if (saveLockRef.current) return;
     if (!resolvedPatient) {
+      setFeedbackTone('error');
       setFeedback('لطفاً ابتدا بیمار را انتخاب کنید.');
       return;
     }
     if (draftItems.length === 0) {
+      setFeedbackTone('error');
       setFeedback('حداقل یک کار درمانی روی دندان یا سرویس کلی اضافه کنید.');
       return;
     }
 
+    saveLockRef.current = true;
     setSaving(true);
     setFeedback('');
     try {
-      for (const item of draftItems) {
-        const resolvedDocName = item.doctorName || doctorName || defaultDoctorName;
-        const matchedDoc = doctors.find((d) => d.name === resolvedDocName);
-        await upsertTreatment(
-          {
-            patientId: resolvedPatient.id,
-            patientName: resolvedPatient.fullName,
-            toothPalmer: item.toothPalmer === 'عمومی' ? '' : item.toothPalmer,
-            serviceId: 'visit-plan-item',
-            title: item.title,
-            doctorId: matchedDoc?.id || activeStaff.id,
-            doctorName: resolvedDocName,
-            dateKey: today,
-            basePrice: item.estimatedPrice,
-            discount: 0,
-            finalPrice: item.estimatedPrice,
-            paidAmount: 0,
-            labCost: item.labCost || 0,
-            status: 'planned',
-            priceLocked: false,
-            diagnosis: 'ویزیت و معاینه کلی قبل از درمان',
-            treatmentPlan: visitSummaryNote.trim()
-              ? `طرح درمان ویزیت کلی · ${visitSummaryNote.trim()}`
-              : 'طرح درمان ویزیت کلی قبل از شروع درمان',
-            notes: item.note.trim() || 'ثبت‌شده در ویزیت کلی — آماده اجرا طبق اولویت',
-          },
-          { skipConfirmation: true }
-        );
-      }
+      await executeBatchWithRollback(
+        draftItems,
+        async (item) => {
+          const resolvedDocName = item.doctorName || doctorName || defaultDoctorName;
+          const matchedDoc = doctors.find((d) => d.name === resolvedDocName);
+          return upsertTreatment(
+            {
+              patientId: resolvedPatient.id,
+              patientName: resolvedPatient.fullName,
+              toothPalmer: item.toothPalmer === 'عمومی' ? '' : item.toothPalmer,
+              serviceId: 'visit-plan-item',
+              title: item.title,
+              doctorId: matchedDoc?.id || activeStaff.id,
+              doctorName: resolvedDocName,
+              dateKey: today,
+              basePrice: Math.max(0, item.estimatedPrice),
+              discount: 0,
+              finalPrice: Math.max(0, item.estimatedPrice),
+              paidAmount: 0,
+              labCost: Math.max(0, item.labCost || 0),
+              status: 'planned',
+              priceLocked: false,
+              diagnosis: 'ویزیت و معاینه کلی قبل از درمان',
+              treatmentPlan: visitSummaryNote.trim()
+                ? `طرح درمان ویزیت کلی · ${visitSummaryNote.trim()}`
+                : 'طرح درمان ویزیت کلی قبل از شروع درمان',
+              notes: item.note.trim() || 'ثبت‌شده در ویزیت کلی — آماده اجرا طبق اولویت',
+            },
+            { skipConfirmation: true }
+          );
+        },
+        async (created) => {
+          await deleteTreatment(created.id);
+        }
+      );
 
       clearDraftCompletely();
       triggerHaptic('success');
+      setFeedbackTone('success');
       setFeedback(
         `${toPersianDigits(draftItems.length)} مورد طرح درمان در پرونده ${resolvedPatient.fullName} ثبت شد (بدون ایجاد بدهی تا زمان شروع درمان).`
       );
       setActiveMode('roadmap');
-    } catch {
-      setFeedback('خطا در ذخیره طرح درمان ویزیت کلی.');
+    } catch (err) {
+      const rollbackErr = err as Error & { rollbackFailedCount?: number };
+      setFeedbackTone('error');
+      setFeedback(
+        rollbackErr.rollbackFailedCount
+          ? `ثبت طرح درمان کامل نشد و ${toPersianDigits(rollbackErr.rollbackFailedCount)} مورد برای بررسی دستی باقی ماند (لطفاً قفل حذف/لیست درمان را چک کنید).`
+          : 'خطا در ذخیره طرح درمان ویزیت کلی — تمام اقلام نیمه‌کاره به صورت خودکار برگردانده شدند.'
+      );
     } finally {
+      saveLockRef.current = false;
       setSaving(false);
     }
   };
@@ -392,20 +438,63 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
     t: Treatment,
     nextStatus: 'in_progress' | 'completed'
   ) => {
-    triggerHaptic('success');
-    await upsertTreatment(
-      {
-        ...t,
-        status: nextStatus,
-        dateKey: today,
-      },
-      { skipConfirmation: true }
-    );
-    setFeedback(
-      nextStatus === 'completed'
-        ? `«${t.title}» تکمیل شد و در کارکرد درمان ثبت گردید.`
-        : `«${t.title}» وارد مرحله درمان فعال شد.`
-    );
+    if (progressLockRef.current) return;
+    progressLockRef.current = true;
+    try {
+      const snapshot = {
+        treatment: t,
+        previousStatus: t.status,
+        previousDateKey: t.dateKey,
+      };
+      await upsertTreatment(
+        {
+          ...t,
+          status: nextStatus,
+          dateKey: today,
+        },
+        { skipConfirmation: true }
+      );
+      setUndoSnapshot(snapshot);
+      triggerHaptic('success');
+      setFeedbackTone('success');
+      setFeedback(
+        nextStatus === 'completed'
+          ? `«${t.title}» تکمیل شد و در کارکرد درمان ثبت گردید.`
+          : `«${t.title}» وارد مرحله درمان فعال شد.`
+      );
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setFeedbackTone('error');
+        setFeedback('تغییر وضعیت آیتم طرح درمان انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      progressLockRef.current = false;
+    }
+  };
+
+  const handleUndoRoadmapProgress = async () => {
+    if (!undoSnapshot || progressLockRef.current) return;
+    progressLockRef.current = true;
+    try {
+      await upsertTreatment(
+        {
+          ...undoSnapshot.treatment,
+          status: undoSnapshot.previousStatus,
+          dateKey: undoSnapshot.previousDateKey,
+        },
+        { skipConfirmation: true }
+      );
+      const title = undoSnapshot.treatment.title;
+      setUndoSnapshot(null);
+      triggerHaptic('selection');
+      setFeedbackTone('success');
+      setFeedback(`وضعیت «${title}» به حالت قبلی بازگردانده شد.`);
+    } catch {
+      setFeedbackTone('error');
+      setFeedback('بازگرداندن وضعیت ناموفق بود.');
+    } finally {
+      progressLockRef.current = false;
+    }
   };
 
   const totalRoadmapSteps =
@@ -420,6 +509,8 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
     <GlassBottomSheet
       open={open}
       onClose={onClose}
+      confirmOnClose={draftItems.length > 0 || Boolean(visitSummaryNote.trim())}
+      confirmCloseMessage="اقلام طرح درمان هنوز نهایی نشده‌اند. مطمئنید می‌خواهید فرم را ببندید؟"
       stackLevel={stackLevel}
       title="ویزیت و طرح درمان کلی قبل از درمان"
       subtitle={
@@ -499,11 +590,38 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
       </div>
 
       {feedback && (
-        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-black text-emerald-800 flex items-center justify-between gap-2">
+        <div
+          role={feedbackTone === 'error' ? 'alert' : 'status'}
+          aria-live={feedbackTone === 'error' ? 'assertive' : 'polite'}
+          className={`rounded-2xl border px-3 py-2 text-xs font-black flex flex-wrap items-center justify-between gap-2 ${
+            feedbackTone === 'error'
+              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+          }`}
+        >
           <span>{feedback}</span>
-          <button type="button" onClick={() => setFeedback('')} className="underline shrink-0">
-            بستن
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {undoSnapshot && feedbackTone === 'success' && (
+              <button
+                type="button"
+                onClick={() => void handleUndoRoadmapProgress()}
+                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 text-emerald-800 dark:text-emerald-200 text-[11px] font-black flex items-center gap-1"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>واگرد</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setFeedback('');
+                setUndoSnapshot(null);
+              }}
+              className="underline shrink-0"
+            >
+              بستن
+            </button>
+          </div>
         </div>
       )}
 
@@ -966,10 +1084,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                           </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              triggerHaptic('warning');
-                              void deleteTreatment(t.id);
-                            }}
+                            onClick={() => void handleDeleteRoadmapItem(t.id)}
                             className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 shrink-0"
                             aria-label="حذف از طرح درمان"
                           >

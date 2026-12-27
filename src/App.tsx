@@ -1,18 +1,16 @@
 import React, { Suspense, lazy, startTransition, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ClinicSplashScreen } from './components/ClinicSplashScreen';
+import { CommandPalette } from './components/CommandPalette';
+import { DesktopSidebar } from './components/DesktopSidebar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { CallerBookPrefill } from './components/IncomingCallModal';
 import { OfflineIndicator, PWAInstallAutoModal } from './components/PWAInstall';
-import { DesktopSidebarRail } from './components/DesktopSidebarRail';
 import { TopAndBottomDock } from './components/TopAndBottomDock';
-import { CommandPalette } from './components/ui/CommandPalette';
 import { ClinicProvider, useClinic } from './context/ClinicContext';
 import { DashboardAndMoreView } from './modules/DashboardAndMoreView';
 import { ModuleId } from './types/clinic';
 import type { CallerLifecycleEvent } from './utils/callerIdBridge';
-import { isAlwaysOnKeepaliveEnabled } from './utils/globalReminders';
-import { requestClinicWakeLock } from './utils/iosCapabilities';
 import { FirstTimeOnboardingModal } from './components/FirstTimeOnboardingModal';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -192,7 +190,7 @@ const ModuleLoadingSkeleton: React.FC<{ label?: string }> = ({ label }) => (
           {label ? `در حال باز کردن «${label}»...` : 'در حال بارگذاری بخش...'}
         </span>
       </div>
-      <span className="text-[11px] font-black text-slate-400 shrink-0">لطفاً صبر کنید</span>
+      <span className="text-[10px] font-black text-slate-400 shrink-0">لطفاً صبر کنید</span>
     </div>
     <div className="h-20 rounded-2xl bg-white/90 border border-slate-200/70" />
     <div className="h-36 rounded-2xl bg-white/90 border border-slate-200/70" />
@@ -224,26 +222,27 @@ function getInitialModule(): ModuleId {
 }
 
 const MinaDentalShell: React.FC = () => {
-  const { canAccessModule, firebaseUser, patients } = useClinic();
+  const { canAccessModule, firebaseUser } = useClinic();
   const [activeModule, setActiveModule] = useState<ModuleId>(() => getInitialModule());
   const [previousMenu, setPreviousMenu] = useState<'dashboard' | 'more'>('dashboard');
   const [navStack, setNavStack] = useState<ModuleId[]>([]);
   const [incomingCallOpen, setIncomingCallOpen] = useState(false);
   const [incomingCallEvent, setIncomingCallEvent] = useState<CallerLifecycleEvent | null>(null);
   const [appointmentPrefill, setAppointmentPrefill] = useState<CallerBookPrefill | null>(null);
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const navigateRef = useRef<(mod: ModuleId) => void>(() => {});
 
+  // Global keyboard shortcut (Ctrl+K / Cmd+K) for Command Palette
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setCommandPaletteOpen((prev) => !prev);
+        setCmdOpen((prev) => !prev);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, []);
 
   // Initialize global Caller ID bridge & Capacitor native bridge after mount
@@ -286,23 +285,29 @@ const MinaDentalShell: React.FC = () => {
     let active = true;
     let releaseLock: (() => void) | null = null;
     const syncWakeLock = () => {
-      if (!isAlwaysOnKeepaliveEnabled()) {
-        releaseLock?.();
-        releaseLock = null;
-        return;
-      }
-      if (document.visibilityState === 'visible') {
-        void requestClinicWakeLock().then((rel) => {
-          if (!active) {
-            rel?.();
-            return;
-          }
-          if (rel) {
-            releaseLock?.();
-            releaseLock = rel;
-          }
-        });
-      }
+      void Promise.all([
+        import('./utils/globalReminders'),
+        import('./utils/iosCapabilities'),
+      ]).then(([remMod, iosMod]) => {
+        if (!active) return;
+        if (!remMod.isAlwaysOnKeepaliveEnabled()) {
+          releaseLock?.();
+          releaseLock = null;
+          return;
+        }
+        if (document.visibilityState === 'visible') {
+          void iosMod.requestClinicWakeLock().then((rel) => {
+            if (!active) {
+              rel?.();
+              return;
+            }
+            if (rel) {
+              releaseLock?.();
+              releaseLock = rel;
+            }
+          });
+        }
+      });
     };
     syncWakeLock();
     document.addEventListener('visibilitychange', syncWakeLock);
@@ -428,22 +433,19 @@ const MinaDentalShell: React.FC = () => {
   return (
     <div className="h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col minadental-canvas text-slate-900 dark:text-slate-100">
       <FirstTimeOnboardingModal activeModule={activeModule} />
+      <DesktopSidebar
+        activeModule={activeModule}
+        onNavigate={navigate}
+        onPrefetch={prefetchModule}
+        onOpenCommandPalette={() => setCmdOpen(true)}
+      />
       <TopAndBottomDock
         activeModule={activeModule}
         onNavigate={navigate}
         onPrefetch={prefetchModule}
       />
 
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        <DesktopSidebarRail
-          activeModule={activeModule}
-          onNavigate={navigate}
-          onPrefetch={prefetchModule}
-          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-          canAccessModule={canAccessModule}
-        />
-
-        <main className="flex-1 min-w-0 min-h-0 overflow-hidden relative">
+      <main className="flex-1 min-h-0 overflow-hidden relative lg:pr-[244px]">
         {/* Background Menu (Dashboard or More) stays mounted underneath opened full-screen modules */}
         <div
           ref={mainScrollRef}
@@ -466,7 +468,7 @@ const MinaDentalShell: React.FC = () => {
         {isFullScreenModuleOpen && (
           <div
             key={getModuleGroupKey(activeModule)}
-            className="fixed inset-0 z-[45] overflow-y-auto overscroll-contain minadental-canvas"
+            className="fixed inset-0 z-[45] overflow-y-auto overscroll-contain minadental-canvas lg:pr-[244px]"
           >
             {!canAccessModule(activeModule) ? (
               <div
@@ -561,34 +563,6 @@ const MinaDentalShell: React.FC = () => {
           </div>
         )}
       </main>
-      </div>
-
-      <CommandPalette
-        open={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
-        onNavigate={navigate}
-        canAccessModule={canAccessModule}
-        patients={patients}
-        onOpenPatientDossier={(patientId, patientName) => {
-          sessionStorage.setItem(
-            'minadental_focus_patient_module',
-            JSON.stringify({
-              patientId,
-              patientName,
-              targetModule: 'patients',
-              openDossier: true,
-              initialTab: 'info',
-            })
-          );
-          startTransition(() => {
-            if (activeModule !== 'patients') {
-              setNavStack((prev) => [...prev.slice(-6), activeModule]);
-            }
-            setActiveModule('patients');
-          });
-          syncModuleUrl('patients', activeModule === 'patients' ? 'replace' : 'push');
-        }}
-      />
 
       {incomingCallOpen && (
         <Suspense fallback={null}>
@@ -638,6 +612,11 @@ const MinaDentalShell: React.FC = () => {
         </Suspense>
       )}
 
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onNavigate={navigate}
+      />
       <ClinicSplashScreen />
       <PWAInstallAutoModal />
       <OfflineIndicator />

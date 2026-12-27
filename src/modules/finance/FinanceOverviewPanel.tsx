@@ -342,6 +342,7 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
         </div>
       ) : (
         <PaginatedCardList
+          desktopCols={2}
           items={filteredOverviewFinancials}
           pageSize={30}
           hasMoreCloudOverride={financialsHasMore}

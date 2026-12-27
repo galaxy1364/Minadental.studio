@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { secureRandomToken } from '../utils/secureId';
+import { securePrefixedId } from '../utils/secureId';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -194,7 +194,7 @@ export const IncomingCallModal: React.FC<IncomingCallModalProps> = ({
     const key = normalizePhoneSuffixKey(cleanPhone);
     if (key.length < 4) return;
     const item: LocalCallLogItem = {
-      id: `call-${Date.now()}-${secureRandomToken(8)}`,
+      id: securePrefixedId('call', 8),
       phone: cleanPhone,
       phoneKey: key,
       direction,

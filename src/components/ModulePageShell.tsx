@@ -240,12 +240,13 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
     () =>
       chips.map((chip) => {
         const preset = getDefaultChipVisual(chip.id, theme.primaryHex);
+        const isAlertChip = chip.id === 'debtors' || chip.id === 'overdue_rem' || chip.id === 'urgent_rem';
         return {
           id: chip.id,
           label: chip.label,
           count: chip.count,
           icon: chip.icon ?? preset.icon,
-          color: chip.color || preset.color,
+          color: chip.color || (isAlertChip ? '#E11D48' : theme.primaryHex),
         };
       }),
     [chips, theme.primaryHex]
@@ -321,7 +322,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       className={`relative px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] ${
-        isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))]'
+        isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] lg:pb-8'
       }`}
     >
       <div className="max-w-6xl mx-auto space-y-2.5">
@@ -344,15 +345,14 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                 <ClinicModuleIcon
                   moduleId={theme.id}
                   className={isKeyboardOpen ? 'w-4 h-4' : 'w-4.5 h-4.5'}
-                  aria-hidden="true"
                 />
               </div>
               <div className="min-w-0">
-                <h1 className="text-[15px] sm:text-base font-black text-slate-900 dark:text-slate-100 truncate leading-tight">
+                <h1 className="text-[15px] sm:text-base font-black text-slate-900 truncate leading-tight">
                   {theme.title}
                 </h1>
                 {!isKeyboardOpen && (
-                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">
+                  <p className="text-[10.5px] font-bold text-slate-600 dark:text-slate-300 truncate">
                     {theme.subtitle}
                   </p>
                 )}
@@ -363,7 +363,6 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
               {headerAction}
               <button
                 type="button"
-                aria-expanded={searchOpen}
                 onClick={() => {
                   triggerHaptic('selection');
                   setSearchOpen((prev) => {
@@ -371,14 +370,14 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     return !prev;
                   });
                 }}
-                className={`w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-transform duration-100 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+                className={`w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-transform duration-100 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   searchOpen
                     ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm'
                     : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs'
                 }`}
                 aria-label="جستجو"
               >
-                {searchOpen ? <X className="w-4.5 h-4.5" aria-hidden="true" /> : <Search className="w-4.5 h-4.5" aria-hidden="true" />}
+                {searchOpen ? <X className="w-4.5 h-4.5" /> : <Search className="w-4.5 h-4.5" />}
               </button>
               {showBack && onBack && (
                 <button
@@ -387,10 +386,10 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     triggerHaptic('light');
                     onBack();
                   }}
-                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs flex items-center justify-center transition-transform duration-100 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                  className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs flex items-center justify-center transition-transform duration-100 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   aria-label="بازگشت"
                 >
-                  <ArrowRight className="w-4.5 h-4.5" aria-hidden="true" />
+                  <ArrowRight className="w-4.5 h-4.5" />
                 </button>
               )}
             </div>
@@ -398,26 +397,28 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
 
           {searchOpen && (
             <div className="relative flex items-center animate-ios27-view">
-              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-3.5 pointer-events-none" aria-hidden="true" />
+              <label htmlFor={`module-search-${theme.id}`} className="sr-only">
+                جستجو در {theme.title}
+              </label>
+              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 pointer-events-none" />
               <input
+                id={`module-search-${theme.id}`}
                 type="text"
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
-                aria-label={searchPlaceholder}
-                className="w-full rounded-2xl bg-white dark:bg-slate-800 py-2.5 pr-9.5 pl-4 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200/80 dark:border-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus:border-slate-400 dark:focus:border-sky-400 shadow-inner"
+                className="w-full rounded-2xl bg-white dark:bg-slate-800 py-2.5 pr-9.5 pl-4 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700 focus:outline-none focus:border-slate-400 dark:focus:border-slate-500 shadow-inner"
               />
             </div>
           )}
 
-          {/* Unified Global iOS 27 Liquid Glass Horizontal Chip Track */}
+          {/* Unified Global Liquid Glass Horizontal Chip Track */}
           {resolvedChips.length > 0 && (
             <IOS27ChipBar
               items={resolvedChips}
               activeId={activeChip}
               onSelect={onSelectChip}
-              stretch
               layoutNamespace={`module-${theme.id}`}
             />
           )}

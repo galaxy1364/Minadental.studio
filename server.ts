@@ -75,12 +75,16 @@ import {
 } from './src/server/pushScheduleUtils.ts';
 import {
   assertClinicStaffAccess,
+  appendPatientRxHistorySql,
   checkDatabaseReadinessSql,
   CLINIC_ID,
   type ClinicEntityType,
   correctOrCancelTaxInvoiceSql,
   createConsentRequestSql,
   createDsarRequestSql,
+  listPatientRxHistorySql,
+  recordSentReminderIdsSql,
+  setRecordColorTagSql,
   createPatientIntakeSql,
   createPublicBookingSql,
   createTaxInvoiceSql,
@@ -102,6 +106,7 @@ import {
   deletePatientConsentSql,
   getArchivedPatientsSql,
   getClinicAnalyticsSummarySql,
+  exportFullClinicSnapshotSql,
   getClinicBootstrapSql,
   getClinicRevision,
   getClinicSecurityConfigSql,
@@ -117,6 +122,7 @@ import {
   getRemindersSummarySql,
   handoverLabCourierByTrackingCodeSql,
   hasStaffPermission,
+  getAutoBackupStatusSummarySql,
   isClinicAdmin,
   listDueActiveRemindersSql,
   listFinancialsPageSql,
@@ -241,10 +247,13 @@ interface ClinicSseClient {
 
 const sseClients = new Set<ClinicSseClient>();
 
+let onClinicMutationForAutoBackup: ((actorEmail?: string) => void) | null = null;
+
 function broadcastClinicRevision(
   revision: string,
   serverTime = new Date().toISOString(),
-  actorEmail?: string
+  actorEmail?: string,
+  options?: { skipAutoBackup?: boolean }
 ) {
   const frame = `data: ${JSON.stringify({
     type: 'revision',
@@ -258,6 +267,9 @@ function broadcastClinicRevision(
     } catch {
       sseClients.delete(client);
     }
+  }
+  if (!options?.skipAutoBackup && onClinicMutationForAutoBackup) {
+    onClinicMutationForAutoBackup(actorEmail);
   }
 }
 
@@ -1798,6 +1810,22 @@ export async function createClinicApiApp(): Promise<express.Express> {
       return;
     }
     try {
+      if (currentPassword) {
+        const rate = await consumeRateLimitSql({
+          scopeKey: `delete-pwd-change:${req.user.uid}`,
+          maxHits: 5,
+          windowMs: 15 * 60 * 1000,
+        });
+        if (!rate.allowed) {
+          const retryAfterSec = Math.max(1, Math.ceil((rate.resetAtMs - Date.now()) / 1000));
+          res.setHeader('Retry-After', String(retryAfterSec));
+          res.status(429).json({
+            error: 'تعداد تلاش‌های تغییر رمز قفل حذف بیش از حد مجاز است. لطفاً کمی بعد دوباره تلاش کنید.',
+            code: 'DELETE_UNLOCK_RATE_LIMITED',
+          });
+          return;
+        }
+      }
       const out = await setClinicDeletePasswordSql({
         newPassword,
         currentPassword,
@@ -1841,6 +1869,20 @@ export async function createClinicApiApp(): Promise<express.Express> {
       return;
     }
     try {
+      const rate = await consumeRateLimitSql({
+        scopeKey: `delete-unlock:${req.user.uid}`,
+        maxHits: 5,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!rate.allowed) {
+        const retryAfterSec = Math.max(1, Math.ceil((rate.resetAtMs - Date.now()) / 1000));
+        res.setHeader('Retry-After', String(retryAfterSec));
+        res.status(429).json({
+          error: 'تعداد تلاش‌های ورود رمز قفل حذف بیش از حد مجاز است. لطفاً کمی بعد دوباره تلاش کنید.',
+          code: 'DELETE_UNLOCK_RATE_LIMITED',
+        });
+        return;
+      }
       const sec = await getClinicSecurityConfigSql();
       if (!sec.hasDeletePassword) {
         res.status(423).json({ error: 'هنوز رمزی برای قفل حذف تعریف نشده است.' });
@@ -2124,6 +2166,106 @@ export async function createClinicApiApp(): Promise<express.Express> {
       res.json({ consents });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Consents error' });
+    }
+  });
+
+  app.get('/api/sql/patients/:id/rx-history', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const patientId = String(req.params.id || '').trim();
+    if (!patientId) {
+      res.status(400).json({ error: 'شناسه بیمار نامعتبر است.' });
+      return;
+    }
+    try {
+      const exists = await patientExistsInClinicSql(patientId);
+      if (!exists) {
+        res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
+        return;
+      }
+      const items = await listPatientRxHistorySql(patientId);
+      res.json({ ok: true, items });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Rx history error' });
+    }
+  });
+
+  app.post('/api/sql/patients/:id/rx-history', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const patientId = String(req.params.id || '').trim();
+    const entry = (req.body as { entry?: Record<string, unknown> })?.entry;
+    if (!patientId || !entry || typeof entry !== 'object' || !String(entry.id || '').trim()) {
+      res.status(400).json({ error: 'اطلاعات سابقه نسخه نامعتبر است.' });
+      return;
+    }
+    try {
+      const exists = await patientExistsInClinicSql(patientId);
+      if (!exists) {
+        res.status(404).json({ error: 'پرونده بیمار یافت نشد.' });
+        return;
+      }
+      const items = await appendPatientRxHistorySql({
+        patientId,
+        entry,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+      });
+      res.json({ ok: true, items });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'Rx save error' });
+    }
+  });
+
+  app.post('/api/sql/sync/color-tag', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const body = (req.body ?? {}) as { recordId?: unknown; tagId?: unknown };
+    const recordId = typeof body.recordId === 'string' ? body.recordId.trim() : '';
+    const tagId = typeof body.tagId === 'string' ? body.tagId.trim() : '';
+    if (!recordId || !tagId) {
+      res.status(400).json({ error: 'اطلاعات برچسب رنگی نامعتبر است.' });
+      return;
+    }
+    try {
+      const recordColorTags = await setRecordColorTagSql({
+        recordId,
+        tagId,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+      });
+      res.json({ ok: true, recordColorTags });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Color tag sync error';
+      const status = msg.startsWith('INVALID_') ? 400 : 500;
+      res.status(status).json({ error: msg });
+    }
+  });
+
+  app.post('/api/sql/sync/sent-reminder', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    const body = (req.body ?? {}) as { dateKey?: unknown; ids?: unknown };
+    const dateKey = typeof body.dateKey === 'string' ? body.dateKey.trim() : '';
+    const ids = Array.isArray(body.ids)
+      ? body.ids.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      : [];
+    if (!dateKey) {
+      res.status(400).json({ error: 'تاریخ گزارش ارسال یادآور نامعتبر است.' });
+      return;
+    }
+    try {
+      const sentReminderLog = await recordSentReminderIdsSql({
+        dateKey,
+        ids,
+        actorUid: req.user.uid,
+        actorEmail: req.user.email.toLowerCase(),
+      });
+      res.json({ ok: true, sentReminderLog });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Sent reminder sync error';
+      const status = msg.startsWith('INVALID_') ? 400 : 500;
+      res.status(status).json({ error: msg });
     }
   });
 
@@ -3959,7 +4101,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
-      broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase());
+      broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase(), {
+        skipAutoBackup: true,
+      });
       const responseBody = { ok: true, ...rev };
       await saveIdempotentOutcome(idemScope, req.user.uid, 'backup', 200, responseBody);
       res.json(responseBody);
@@ -3998,7 +4142,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
         actorEmail: req.user.email.toLowerCase(),
         ctx,
       });
-      broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase());
+      broadcastClinicRevision(rev.revision, new Date().toISOString(), req.user.email.toLowerCase(), {
+        skipAutoBackup: true,
+      });
       const responseBody = { ok: true, ...rev };
       await saveIdempotentOutcome(idemScope, req.user.uid, 'restore', 200, responseBody);
       res.json(responseBody);
@@ -5076,12 +5222,12 @@ export async function createClinicApiApp(): Promise<express.Express> {
       return { created: false, jalaliDateKey: jalaliKey, reason: 'already_ran_today' };
     }
     try {
-      const boot = await getClinicBootstrapSql({ patientsLimit: 1000 });
-      const prefs = (boot.reminderPrefs || {}) as { autoBackupDaily?: boolean };
+      const fullSnap = await exportFullClinicSnapshotSql();
+      const prefs = (fullSnap.reminderPrefs || {}) as { autoBackupDaily?: boolean };
       if (!force && prefs.autoBackupDaily === false) {
         return { created: false, jalaliDateKey: jalaliKey, reason: 'disabled' };
       }
-      const alreadyExists = (boot.backups || []).some(
+      const alreadyExists = (fullSnap.backupMeta || []).some(
         (b) => b.jalaliDateKey === jalaliKey && b.createdBy === 'سرور ۲۴ ساعته'
       );
       if (!force && alreadyExists) {
@@ -5089,36 +5235,40 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return { created: false, jalaliDateKey: jalaliKey, reason: 'already_exists_in_db' };
       }
       const ownerStaff =
-        (boot.staff || []).find((s) => s.role === 'admin' && s.active) || boot.staff?.[0];
+        (fullSnap.staff || []).find((s) => s.role === 'admin' && s.active) || fullSnap.staff?.[0];
       const systemCtx = await assertClinicStaffAccess(
         ownerStaff?.email || 'mehdi.amiri19851364@gmail.com'
       );
       const snapshotPayload = {
-        clinicName: boot.clinicName,
-        services: boot.services,
-        labs: boot.labs,
-        reminderPrefs: boot.reminderPrefs,
-        staff: boot.staff,
-        patients: boot.patients,
-        appointments: boot.appointments,
-        treatments: boot.treatments,
-        labOrders: boot.labOrders,
-        implants: boot.implants,
-        financials: boot.financials,
-        inventory: boot.inventory,
-        messages: boot.messages,
+        clinicName: fullSnap.clinicName,
+        services: fullSnap.services,
+        labs: fullSnap.labs,
+        reminderPrefs: fullSnap.reminderPrefs,
+        staff: fullSnap.staff,
+        patients: fullSnap.patients,
+        appointments: fullSnap.appointments,
+        treatments: fullSnap.treatments,
+        labOrders: fullSnap.labOrders,
+        implants: fullSnap.implants,
+        financials: fullSnap.financials,
+        inventory: fullSnap.inventory,
+        messages: fullSnap.messages,
+        customReminders: fullSnap.customReminders,
+        archivedPatientsRaw: fullSnap.archivedPatientsRaw,
+        patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
+        patientConsentsRaw: fullSnap.patientConsentsRaw,
       };
       const label = force
         ? `پشتیبان فوری سرور (${jalaliKey} · ${iranTimeLabel})`
         : `پشتیبان خودکار روزانه سرور (${jalaliKey})`;
       await saveBackupSql({
         backup: {
-          id: `bkp-srv-${Date.now()}`,
+          id: `bkp-srv-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
           label,
           jalaliDateKey: jalaliKey,
           jalaliTime: iranTimeLabel,
           createdBy: 'سرور ۲۴ ساعته',
-          summary: `${boot.patients.length} بیمار · ${boot.treatments.length} درمان · ${boot.financials.length} رکورد مالی`,
+          summary: `${fullSnap.patients.length} بیمار · ${fullSnap.treatments.length} درمان · ${fullSnap.financials.length} رکورد مالی · ${fullSnap.customReminders.length} یادآور · ${fullSnap.patientAttachmentsRaw.length} تصویر · ${fullSnap.patientConsentsRaw.length} رضایت‌نامه`,
           payloadJson: JSON.stringify(snapshotPayload),
         },
         actorUid: 'system:auto-backup',
@@ -5136,12 +5286,186 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   }
 
-  // Check once every 6 hours for autonomous 24/7 server daily backup
+  // Automatic per-mutation Cloud PostgreSQL Backup (debounced, single-flight, SHA-256 deduped)
+  let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let autoSaveInFlight = false;
+  let autoSavePending = false;
+  let lastAutoSaveActor = '';
+  let lastAutoSaveContentHash = '';
+  let lastAutoSaveAtIso: string | null = null;
+  let lastAutoSaveError: string | null = null;
+
+  async function runServerAutoSaveBackupNow(reasonActor?: string): Promise<{
+    created: boolean;
+    reason?: string;
+    id?: string;
+    label?: string;
+  }> {
+    if (autoSaveInFlight) {
+      autoSavePending = true;
+      if (reasonActor) lastAutoSaveActor = reasonActor;
+      return { created: false, reason: 'queued_in_flight' };
+    }
+    autoSaveInFlight = true;
+    const actorTag = reasonActor || lastAutoSaveActor || 'clinic_mutation';
+    const { jalaliKey, iranTimeLabel } = getIranNowParts();
+    try {
+      const fullSnap = await exportFullClinicSnapshotSql();
+      const prefs = (fullSnap.reminderPrefs || {}) as { autoBackupOnChange?: boolean };
+      if (prefs.autoBackupOnChange === false) {
+        return { created: false, reason: 'disabled' };
+      }
+      const snapshotPayload = {
+        clinicName: fullSnap.clinicName,
+        services: fullSnap.services,
+        labs: fullSnap.labs,
+        reminderPrefs: fullSnap.reminderPrefs,
+        staff: fullSnap.staff,
+        patients: fullSnap.patients,
+        appointments: fullSnap.appointments,
+        treatments: fullSnap.treatments,
+        labOrders: fullSnap.labOrders,
+        implants: fullSnap.implants,
+        financials: fullSnap.financials,
+        inventory: fullSnap.inventory,
+        messages: fullSnap.messages,
+        customReminders: fullSnap.customReminders,
+        archivedPatientsRaw: fullSnap.archivedPatientsRaw,
+        patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
+        patientConsentsRaw: fullSnap.patientConsentsRaw,
+      };
+      const payloadJson = JSON.stringify(snapshotPayload);
+      const contentHash = crypto.createHash('sha256').update(payloadJson).digest('hex');
+      if (lastAutoSaveContentHash === contentHash) {
+        return { created: false, reason: 'unchanged_hash' };
+      }
+      const ownerStaff =
+        (fullSnap.staff || []).find((s) => s.role === 'admin' && s.active) || fullSnap.staff?.[0];
+      const systemCtx = await assertClinicStaffAccess(
+        ownerStaff?.email || 'mehdi.amiri19851364@gmail.com'
+      );
+      const backupId = `bkp-auto-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+      const label = `پشتیبان خودکار پس از ثبت تغییر (${jalaliKey} · ${iranTimeLabel})`;
+      await saveBackupSql({
+        backup: {
+          id: backupId,
+          label,
+          jalaliDateKey: jalaliKey,
+          jalaliTime: iranTimeLabel,
+          createdBy: 'پشتیبان لحظه‌ای سرور',
+          summary: `${fullSnap.patients.length} بیمار · ${fullSnap.treatments.length} درمان · ${fullSnap.financials.length} رکورد مالی · ${fullSnap.customReminders.length} یادآور · ${fullSnap.patientAttachmentsRaw.length} تصویر · ${fullSnap.patientConsentsRaw.length} رضایت‌نامه`,
+          payloadJson,
+        },
+        actorUid: `system:auto-save:${actorTag.slice(0, 64)}`,
+        actorEmail: systemCtx.staff.email,
+        ctx: systemCtx,
+      });
+      lastAutoSaveContentHash = contentHash;
+      lastAutoSaveAtIso = new Date().toISOString();
+      lastAutoSaveError = null;
+      return { created: true, id: backupId, label };
+    } catch (err) {
+      lastAutoSaveError = err instanceof Error ? err.message : 'auto_backup_failed';
+      return { created: false, reason: lastAutoSaveError };
+    } finally {
+      autoSaveInFlight = false;
+      if (autoSavePending) {
+        autoSavePending = false;
+        if (autoSaveTimer) clearTimeout(autoSaveTimer);
+        autoSaveTimer = setTimeout(() => {
+          autoSaveTimer = null;
+          void runServerAutoSaveBackupNow(lastAutoSaveActor);
+        }, 3000);
+        autoSaveTimer.unref();
+      }
+    }
+  }
+
+  onClinicMutationForAutoBackup = (actorEmail?: string) => {
+    if (process.env.MINADENTAL_NO_AUTO_START === '1') return;
+    if (actorEmail) lastAutoSaveActor = actorEmail;
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      autoSaveTimer = null;
+      void runServerAutoSaveBackupNow(lastAutoSaveActor);
+    }, 3000);
+    autoSaveTimer.unref();
+  };
+
+  // Run one initial daily check shortly after boot, then every 6 hours for autonomous 24/7 backups
   if (process.env.MINADENTAL_NO_AUTO_START !== '1') {
+    setTimeout(() => {
+      void runServerAutoBackupIfDue(false);
+    }, 15_000).unref();
     setInterval(() => {
       void runServerAutoBackupIfDue(false);
     }, 6 * 60 * 60 * 1000).unref();
   }
+
+  app.get('/api/sql/backups/auto-status', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const status = await getAutoBackupStatusSummarySql();
+      res.json({
+        ok: true,
+        ...status,
+        lastInMemoryAutoSaveAtIso: lastAutoSaveAtIso,
+        inFlight: autoSaveInFlight,
+        pending: Boolean(autoSaveTimer || autoSavePending),
+        lastError: lastAutoSaveError,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to load backup status',
+      });
+    }
+  });
+
+  app.get('/api/sql/backups/export-full', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!hasStaffPermission(ctx, 'backup_manage') && !isClinicAdmin(ctx)) {
+      res.status(403).json({ ok: false, error: 'فقط مدیر مجاز به دریافت نسخه پشتیبان کامل است.' });
+      return;
+    }
+    try {
+      const fullSnap = await exportFullClinicSnapshotSql();
+      const snapshotPayload = {
+        clinicName: fullSnap.clinicName,
+        services: fullSnap.services,
+        labs: fullSnap.labs,
+        reminderPrefs: fullSnap.reminderPrefs,
+        staff: fullSnap.staff,
+        patients: fullSnap.patients,
+        appointments: fullSnap.appointments,
+        treatments: fullSnap.treatments,
+        labOrders: fullSnap.labOrders,
+        implants: fullSnap.implants,
+        financials: fullSnap.financials,
+        inventory: fullSnap.inventory,
+        messages: fullSnap.messages,
+        customReminders: fullSnap.customReminders,
+        archivedPatientsRaw: fullSnap.archivedPatientsRaw,
+        patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
+        patientConsentsRaw: fullSnap.patientConsentsRaw,
+      };
+      const payloadJson = JSON.stringify(snapshotPayload);
+      const sha256 = crypto.createHash('sha256').update(payloadJson).digest('hex');
+      res.json({
+        ok: true,
+        sha256,
+        summary: `${fullSnap.patients.length} بیمار · ${fullSnap.treatments.length} درمان · ${fullSnap.financials.length} رکورد مالی · ${fullSnap.customReminders.length} یادآور · ${fullSnap.patientAttachmentsRaw.length} تصویر · ${fullSnap.patientConsentsRaw.length} رضایت‌نامه`,
+        payloadJson,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to export full clinic snapshot',
+      });
+    }
+  });
 
   app.post('/api/sql/backups/server-auto-now', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);

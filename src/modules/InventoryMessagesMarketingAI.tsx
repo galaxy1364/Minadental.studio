@@ -1,5 +1,10 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
-import { secureRandomDigits, secureRandomToken } from '../utils/secureId';
+import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
+import { securePrefixedId, secureRandomDigits, secureRandomToken } from '../utils/secureId';
+import {
+  isValidJalaliDateOrder,
+  isValidLandlineOrMobile,
+  sanitizeNonNegativeDecimal,
+} from '../utils/formSafeguards';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -31,6 +36,7 @@ import {
   Trash2,
   TrendingUp,
   Users,
+  Loader2,
 } from 'lucide-react';
 import { AIAgentWorkspace } from '../components/AIAgentWorkspace';
 import { CustomImplantBrandSheet } from '../components/CustomImplantBrandSheet';
@@ -165,12 +171,23 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       : 'agent'
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const [feedback, setFeedbackRaw] = useState('');
+  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
+  const setFeedback = (msg: string) => {
+    setFeedbackTone('success');
+    setFeedbackRaw(msg);
+  };
+  const setErrorFeedback = (msg: string) => {
+    setFeedbackTone('error');
+    setFeedbackRaw(msg);
+  };
   const [adminEditTarget, setAdminEditTarget] = useState<AdminEditTarget | null>(null);
   const [msgFilter, setMsgFilter] = useState<'all' | 'unread'>('all');
   const [listViewMode, setListViewMode] = useSectionViewMode(mode, 'monthly');
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [invModalOpen, setInvModalOpen] = useState(false);
+  const [invFormError, setInvFormError] = useState('');
+  const [isSavingInv, setIsSavingInv] = useState(false);
   const [editingInvId, setEditingInvId] = useState<string | undefined>(undefined);
   const [msgModalOpen, setMsgModalOpen] = useState(false);
   const [msgPriority, setMsgPriority] = useState<NonNullable<ClinicMessage['priority']>>('normal');
@@ -242,32 +259,44 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   }, [inventory]);
 
   const handleSaveCustomImplantBrand = async (brand: CustomImplantBrand) => {
-    const next = [
-      ...customImplantBrands.filter(
-        (b) => b.id !== brand.id && b.brand.toLowerCase() !== brand.brand.toLowerCase()
-      ),
-      brand,
-    ];
-    setCustomImplantBrandsCache(next);
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        customImplantBrands: next,
-      },
-    });
-    setFeedback(`برند ${brand.brand} ذخیره شد و در اسکن زنده ایمپلنت فعال است.`);
+    try {
+      const next = [
+        ...customImplantBrands.filter(
+          (b) => b.id !== brand.id && b.brand.toLowerCase() !== brand.brand.toLowerCase()
+        ),
+        brand,
+      ];
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          customImplantBrands: next,
+        },
+      });
+      setCustomImplantBrandsCache(next);
+      setFeedback(`برند ${brand.brand} ذخیره شد و در اسکن زنده ایمپلنت فعال است.`);
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('ذخیره برند ایمپلنت تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      }
+    }
   };
 
   const handleDeleteCustomImplantBrand = async (brandId: string) => {
-    const next = customImplantBrands.filter((b) => b.id !== brandId);
-    setCustomImplantBrandsCache(next);
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        customImplantBrands: next,
-      },
-    });
-    setFeedback('برند دلخواه از کاتالوگ حذف شد.');
+    try {
+      const next = customImplantBrands.filter((b) => b.id !== brandId);
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          customImplantBrands: next,
+        },
+      });
+      setCustomImplantBrandsCache(next);
+      setFeedback('برند دلخواه از کاتالوگ حذف شد.');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('حذف برند ایمپلنت تکمیل نشد.');
+      }
+    }
   };
   const clinicUnits = useMemo(
     () =>
@@ -290,6 +319,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   // Purchase Order modal state (starts unselected)
   const [poModalOpen, setPoModalOpen] = useState(false);
+  const [poFormError, setPoFormError] = useState('');
+  const [isSavingPo, setIsSavingPo] = useState(false);
   const [poNumber, setPoNumber] = useState('');
   const [poSupplier, setPoSupplier] = useState('');
   const [poExpectedDate, setPoExpectedDate] = useState(addDaysToJalaliKey(today, 3));
@@ -303,7 +334,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [autoDateKey, setAutoDateKey] = useState(today);
   const [autoTime, setAutoTime] = useState('14:00');
   const [autoTempC, setAutoTempC] = useState<number>(134);
-  const [autoPressureBar, setAutoPressureBar] = useState<number>(2.1);
+  const [autoPressureBar, setAutoPressureBar] = useState<string>('2.1');
   const [autoBowieDick, setAutoBowieDick] = useState<boolean>(true);
   const [autoSporeDone, setAutoSporeDone] = useState<boolean>(false);
   const [autoSporeResult, setAutoSporeResult] = useState<'negative_ok' | 'pending' | 'positive_fail'>('negative_ok');
@@ -569,7 +600,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setAutoDateKey(today);
     setAutoTime(getCurrentIranTehranTimeHHMM());
     setAutoTempC(134);
-    setAutoPressureBar(2.1);
+    setAutoPressureBar('2.1');
     setAutoBowieDick(true);
     setAutoSporeDone(false);
     setAutoSporeResult('negative_ok');
@@ -579,42 +610,103 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setAutoclaveModalOpen(true);
   };
 
+  const autoSaveLockRef = useRef(false);
+  const poSaveLockRef = useRef(false);
+  const transferSaveLockRef = useRef(false);
+  const invSaveLockRef = useRef(false);
+  const msgSendLockRef = useRef(false);
+  const invRowActionLockRef = useRef(false);
+  const crmDispatchLockRef = useRef(false);
+  const stocktakeLockRef = useRef(false);
+  const unitConfigLockRef = useRef(false);
+
   const handleSaveAutoclaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    const entry: AutoclaveLogEntry = {
-      id: `auto_${Date.now()}_${secureRandomToken(8)}`,
-      cycleNumber: autoCycleNumber.trim() || `C-${autoclaveLogs.length + 1}`,
-      dateKey: autoDateKey,
-      time: autoTime || '14:00',
-      deviceName: autoDeviceName.trim() || 'اتوکلاو کلاس B',
-      tempC: Number(autoTempC) || 134,
-      pressureBar: Number(autoPressureBar) || 2.1,
-      bowieDickPassed: autoBowieDick,
-      sporeTestDone: autoSporeDone,
-      sporeTestResult: autoSporeDone ? autoSporeResult : undefined,
-      operatorName: activeStaff?.name || 'اپراتور استریل',
-      packBarcodes: autoPackBarcodes.length > 0 ? autoPackBarcodes : undefined,
-      notes: autoNotes.trim() || undefined,
-    };
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        autoclaveLogs: [entry, ...(reminderPrefs.autoclaveLogs ?? [])],
-      },
-    });
-    triggerHaptic('success');
-    setAutoclaveModalOpen(false);
-    setFeedback(`سیکل استریل ${entry.cycleNumber} ثبت شد.`);
+    if (autoSaveLockRef.current) return;
+    const safeTemp = Number(autoTempC);
+    const safePressure = sanitizeNonNegativeDecimal(autoPressureBar);
+    if (!Number.isFinite(safeTemp) || safeTemp < 100 || safeTemp > 160) {
+      setErrorFeedback('دمای سیکل استریل باید بین ۱۰۰ تا ۱۶۰ درجه سانتی‌گراد باشد.');
+      return;
+    }
+    if (!Number.isFinite(safePressure) || safePressure <= 0 || safePressure > 5) {
+      setErrorFeedback('فشار اتوکلاو باید عدد مثبت معتبر (بین ۰٫۱ تا ۵ bar) باشد.');
+      return;
+    }
+    const resolvedCycleNo = autoCycleNumber.trim() || `C-${autoclaveLogs.length + 1}`;
+    const resolvedDevice = autoDeviceName.trim() || 'اتوکلاو کلاس B';
+    if (
+      autoclaveLogs.some(
+        (c) =>
+          c.dateKey === autoDateKey &&
+          c.cycleNumber.trim().toLowerCase() === resolvedCycleNo.toLowerCase() &&
+          c.deviceName.trim().toLowerCase() === resolvedDevice.toLowerCase()
+      )
+    ) {
+      setErrorFeedback(`شماره سیکل «${resolvedCycleNo}» در همین تاریخ برای «${resolvedDevice}» قبلاً ثبت شده است.`);
+      return;
+    }
+    autoSaveLockRef.current = true;
+    try {
+      const entry: AutoclaveLogEntry = {
+        id: securePrefixedId('auto', 8),
+        cycleNumber: resolvedCycleNo,
+        dateKey: autoDateKey,
+        time: autoTime || '14:00',
+        deviceName: resolvedDevice,
+        tempC: safeTemp,
+        pressureBar: safePressure,
+        bowieDickPassed: autoBowieDick,
+        sporeTestDone: autoSporeDone,
+        sporeTestResult: autoSporeDone ? autoSporeResult : undefined,
+        operatorName: activeStaff?.name || 'اپراتور استریل',
+        packBarcodes: autoPackBarcodes.length > 0 ? autoPackBarcodes : undefined,
+        notes: autoNotes.trim() || undefined,
+      };
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          autoclaveLogs: [entry, ...(reminderPrefs.autoclaveLogs ?? [])],
+        },
+      });
+      const failedSterilization = !autoBowieDick || (autoSporeDone && autoSporeResult === 'positive_fail');
+      triggerHaptic(failedSterilization ? 'warning' : 'success');
+      setAutoclaveModalOpen(false);
+      if (failedSterilization) {
+        setErrorFeedback(
+          `هشدار کنترل عفونت: سیکل ${entry.cycleNumber} با نتیجه ناموفق ثبت شد — از استفاده پک‌های این سیکل خودداری و استریل مجدد انجام شود.`
+        );
+      } else {
+        setFeedback(`سیکل استریل ${entry.cycleNumber} ثبت شد.`);
+      }
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('ثبت سیکل استریل تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      }
+    } finally {
+      autoSaveLockRef.current = false;
+    }
   };
 
   const handleDeleteAutoclaveLog = async (id: string) => {
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        autoclaveLogs: (reminderPrefs.autoclaveLogs ?? []).filter((x) => x.id !== id),
-      },
-    });
-    triggerHaptic('light');
+    if (invRowActionLockRef.current) return;
+    invRowActionLockRef.current = true;
+    try {
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          autoclaveLogs: (reminderPrefs.autoclaveLogs ?? []).filter((x) => x.id !== id),
+        },
+      });
+      triggerHaptic('light');
+      setFeedback('سیکل استریل حذف شد.');
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback('حذف سیکل استریل تکمیل نشد.');
+      }
+    } finally {
+      invRowActionLockRef.current = false;
+    }
   };
 
   const handlePrintAutoclaveBook = () => {
@@ -679,8 +771,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setPoNotes(prefillLowStock ? 'سفارش جبران کسری موجودی انبار' : '');
     if (prefillLowStock && lowStockItems.length > 0) {
       setPoLines(
-        lowStockItems.map((it, idx) => ({
-          id: `pol-${Date.now()}-${idx}`,
+        lowStockItems.map((it) => ({
+          id: securePrefixedId('pol', 8),
           itemId: it.id,
           inventoryItemId: it.id,
           itemName: it.name,
@@ -694,7 +786,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     } else {
       setPoLines([
         {
-          id: `pol-${Date.now()}-0`,
+          id: securePrefixedId('pol', 8),
           itemId: undefined,
           inventoryItemId: undefined,
           itemName: '',
@@ -711,27 +803,67 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const handleSavePo = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validLines = poLines.filter((l) => l.itemName.trim() && l.quantity > 0);
-    if (!poSupplier.trim() || validLines.length === 0) {
-      setFeedback('لطفاً نام تأمین‌کننده و حداقل یک قلم کالا با تعداد معتبر وارد کنید.');
+    if (poSaveLockRef.current) return;
+    setPoFormError('');
+    if (!poSupplier.trim()) {
+      const msg = 'وارد کردن نام تأمین‌کننده الزامی است.';
+      setPoFormError(msg);
+      setErrorFeedback(msg);
       return;
     }
-    const totalAmount = validLines.reduce((s, l) => s + l.quantity * (l.unitCost || 0), 0);
-    await savePurchaseOrder({
-      orderNumber: poNumber.trim() || `PO-${Date.now().toString().slice(-4)}`,
-      supplier: poSupplier.trim(),
-      supplierName: poSupplier.trim(),
-      createdDateKey: today,
-      expectedDateKey: poExpectedDate,
-      status: 'ordered',
-      lines: validLines,
-      totalAmount,
-      notes: poNotes.trim() || undefined,
-    });
-    triggerHaptic('success');
-    setPoModalOpen(false);
-    setActiveChip('orders');
-    setFeedback(`سفارش خرید ${poNumber} با ${toPersianDigits(validLines.length)} قلم ثبت شد.`);
+    const validLines = poLines.filter((l) => l.itemName.trim() && l.quantity > 0);
+    const skippedCount = poLines.length - validLines.length;
+    if (validLines.length === 0) {
+      const msg = 'لطفاً حداقل یک قلم کالا با نام و تعداد معتبر (بیش از صفر) وارد کنید.';
+      setPoFormError(msg);
+      setErrorFeedback(msg);
+      return;
+    }
+    if (skippedCount > 0) {
+      const msg = `${toPersianDigits(skippedCount)} ردیف ناقص (بدون نام یا تعداد صفر) وجود دارد. لطفاً تکمیل یا حذف کنید.`;
+      setPoFormError(msg);
+      setErrorFeedback(msg);
+      return;
+    }
+    if (poExpectedDate && !isValidJalaliDateOrder(today, poExpectedDate)) {
+      const msg = 'تاریخ تحویل موردانتظار نمی‌تواند قبل از امروز باشد.';
+      setPoFormError(msg);
+      setErrorFeedback(msg);
+      return;
+    }
+    const resolvedOrderNum = poNumber.trim() || `PO-${secureRandomToken(6).toUpperCase()}`;
+    const totalAmount = validLines.reduce((s, l) => s + l.quantity * Math.max(0, l.unitCost || 0), 0);
+    poSaveLockRef.current = true;
+    setIsSavingPo(true);
+    try {
+      await savePurchaseOrder({
+        orderNumber: resolvedOrderNum,
+        supplier: poSupplier.trim(),
+        supplierName: poSupplier.trim(),
+        createdDateKey: today,
+        expectedDateKey: poExpectedDate,
+        status: 'ordered',
+        lines: validLines,
+        totalAmount,
+        notes: poNotes.trim() || undefined,
+      });
+      triggerHaptic('success');
+      setPoFormError('');
+      setPoModalOpen(false);
+      setActiveChip('orders');
+      setFeedback(
+        `سفارش خرید ${resolvedOrderNum} با ${toPersianDigits(validLines.length)} قلم ثبت شد.`
+      );
+    } catch (err) {
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        const msg = 'ثبت سفارش خرید تکمیل نشد. لطفاً دوباره تلاش کنید.';
+        setPoFormError(msg);
+        setErrorFeedback(msg);
+      }
+    } finally {
+      poSaveLockRef.current = false;
+      setIsSavingPo(false);
+    }
   };
 
   const openTransferSheet = (item?: InventoryItem) => {
@@ -745,14 +877,31 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const handleSaveTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!txItemId || !txFromUnit || !txToUnit || txQty <= 0) {
-      setFeedback('لطفاً کالا، انبار مبدا، انبار مقصد و تعداد انتقال را انتخاب کنید.');
+    if (transferSaveLockRef.current) return;
+    if (!txItemId || !txFromUnit || !txToUnit || txQty <= 0 || !Number.isInteger(txQty)) {
+      setErrorFeedback('لطفاً کالا، انبار مبدا، انبار مقصد و تعداد صحیح انتقال را انتخاب کنید.');
       return;
     }
     if (txFromUnit === txToUnit) {
-      setFeedback('مبدا و مقصد انتقال نمی‌توانند یکسان باشند.');
+      setErrorFeedback('مبدا و مقصد انتقال نمی‌توانند یکسان باشند.');
       return;
     }
+    const txItem = inventory.find((it) => it.id === txItemId);
+    if (!txItem) {
+      setErrorFeedback('کالای انتخاب‌شده در انبار یافت نشد.');
+      return;
+    }
+    const availableInSource =
+      txItem.unitStock && Object.keys(txItem.unitStock).length > 0
+        ? txItem.unitStock[txFromUnit] ?? 0
+        : txItem.quantity;
+    if (txQty > availableInSource) {
+      setErrorFeedback(
+        `تعداد انتقال (${toPersianDigits(txQty)}) بیش از موجودی فعلی در «${txFromUnit}» (${toPersianDigits(availableInSource)}) است.`
+      );
+      return;
+    }
+    transferSaveLockRef.current = true;
     try {
       await recordInventoryMovement({
         itemId: txItemId,
@@ -766,14 +915,54 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       setTransferModalOpen(false);
       setFeedback(`انتقال ${toPersianDigits(txQty)} واحد از «${txFromUnit}» به «${txToUnit}» در کاردکس ثبت شد.`);
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : 'خطا در ثبت انتقال بین یونیت‌ها');
+      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback(err instanceof Error ? err.message : 'خطا در ثبت انتقال بین یونیت‌ها');
+      }
+    } finally {
+      transferSaveLockRef.current = false;
     }
   };
 
   const handleSaveInventory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (invSaveLockRef.current) return;
+    setInvFormError('');
     if (!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation) {
-      setFeedback('لطفاً نام کالا، دسته‌بندی، واحد شمارش و محل نگهداری (انبار/یونیت) را مشخص کنید.');
+      const msg = 'لطفاً نام کالا، دسته‌بندی، واحد شمارش و محل نگهداری (انبار/یونیت) را مشخص کنید.';
+      setInvFormError(msg);
+      setErrorFeedback(msg);
+      return;
+    }
+    if (
+      !Number.isFinite(invQty) || invQty < 0 ||
+      !Number.isFinite(invMin) || invMin < 0 ||
+      !Number.isFinite(invUnitCost) || invUnitCost < 0 ||
+      !Number.isFinite(invPurchaseCost) || invPurchaseCost < 0
+    ) {
+      const msg = 'موجودی، حداقل موجودی و مبالغ خرید نمی‌توانند منفی یا نامعتبر باشند.';
+      setInvFormError(msg);
+      setErrorFeedback(msg);
+      return;
+    }
+    if (!editingInvId && invExp && invExp < today) {
+      const msg = 'تاریخ انقضای کالای جدید نمی‌تواند در گذشته باشد.';
+      setInvFormError(msg);
+      setErrorFeedback(msg);
+      return;
+    }
+    const cleanInvBarcode = invBarcode.trim().replace(/\s+/g, '');
+    if (
+      cleanInvBarcode &&
+      inventory.some(
+        (x) =>
+          x.id !== editingInvId &&
+          x.barcode &&
+          x.barcode.trim().replace(/\s+/g, '') === cleanInvBarcode
+      )
+    ) {
+      const msg = 'این بارکد قبلاً برای کالای دیگری در انبار ثبت شده است.';
+      setInvFormError(msg);
+      setErrorFeedback(msg);
       return;
     }
     const existingItem = editingInvId ? inventory.find((x) => x.id === editingInvId) : undefined;
@@ -806,6 +995,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         ? syncInventoryWithLots({ ...baseDraft, id: editingInvId || 'tmp' })
         : baseDraft;
 
+    invSaveLockRef.current = true;
+    setIsSavingInv(true);
+    let savedInvId: string | null = null;
     try {
       if (invPurchaseCost > 0) {
         await requestTwoStepConfirmation({
@@ -820,34 +1012,54 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             { label: 'هزینه کل فاکتور (مالی)', afterValue: formatToman(invPurchaseCost), isChanged: true },
           ],
         });
-        await upsertInventory(
+        const savedInv = await upsertInventory(
           {
             ...syncedRecord,
             id: editingInvId,
           },
           { skipConfirmation: true }
         );
-        await upsertFinancial(
-          {
-            patientId: '',
-            patientName: invSupplier.trim() || 'تأمین‌کننده مطب',
-            doctorName: activeStaff?.name || 'مدیر',
-            toothPalmer: '',
-            kind: 'expense',
-            expenseCategory: 'materials',
-            title: `خرید انبار: ${invName.trim()}`,
-            amount: invPurchaseCost,
-            status: 'paid',
-            paymentMethod: 'pos',
-            bankName: '',
-            checkNumber: '',
-            reminderDaysBefore: 0,
-            issueDateKey: today,
-            dueDateKey: today,
-            notes: `${invSupplier.trim() || 'تأمین‌کننده مطب'} · ${toPersianDigits(syncedRecord.quantity)} ${invUnit.trim()} · ثبت: ${activeStaff?.name || 'مدیر'}`,
-          },
-          { skipConfirmation: true }
-        );
+        savedInvId = savedInv.id;
+        try {
+          await upsertFinancial(
+            {
+              patientId: '',
+              patientName: invSupplier.trim() || 'تأمین‌کننده مطب',
+              doctorName: activeStaff?.name || 'مدیر',
+              toothPalmer: '',
+              kind: 'expense',
+              expenseCategory: 'materials',
+              title: `خرید انبار: ${invName.trim()}`,
+              amount: invPurchaseCost,
+              status: 'paid',
+              paymentMethod: 'pos',
+              bankName: '',
+              checkNumber: '',
+              reminderDaysBefore: 0,
+              issueDateKey: today,
+              dueDateKey: today,
+              notes: `${invSupplier.trim() || 'تأمین‌کننده مطب'} · ${toPersianDigits(syncedRecord.quantity)} ${invUnit.trim()} · ثبت: ${activeStaff?.name || 'مدیر'}`,
+            },
+            { skipConfirmation: true }
+          );
+        } catch (finErr) {
+          // Roll back inventory write so stock and financial expense stay atomic
+          let rollbackFailed = false;
+          try {
+            if (existingItem) {
+              await upsertInventory(existingItem, { skipConfirmation: true });
+            } else if (savedInvId) {
+              await deleteInventory(savedInvId);
+            }
+          } catch {
+            rollbackFailed = true;
+          }
+          const wrapped = new Error(
+            finErr instanceof Error ? finErr.message : 'ثبت سند هزینه مالی انجام نشد.'
+          ) as Error & { rollbackFailed?: boolean };
+          wrapped.rollbackFailed = rollbackFailed;
+          throw wrapped;
+        }
       } else {
         await upsertInventory({
           ...syncedRecord,
@@ -857,6 +1069,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       setInvName('');
       setInvPurchaseCost(0);
       setEditingInvId(undefined);
+      setInvFormError('');
       setInvModalOpen(false);
       setFeedback(
         invPurchaseCost > 0
@@ -867,7 +1080,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       );
     } catch (err) {
       if (err instanceof Error && err.message === 'CANCELLED') return;
-      setFeedback('ذخیره کالای انبار تکمیل نشد.');
+      const rollbackFailed = Boolean(
+        err && typeof err === 'object' && 'rollbackFailed' in err && (err as { rollbackFailed?: boolean }).rollbackFailed
+      );
+      const msg = rollbackFailed
+        ? 'هشدار مهم: ثبت سند هزینه مالی ناموفق بود و برگشت خودکار موجودی انبار هم کامل نشد. لطفاً موجودی انبار و بخش هزینه‌ها را دستی تطبیق دهید.'
+        : savedInvId
+        ? 'ثبت سند هزینه مالی انجام نشد و تغییر انبار برگردانده شد.'
+        : 'ذخیره کالای انبار تکمیل نشد.';
+      setInvFormError(msg);
+      setErrorFeedback(msg);
+    } finally {
+      invSaveLockRef.current = false;
+      setIsSavingInv(false);
     }
   };
 
@@ -898,9 +1123,22 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         (res.brand && it.name.toLowerCase().includes(res.brand.toLowerCase()))
     );
 
+    if (invRowActionLockRef.current) return;
+    invRowActionLockRef.current = true;
     try {
       if (modeNow === 'checkout') {
+        const effectiveExpiry = res.expiryDateKey || existing?.expiryKey;
+        if (effectiveExpiry && !isValidJalaliDateOrder(today, effectiveExpiry)) {
+          setErrorFeedback(
+            `هشدار ایمنی: کالای اسکن‌شده منقضی شده است (انقضا: ${formatJalaliDisplay(effectiveExpiry)}). خروج این کالا مسدود شد.`
+          );
+          return;
+        }
         if (existing) {
+          if (existing.quantity <= 0) {
+            setErrorFeedback(`موجودی «${existing.name}» صفر است و امکان ثبت خروجی بارکد وجود ندارد.`);
+            return;
+          }
           const nextQty = Math.max(0, existing.quantity - 1);
           await upsertInventory({
             ...existing,
@@ -923,7 +1161,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             quantity: 9,
             minQuantity: 3,
             unit: 'عدد',
-            expiryKey: res.expiryDateKey || '1408-06-01',
+            expiryKey: res.expiryDateKey || addDaysToJalaliKey(today, 730),
             supplier: `نمایندگی رسمی ${res.brand || res.matchedPreset?.brand}`,
             barcode: res.barcode,
             refCode: res.refCode || res.matchedPreset?.defaultRefCode,
@@ -935,12 +1173,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             `بارکد ${res.barcode} (${newName}) به صورت خودکار در انبار تعریف شد و ۱ عدد خروجی کاشت کسر گردید (موجودی باقی‌مانده: ۹ عدد).`
           );
         } else {
-          setFeedback(`بارکد ${res.barcode} اسکن شد، اما کالای متناظر در انبار یافت نشد.`);
+          setErrorFeedback(`بارکد ${res.barcode} اسکن شد، اما کالای متناظر در انبار یافت نشد.`);
         }
         return;
       }
 
       if (modeNow === 'restock') {
+        if (res.expiryDateKey && !isValidJalaliDateOrder(today, res.expiryDateKey)) {
+          setErrorFeedback(
+            `هشدار ایمنی: کالای اسکن‌شده منقضی شده است (انقضا: ${formatJalaliDisplay(res.expiryDateKey)}) و امکان ورود به انبار ندارد.`
+          );
+          return;
+        }
         if (existing) {
           const nextQty = existing.quantity + 1;
           await upsertInventory({
@@ -964,7 +1208,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             quantity: 5,
             minQuantity: 2,
             unit: 'عدد',
-            expiryKey: res.expiryDateKey || '1408-06-01',
+            expiryKey: res.expiryDateKey || addDaysToJalaliKey(today, 730),
             supplier: res.brand ? `نمایندگی رسمی ${res.brand}` : 'تأمین‌کننده ایمپلنت',
             barcode: res.barcode,
             refCode: res.refCode,
@@ -977,16 +1221,24 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       }
     } catch (err) {
       if (err instanceof Error && err.message === 'CANCELLED') return;
-      setFeedback('به‌روزرسانی بارکد انبار تکمیل نشد.');
+      setErrorFeedback('به‌روزرسانی بارکد انبار تکمیل نشد.');
+    } finally {
+      invRowActionLockRef.current = false;
     }
   };
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (msgSendLockRef.current) return;
     if (!msgTargetName.trim() || !msgTitle.trim() || !msgBody.trim()) {
-      setFeedback('لطفاً گیرنده، عنوان و متن پیام را مشخص کنید.');
+      setErrorFeedback('لطفاً گیرنده، عنوان و متن پیام را مشخص کنید.');
       return;
     }
+    if (mode !== 'marketing' && msgTargetPhone.trim() && !isValidLandlineOrMobile(msgTargetPhone)) {
+      setErrorFeedback('شماره تماس گیرنده معتبر نیست (شماره موبایل یا ثابت معتبر وارد کنید).');
+      return;
+    }
+    msgSendLockRef.current = true;
     const nowTime = formatPersianTimeHHMM();
     try {
       await upsertMessage({
@@ -1011,7 +1263,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       setActiveChip(mode === 'marketing' ? 'campaigns' : 'history');
     } catch (err) {
       if (err instanceof Error && err.message === 'CANCELLED') return;
-      setFeedback('ثبت پیام تکمیل نشد.');
+      setErrorFeedback('ثبت پیام تکمیل نشد.');
+    } finally {
+      msgSendLockRef.current = false;
     }
   };
 
@@ -1102,9 +1356,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       }
     >
       {feedback && (
-        <div className="mb-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-800 flex items-center justify-between">
+        <div
+          role={feedbackTone === 'error' ? 'alert' : 'status'}
+          aria-live={feedbackTone === 'error' ? 'assertive' : 'polite'}
+          className={`mb-2.5 rounded-2xl border px-3.5 py-2 text-xs font-bold flex items-center justify-between gap-2 ${
+            feedbackTone === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
           <span>{feedback}</span>
-          <button type="button" onClick={() => setFeedback('')} className="underline">
+          <button type="button" onClick={() => setFeedback('')} className="underline shrink-0">
             بستن
           </button>
         </div>
@@ -1520,6 +1782,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           <button
                             type="button"
                             onClick={() => {
+                              if (invRowActionLockRef.current) return;
+                              if (item.quantity <= 0) {
+                                setErrorFeedback(`موجودی «${item.name}» صفر است و امکان کسر بیشتر وجود ندارد.`);
+                                return;
+                              }
+                              invRowActionLockRef.current = true;
                               triggerHaptic('light');
                               void recordInventoryMovement({
                                 itemId: item.id,
@@ -1527,7 +1795,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                                 quantityPieces: -1,
                                 unitName: selectedUnitFilter !== 'all' ? selectedUnitFilter : item.location,
                                 reason: 'کسر سریع دستی از کارت انبار',
-                              });
+                              })
+                                .catch((err) => {
+                                  if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                    setErrorFeedback('کسر سریع موجودی تکمیل نشد.');
+                                  }
+                                })
+                                .finally(() => {
+                                  invRowActionLockRef.current = false;
+                                });
                             }}
                             className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center hover:bg-slate-200"
                             aria-label="کاهش موجودی"
@@ -1540,6 +1816,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           <button
                             type="button"
                             onClick={() => {
+                              if (invRowActionLockRef.current) return;
+                              invRowActionLockRef.current = true;
                               triggerHaptic('light');
                               void recordInventoryMovement({
                                 itemId: item.id,
@@ -1547,7 +1825,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                                 quantityPieces: 1,
                                 unitName: selectedUnitFilter !== 'all' ? selectedUnitFilter : item.location,
                                 reason: 'افزایش سریع دستی از کارت انبار',
-                              });
+                              })
+                                .catch((err) => {
+                                  if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                    setErrorFeedback('افزایش سریع موجودی تکمیل نشد.');
+                                  }
+                                })
+                                .finally(() => {
+                                  invRowActionLockRef.current = false;
+                                });
                             }}
                             className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center hover:bg-amber-700"
                             aria-label="افزایش موجودی"
@@ -1582,7 +1868,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         {isAdminUser && (
                           <button
                             type="button"
-                            onClick={() => void deleteInventory(item.id)}
+                            onClick={() => {
+                              if (invRowActionLockRef.current) return;
+                              invRowActionLockRef.current = true;
+                              void deleteInventory(item.id)
+                                .catch((err) => {
+                                  if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                    setErrorFeedback('حذف کالای انبار تکمیل نشد. لطفاً دوباره تلاش کنید.');
+                                  }
+                                })
+                                .finally(() => {
+                                  invRowActionLockRef.current = false;
+                                });
+                            }}
                             className="px-3 py-2 rounded-xl bg-slate-100 text-rose-600 hover:bg-rose-50 text-xs font-bold flex items-center gap-1"
                             aria-label="حذف کالا"
                             title="حذف (قفل رمز مدیر)"
@@ -1944,13 +2242,23 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     <button
                       type="button"
                       onClick={async () => {
-                        const res = await receivePurchaseOrder(po.id, { createExpense: true });
-                        triggerHaptic('success');
-                        setFeedback(
-                          res.expense
-                            ? `سفارش ${po.orderNumber} وارد انبار و هزینه آن در مالی ثبت شد.`
-                            : `سفارش ${po.orderNumber} وارد انبار و کاردکس شد.`
-                        );
+                        if (poSaveLockRef.current) return;
+                        poSaveLockRef.current = true;
+                        try {
+                          const res = await receivePurchaseOrder(po.id, { createExpense: true });
+                          triggerHaptic('success');
+                          setFeedback(
+                            res.expense
+                              ? `سفارش ${po.orderNumber} وارد انبار و هزینه آن در مالی ثبت شد.`
+                              : `سفارش ${po.orderNumber} وارد انبار و کاردکس شد.`
+                          );
+                        } catch (err) {
+                          if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                            setErrorFeedback('دریافت سفارش خرید و ورود به انبار تکمیل نشد. لطفاً دوباره تلاش کنید.');
+                          }
+                        } finally {
+                          poSaveLockRef.current = false;
+                        }
                       }}
                       className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
                     >
@@ -2231,6 +2539,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       type="button"
                       disabled={stocktakeSaving || inventory.length === 0}
                       onClick={async () => {
+                        if (stocktakeLockRef.current) return;
+                        stocktakeLockRef.current = true;
                         setStocktakeSaving(true);
                         try {
                           await applyPhysicalStocktake({
@@ -2241,7 +2551,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           setStocktakeDraftCounts({});
                           setStocktakeNotes('');
                           setFeedback('انبارگردانی ثبت شد و موجودی و کاردکس تعدیل گردید.');
+                        } catch (err) {
+                          if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                            setErrorFeedback('ثبت انبارگردانی تکمیل نشد. لطفاً دوباره تلاش کنید.');
+                          }
                         } finally {
+                          stocktakeLockRef.current = false;
                           setStocktakeSaving(false);
                         }
                       }}
@@ -2511,7 +2826,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => void upsertMessage({ ...m, read: !m.read })}
+                        onClick={() => {
+                          if (invRowActionLockRef.current) return;
+                          invRowActionLockRef.current = true;
+                          void upsertMessage({ ...m, read: !m.read })
+                            .catch((err) => {
+                              if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                setErrorFeedback('تغییر وضعیت خواندن پیام انجام نشد.');
+                              }
+                            })
+                            .finally(() => {
+                              invRowActionLockRef.current = false;
+                            });
+                        }}
                         className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 hover:bg-slate-200"
                       >
                         <Check className="w-3.5 h-3.5" />
@@ -2539,7 +2866,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         </button>
                         <button
                           type="button"
-                          onClick={() => void deleteMessage(m.id)}
+                          onClick={() => {
+                            if (invRowActionLockRef.current) return;
+                            invRowActionLockRef.current = true;
+                            void deleteMessage(m.id)
+                              .catch((err) => {
+                                if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                  setErrorFeedback('حذف پیام تکمیل نشد.');
+                                }
+                              })
+                              .finally(() => {
+                                invRowActionLockRef.current = false;
+                              });
+                          }}
                           className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
                           aria-label="حذف پیام"
                           title="حذف (قفل رمز مدیر)"
@@ -2712,7 +3051,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                         </button>
                         <button
                           type="button"
-                          onClick={() => void deleteMessage(m.id)}
+                          onClick={() => {
+                            if (invRowActionLockRef.current) return;
+                            invRowActionLockRef.current = true;
+                            void deleteMessage(m.id)
+                              .catch((err) => {
+                                if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                                  setErrorFeedback('حذف کمپین تکمیل نشد.');
+                                }
+                              })
+                              .finally(() => {
+                                invRowActionLockRef.current = false;
+                              });
+                          }}
                           className="w-[44px] h-[44px] min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
                           aria-label="حذف کمپین"
                           title="حذف (قفل رمز مدیر)"
@@ -2825,17 +3176,25 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               </div>
             </div>
 
-            {!crmDispatching && (validTargets.length === 0 || !crmCampaignTitle.trim()) && (
+            {!crmDispatching && (validTargets.length === 0 || !crmCampaignTitle.trim() || !crmCampaignText.trim()) && (
               <p className="text-[11px] font-bold text-slate-500 px-1">
                 {validTargets.length === 0
                   ? 'در این گروه بیماری با شماره تماس معتبر یافت نشد؛ گروه دیگری انتخاب کنید.'
-                  : 'برای فعال شدن ارسال، عنوان کمپین را وارد کنید.'}
+                  : !crmCampaignTitle.trim()
+                  ? 'برای فعال شدن ارسال، عنوان کمپین را وارد کنید.'
+                  : 'برای فعال شدن ارسال، متن پیامک کمپین را وارد کنید.'}
               </p>
             )}
             <button
               type="button"
-              disabled={crmDispatching || validTargets.length === 0 || !crmCampaignTitle.trim()}
+              disabled={crmDispatching || validTargets.length === 0 || !crmCampaignTitle.trim() || !crmCampaignText.trim()}
               onClick={async () => {
+                if (crmDispatchLockRef.current) return;
+                if (!crmCampaignText.trim()) {
+                  setErrorFeedback('متن پیامک کمپین نمی‌تواند خالی باشد.');
+                  return;
+                }
+                crmDispatchLockRef.current = true;
                 setCrmDispatching(true);
                 try {
                   await requestTwoStepConfirmation({
@@ -2850,7 +3209,6 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       { label: 'نمونه متن', afterValue: crmCampaignText.slice(0, 90) },
                     ],
                   });
-
                   await sendBatchSmsApi(
                     validTargets.map((p) => ({
                       name: p.fullName,
@@ -2876,9 +3234,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   );
                 } catch (err) {
                   if (err instanceof Error && err.message !== 'CANCELLED') {
-                    setFeedback(err.message || 'خطا در ارسال کمپین');
+                    setErrorFeedback(err.message || 'خطا در ارسال کمپین');
                   }
                 } finally {
+                  crmDispatchLockRef.current = false;
                   setCrmDispatching(false);
                 }
               }}
@@ -3137,8 +3496,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   <button
                     type="button"
                     onClick={() => {
+                      if (unitConfigLockRef.current) return;
+                      unitConfigLockRef.current = true;
                       const next = clinicUnits.filter((x) => x !== u);
-                      void updateInventoryOps({ clinicUnits: next });
+                      void updateInventoryOps({ clinicUnits: next })
+                        .catch((err) => {
+                          if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                            setErrorFeedback('حذف یونیت از لیست انجام نشد.');
+                          }
+                        })
+                        .finally(() => {
+                          unitConfigLockRef.current = false;
+                        });
                     }}
                     className="text-rose-600 hover:text-rose-800"
                     aria-label="حذف یونیت"
@@ -3162,10 +3531,21 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 type="button"
                 onClick={() => {
                   const trimmed = newUnitName.trim();
-                  if (!trimmed || clinicUnits.includes(trimmed)) return;
-                  void updateInventoryOps({ clinicUnits: [...clinicUnits, trimmed] });
-                  setNewUnitName('');
-                  setFeedback(`بخش «${trimmed}» به لیست یونیت‌ها اضافه شد.`);
+                  if (!trimmed || clinicUnits.includes(trimmed) || unitConfigLockRef.current) return;
+                  unitConfigLockRef.current = true;
+                  void updateInventoryOps({ clinicUnits: [...clinicUnits, trimmed] })
+                    .then(() => {
+                      setNewUnitName('');
+                      setFeedback(`بخش «${trimmed}» به لیست یونیت‌ها اضافه شد.`);
+                    })
+                    .catch((err) => {
+                      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                        setErrorFeedback('افزودن یونیت جدید تکمیل نشد.');
+                      }
+                    })
+                    .finally(() => {
+                      unitConfigLockRef.current = false;
+                    });
                 }}
                 className="px-4 py-2 rounded-2xl bg-amber-600 text-white text-xs font-black"
               >
@@ -3186,9 +3566,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       <GlassBottomSheet
         open={invModalOpen}
         onClose={() => {
+          setInvFormError('');
           setInvModalOpen(false);
           setEditingInvId(undefined);
         }}
+        confirmOnClose={Boolean(invName.trim() || invBarcode.trim() || invPurchaseCost > 0)}
+        confirmCloseMessage="مشخصات کالا هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
         title={editingInvId ? 'ویرایش کالای انبار' : 'کالای جدید انبار'}
         accentHex="#D97706"
         icon={editingInvId ? <Edit3 className="w-5 h-5" /> : <Package className="w-5 h-5" />}
@@ -3207,15 +3590,25 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <button
               type="submit"
               form="inv-item-form"
-              disabled={!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation}
-              className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
+              disabled={isSavingInv || !invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation}
+              className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2"
             >
-              پیش‌نمایش و ذخیره در انبار
+              {isSavingInv && <Loader2 className="w-4 h-4 animate-spin" />}
+              {isSavingInv ? 'در حال ذخیره...' : 'پیش‌نمایش و ذخیره در انبار'}
             </button>
           </div>
         }
       >
         <form id="inv-item-form" onSubmit={handleSaveInventory} className="space-y-3">
+          {invFormError && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-200"
+            >
+              {invFormError}
+            </div>
+          )}
           <ClinicalStepHeader
             step={1}
             title="مشخصات کالا، برند ایمپلنت و بارکد"
@@ -3508,7 +3901,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                       sortLotsByFefo([
                         ...prev,
                         {
-                          id: `lot-${Date.now()}-${secureRandomToken(8)}`,
+                          id: securePrefixedId('lot', 8),
                           lotNumber: newLotCode.trim(),
                           expiryKey: newLotExp,
                           quantity: newLotQty,
@@ -3658,7 +4051,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       {/* ==================== PURCHASE ORDER SHEET ==================== */}
       <GlassBottomSheet
         open={poModalOpen}
-        onClose={() => setPoModalOpen(false)}
+        onClose={() => {
+          setPoFormError('');
+          setPoModalOpen(false);
+        }}
+        confirmOnClose={Boolean(poSupplier.trim() || poLines.some((l) => l.itemName.trim()))}
+        confirmCloseMessage="سفارش خرید هنوز ثبت نشده است. می‌خواهید فرم را ببندید؟"
         title="ثبت سفارش خرید جدید"
         accentHex="#D97706"
         icon={<ShoppingCart className="w-5 h-5" />}
@@ -3666,13 +4064,20 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           <button
             type="submit"
             form="inv-po-form"
-            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black shadow-md"
+            disabled={isSavingPo}
+            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2"
           >
-            ثبت سفارش خرید
+            {isSavingPo && <Loader2 className="w-4 h-4 animate-spin" />}
+            {isSavingPo ? 'در حال ثبت...' : 'ثبت سفارش خرید'}
           </button>
         }
       >
         <form id="inv-po-form" onSubmit={handleSavePo} className="space-y-3">
+          {poFormError && (
+            <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-200">
+              {poFormError}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">شماره سفارش</label>
@@ -3711,7 +4116,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   setPoLines((prev) => [
                     ...prev,
                     {
-                      id: `pol-${Date.now()}-${prev.length}`,
+                      id: securePrefixedId('pol', 8),
                       itemName: '',
                       quantity: 1,
                       unit: 'عدد',
@@ -3916,11 +4321,22 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <div>
               <label className="block text-xs font-bold text-slate-600 mb-1">فشار (bar)</label>
               <input
-                type="number"
-                step="0.1"
-                value={autoPressureBar}
-                onChange={(e) => setAutoPressureBar(Number(e.target.value))}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
+                type="text"
+                inputMode="decimal"
+                dir="ltr"
+                value={autoPressureBar ? toPersianDigits(autoPressureBar) : ''}
+                onChange={(e) => {
+                  const cleaned = toEnglishDigits(e.target.value)
+                    .replace(/٫/g, '.')
+                    .replace(/,/g, '.')
+                    .replace(/[^\d.]/g, '');
+                  const parts = cleaned.split('.');
+                  const normalized =
+                    parts.length > 1 ? `${parts[0]}.${parts.slice(1).join('')}` : parts[0];
+                  setAutoPressureBar(normalized);
+                }}
+                placeholder="۲٫۱"
+                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums text-right"
               />
             </div>
             <div>

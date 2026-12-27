@@ -41,6 +41,7 @@ const ADMIN_ONLY_PATHS = new Set<string>([
   'POST /api/sql/backups',
   'POST /api/sql/restore',
   'POST /api/sql/backups/server-auto-now',
+  'GET /api/sql/backups/export-full',
   'POST /api/contracts/sandbox/:provider',
   'POST /api/github/sync-push',
 ]);

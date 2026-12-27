@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
 import { Check, Edit3, Plus, ScanBarcode, Tag, Trash2 } from 'lucide-react';
 import { GlassBottomSheet } from './GlassBottomSheet';
 import { TomanAmountInput } from './TomanAmountInput';
@@ -16,6 +17,7 @@ export interface CustomImplantBrandSheetProps {
   onDeleteBrand: (brandId: string) => Promise<void> | void;
   onSelectBrand?: (brand: CustomImplantBrand) => void;
   initialBarcode?: string;
+  initialBrandToEdit?: CustomImplantBrand | null;
 }
 
 const DEFAULT_SIZES_TEXT = '3.5 × 10 mm, 4.0 × 8.5 mm, 4.0 × 10 mm, 4.5 × 10 mm, 5.0 × 10 mm';
@@ -29,6 +31,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
   onDeleteBrand,
   onSelectBrand,
   initialBarcode,
+  initialBrandToEdit,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [brandName, setBrandName] = useState('');
@@ -42,11 +45,31 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
   const [fixtureOwnerCost, setFixtureOwnerCost] = useState(6500000);
   const [surgeryFee, setSurgeryFee] = useState(14000000);
   const [crownFee, setCrownFee] = useState(6500000);
+  const [labCost, setLabCost] = useState(2200000);
   const [osseoMonths, setOsseoMonths] = useState(3);
   const [saving, setSaving] = useState(false);
   const [formMsg, setFormMsg] = useState('');
+  const saveLockRef = useRef(false);
 
   useEffect(() => {
+    if (open && initialBrandToEdit) {
+      setEditingId(initialBrandToEdit.id);
+      setBrandName(initialBrandToEdit.brand);
+      setCountry(initialBrandToEdit.country || '');
+      setSystemModel(initialBrandToEdit.systemModel || '');
+      setBarcodePrefixesText((initialBrandToEdit.barcodePrefixes || []).join(', '));
+      setDefaultBarcode(initialBrandToEdit.defaultBarcode || '');
+      setDefaultRefCode(initialBrandToEdit.defaultRefCode || '');
+      setDefaultSize(initialBrandToEdit.defaultSize || '4.0 × 10 mm');
+      setSizesText((initialBrandToEdit.availableSizes || []).join(', ') || DEFAULT_SIZES_TEXT);
+      setFixtureOwnerCost(initialBrandToEdit.defaultFixtureOwnerCost || 0);
+      setSurgeryFee(initialBrandToEdit.defaultSurgeryPatientFee || 0);
+      setCrownFee(initialBrandToEdit.defaultCrownPatientFee || 0);
+      setLabCost(initialBrandToEdit.defaultLabCost || 0);
+      setOsseoMonths(initialBrandToEdit.defaultOsseoMonths || 3);
+      setFormMsg('');
+      return;
+    }
     if (open && initialBarcode && !editingId) {
       const clean = initialBarcode.trim();
       if (clean) {
@@ -55,7 +78,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
         setBarcodePrefixesText((prev) => (prev.trim() ? prev : prefix));
       }
     }
-  }, [open, initialBarcode, editingId]);
+  }, [open, initialBarcode, initialBrandToEdit, editingId]);
 
   const resetForm = () => {
     setEditingId(null);
@@ -70,6 +93,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
     setFixtureOwnerCost(6500000);
     setSurgeryFee(14000000);
     setCrownFee(6500000);
+    setLabCost(2200000);
     setOsseoMonths(3);
     setFormMsg('');
   };
@@ -88,6 +112,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
     setFixtureOwnerCost(b.defaultFixtureOwnerCost || 0);
     setSurgeryFee(b.defaultSurgeryPatientFee || 0);
     setCrownFee(b.defaultCrownPatientFee || 0);
+    setLabCost(b.defaultLabCost || 0);
     setOsseoMonths(b.defaultOsseoMonths || 3);
     setFormMsg('');
   };
@@ -96,7 +121,13 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
     e.preventDefault();
     const cleanName = brandName.trim();
     if (!cleanName) {
-      setFormMsg('نام برند الزامی است (مثلاً F&B).');
+      setFormMsg('نام برند الزامی است.');
+      return;
+    }
+    if (surgeryFee <= 0 || fixtureOwnerCost <= 0 || crownFee <= 0) {
+      setFormMsg(
+        'برای جلوگیری از ثبت اشتباه، تعرفه پکیج بیمار، هزینه خرید فیکسچر و تعرفه روکش باید بیشتر از ۰ تومان باشند.'
+      );
       return;
     }
     const parsedPrefixes = barcodePrefixesText
@@ -113,7 +144,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
     if (parsedSizes.length === 0) parsedSizes.push(defaultSize.trim() || '4.0 × 10 mm');
 
     const record: CustomImplantBrand = {
-      id: editingId || `custom-brand-${Date.now().toString(36)}`,
+      id: editingId || securePrefixedId('custom-brand', 10),
       brand: cleanName,
       country: country.trim() || 'تعریف‌شده توسط مطب',
       systemModel: systemModel.trim() || undefined,
@@ -122,20 +153,20 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
       defaultBarcode: defaultBarcode.trim() || undefined,
       barcodePrefixes: Array.from(new Set(parsedPrefixes)),
       defaultRefCode: defaultRefCode.trim() || undefined,
-      defaultFixtureOwnerCost: Math.max(0, fixtureOwnerCost),
-      defaultSurgeryPatientFee: Math.max(0, surgeryFee),
-      defaultCrownPatientFee: Math.max(0, crownFee),
+      defaultFixtureOwnerCost: Math.max(0, Math.round(fixtureOwnerCost)),
+      defaultSurgeryPatientFee: Math.max(0, Math.round(surgeryFee)),
+      defaultCrownPatientFee: Math.max(0, Math.round(crownFee)),
+      defaultLabCost: Math.max(0, Math.round(labCost)),
       defaultOsseoMonths: Math.max(1, Math.min(12, osseoMonths)),
       createdAt: new Date().toISOString(),
     };
 
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
     setSaving(true);
     try {
       await onSaveBrand(record);
       triggerHaptic('success');
-      setFormMsg(
-        `برند «${record.brand}» ذخیره شد و در اسکن زنده (PWA · APK · IPA) خودکار شناسایی می‌شود.`
-      );
       if (onSelectBrand && !editingId) {
         onSelectBrand(record);
       }
@@ -143,7 +174,10 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
       setFormMsg(
         `برند «${record.brand}» در حافظه گوشی و سرور ابری ثبت شد و آماده اسکن زنده است.`
       );
+    } catch (err) {
+      setFormMsg(err instanceof Error ? err.message : 'ذخیره برند اختصاصی ناموفق بود.');
     } finally {
+      saveLockRef.current = false;
       setSaving(false);
     }
   };
@@ -152,6 +186,8 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
     <GlassBottomSheet
       open={open}
       onClose={onClose}
+      confirmOnClose={Boolean(brandName.trim() || defaultBarcode.trim())}
+      confirmCloseMessage="مشخصات برند اختصاصی هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
       stackLevel={stackLevel}
       title="برندهای اختصاصی ایمپلنت"
       subtitle="تعریف دستی (مثلاً F&B) با شناسایی خودکار بارکد"
@@ -247,7 +283,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
               <span>تنظیمات شناسایی خودکار هنگام اسکن زنده</span>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                 پیشوندهای بارکد / کد برند (با کاما جدا کنید)
               </label>
               <input
@@ -260,7 +296,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                   بارکد نمونه جعبه (اختیاری)
                 </label>
                 <input
@@ -272,7 +308,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                   کد REF پیش‌فرض (اختیاری)
                 </label>
                 <input
@@ -286,7 +322,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                   سایز پیش‌فرض
                 </label>
                 <input
@@ -298,7 +334,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
                   سایزهای موجود (با کاما)
                 </label>
                 <input
@@ -312,10 +348,10 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             </div>
           </div>
 
-          {/* Full-width unclipped Toman prices */}
+          {/* Mandatory Full-width unclipped Toman prices */}
           <div className="space-y-2">
             <TomanAmountInput
-              label="تعرفه جراحی بیمار (پیش‌فرض دستی)"
+              label="تعرفه پکیج ۰ تا ۱۰۰ بیمار (اجباری) *"
               value={surgeryFee}
               onChange={setSurgeryFee}
               showReadableHint
@@ -323,22 +359,34 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <TomanAmountInput
-                label="هزینه خرید فیکسچر (با مطب)"
+                label="هزینه خرید فیکسچر مطب (اجباری) *"
                 value={fixtureOwnerCost}
                 onChange={setFixtureOwnerCost}
-                inputClassName="bg-white border-indigo-200"
+                inputClassName="bg-white border-amber-200"
               />
               <TomanAmountInput
-                label="تعرفه روکش / پروتز"
+                label="تعرفه روکش / پروتز (اجباری) *"
                 value={crownFee}
                 onChange={setCrownFee}
-                inputClassName="bg-white border-indigo-200"
+                inputClassName="bg-white border-violet-200"
               />
             </div>
+            <TomanAmountInput
+              label="هزینه لابراتوار پیش‌فرض (تومان)"
+              value={labCost}
+              onChange={setLabCost}
+              inputClassName="bg-white border-pink-200"
+            />
           </div>
 
           {formMsg && (
-            <p className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-bold text-emerald-800">
+            <p
+              className={`rounded-xl border px-3 py-2 text-[11px] font-bold ${
+                formMsg.includes('الزامی') || formMsg.includes('بیشتر از ۰')
+                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
               {formMsg}
             </p>
           )}
@@ -376,12 +424,12 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                           {b.brand}
                         </span>
                         {b.country && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
                             {b.country}
                           </span>
                         )}
                       </div>
-                      <p className="text-[11px] font-bold text-slate-500 mt-0.5 dir-ltr text-right">
+                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 dir-ltr text-right">
                         پیشوند: {b.barcodePrefixes.join(' · ')}
                       </p>
                     </div>
@@ -394,7 +442,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                             onSelectBrand(b);
                             onClose();
                           }}
-                          className="h-8 px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black"
+                          className="h-8 px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black"
                         >
                           انتخاب
                         </button>
@@ -420,16 +468,30 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-100 text-[11px] tabular-nums">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-100 text-[10.5px] tabular-nums">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-500">جراحی:</span>
+                      <span className="font-bold text-slate-500">پکیج بیمار:</span>
                       <span className="font-black text-indigo-700">
                         {formatToman(b.defaultSurgeryPatientFee)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-500">سایز:</span>
-                      <span className="font-black text-slate-700 dir-ltr">{b.defaultSize}</span>
+                      <span className="font-bold text-slate-500">فیکسچر مطب:</span>
+                      <span className="font-black text-amber-700">
+                        {formatToman(b.defaultFixtureOwnerCost)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-500">روکش:</span>
+                      <span className="font-black text-violet-700">
+                        {formatToman(b.defaultCrownPatientFee)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-500">لابراتوار:</span>
+                      <span className="font-black text-pink-700">
+                        {formatToman(b.defaultLabCost || 0)}
+                      </span>
                     </div>
                   </div>
                 </div>

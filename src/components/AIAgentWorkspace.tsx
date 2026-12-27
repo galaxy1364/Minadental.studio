@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { securePrefixedId } from '../utils/secureId';
 import {
   AlertTriangle,
   ArrowUpLeft,
@@ -353,6 +354,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const actionLockRef = useRef(false);
 
   const nextFileNo = useMemo(() => {
     let maxNum = 1044;
@@ -384,12 +386,13 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
 
   const handleSendPrompt = async (customText?: string) => {
     const text = (customText ?? prompt).trim();
-    if (!text || busy) return;
+    if (!text || busy || actionLockRef.current) return;
+    actionLockRef.current = true;
     triggerHaptic('selection');
     setPrompt('');
 
     const userTurn: ChatTurn = {
-      id: `u-${Date.now()}`,
+      id: securePrefixedId('u', 8),
       role: 'user',
       text,
     };
@@ -410,7 +413,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       setTurns((prev) => [
         ...prev,
         {
-          id: `m-${Date.now()}`,
+          id: securePrefixedId('m', 8),
           role: 'model',
           text: res.reply || 'پیش‌نمایش دستور آماده است.',
           proposals: res.proposals || [],
@@ -422,13 +425,14 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       setTurns((prev) => [
         ...prev,
         {
-          id: `m-${Date.now()}`,
+          id: securePrefixedId('m', 8),
           role: 'model',
           text: '',
           error: msg,
         },
       ]);
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
@@ -436,8 +440,9 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
   const handleVisionUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || busy) return;
+    if (!file || busy || actionLockRef.current) return;
 
+    actionLockRef.current = true;
     setBusy(true);
     try {
       const compressed = await compressImageFile(file, { maxDimension: 1400, quality: 0.85 });
@@ -455,7 +460,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       setTurns((prev) => [
         ...prev,
         {
-          id: `u-img-${Date.now()}`,
+          id: securePrefixedId('u-img', 8),
           role: 'user',
           text: userLabel,
           imagePreview: dataUrl,
@@ -470,7 +475,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       setTurns((prev) => [
         ...prev,
         {
-          id: `m-img-${Date.now()}`,
+          id: securePrefixedId('m-img', 8),
           role: 'model',
           text: res.reply || 'تحلیل تصویر انجام شد.',
           proposals: res.proposals || [],
@@ -481,9 +486,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       const msg = err instanceof Error ? err.message : 'خطا در تحلیل تصویر';
       setTurns((prev) => [
         ...prev,
-        { id: `m-err-${Date.now()}`, role: 'model', text: '', error: msg },
+        { id: securePrefixedId('m-err', 8), role: 'model', text: '', error: msg },
       ]);
     } finally {
+      actionLockRef.current = false;
       setBusy(false);
     }
   };
@@ -498,7 +504,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       setTurns((prev) => [
         ...prev,
         {
-          id: `m-mic-${Date.now()}`,
+          id: securePrefixedId('m-mic', 8),
           role: 'model',
           text: '',
           error: 'مرورگر دسترسی میکروفن را پشتیبانی نمی‌کند.',
@@ -544,7 +550,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           setTurns((prev) => [
             ...prev,
             {
-              id: `m-tr-${Date.now()}`,
+              id: securePrefixedId('m-tr', 8),
               role: 'model',
               text: '',
               error: err instanceof Error ? err.message : 'خطا در تبدیل ویس به متن',
@@ -562,7 +568,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       setTurns((prev) => [
         ...prev,
         {
-          id: `m-mic-err-${Date.now()}`,
+          id: securePrefixedId('m-mic-err', 8),
           role: 'model',
           text: '',
           error: 'مجوز دسترسی به میکروفن داده نشد.',
@@ -1782,6 +1788,8 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           {turns.map((turn) => (
             <div key={turn.id} className="space-y-2">
               <div
+                role={turn.error ? 'alert' : undefined}
+                aria-live={turn.error ? 'assertive' : undefined}
                 className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                   turn.role === 'user'
                     ? 'bg-slate-900 text-white mr-6 font-bold'

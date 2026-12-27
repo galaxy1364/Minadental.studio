@@ -581,7 +581,11 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
           </div>
 
           {errorMsg && (
-            <div className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-black text-rose-800">
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-black text-rose-800"
+            >
               {errorMsg}
             </div>
           )}

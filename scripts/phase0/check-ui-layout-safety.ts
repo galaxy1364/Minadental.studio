@@ -90,9 +90,11 @@ const requiredMinaCardModules: Array<{ file: string; tokens: string[] }> = [
       'FinanceOverviewPanel',
       'FinanceDebtorsPanel',
       'DoctorSettlementPanel',
+      'RemindersListPanel',
+      'RemindersArchivePanel',
+      'ReminderSettingsPanel',
       'moduleId="installments"',
       'moduleId={f.kind}',
-      'moduleId="reminders"',
     ],
   },
   {
@@ -102,6 +104,10 @@ const requiredMinaCardModules: Array<{ file: string; tokens: string[] }> = [
   {
     file: 'src/modules/finance/FinanceDebtorsPanel.tsx',
     tokens: ['moduleId="debtors"'],
+  },
+  {
+    file: 'src/modules/finance/RemindersListPanel.tsx',
+    tokens: ['moduleId="reminders"'],
   },
 ];
 for (const check of requiredMinaCardModules) {

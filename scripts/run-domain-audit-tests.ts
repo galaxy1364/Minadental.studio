@@ -19,14 +19,19 @@ import { db, pool } from '../src/db/index.ts';
 import { idempotencyKeys, rateLimits } from '../src/db/schema.ts';
 import { signStaffSessionToken } from '../src/lib/staffSession.ts';
 import {
+  appendPatientRxHistorySql,
   buildSafePersianSqlSearchPatterns,
   consumeRateLimitSql,
+  listPatientRxHistorySql,
   pruneExpiredOperationalTablesSql,
   readIdempotencyKeySql,
+  recordSentReminderIdsSql,
   resetRateLimitSql,
+  setRecordColorTagSql,
   storeIdempotencyKeySql,
   verifyAuditHashChainSql,
 } from '../src/db/clinicRepo.ts';
+import { clinics } from '../src/db/schema.ts';
 import {
   AUDIT_CHAIN_GENESIS_HASH,
   computeAuditEntryHash,
@@ -52,6 +57,11 @@ import {
 } from '../src/domain/requestSchemas.ts';
 import { validateStateTransition } from '../src/domain/stateMachines.ts';
 import { buildPatientRunningLedger } from '../src/utils/patientLedger.ts';
+import {
+  buildMultiSessionPlan,
+  CLINICAL_MULTI_SESSION_PROTOCOLS,
+  inferRecommendedProtocolForReason,
+} from '../src/utils/multiSessionPlanner.ts';
 import {
   formatTreatmentInvoiceDetail,
   summarizeTreatmentSurfaces,
@@ -91,7 +101,11 @@ import {
   matchesPersianSearch,
   normalizePersianSearch,
 } from '../src/utils/persianNlp.ts';
-import { computeImplantCaseEconomics } from '../src/utils/implantShareCalc.ts';
+import {
+  computeImplantCaseEconomics,
+  computeImplantPricingBreakdown,
+  distributeCombinedFeeAcrossItems,
+} from '../src/utils/implantShareCalc.ts';
 import {
   computeRadiographyReminderSchedule,
   detectAppointmentRadiographyRequirement,
@@ -115,6 +129,26 @@ import {
   saveActiveClinicalContext,
   suggestNextClinicalProcedure,
 } from '../src/utils/clinicalContextMemory.ts';
+import {
+  appendPrescriptionHistory,
+  executeBatchWithRollback,
+  getNextFocusIndex,
+  parseAppointmentStatusReason,
+  readPrescriptionHistory,
+  summarizeCancelReasons,
+} from '../src/utils/formSafeguards.ts';
+import { securePrefixedId } from '../src/utils/secureId.ts';
+import { copyTextSafely } from '../src/utils/clipboard.ts';
+import {
+  clearIntakePortalDraft,
+  mergeImplantAdjunctOverrides,
+  mergePrescriptionHistories,
+  mergeRecordColorTags,
+  mergeSentReminderIds,
+  readIntakePortalDraft,
+  rollbackInventoryWriteWithAlert,
+  saveIntakePortalDraft,
+} from '../src/utils/clinicSyncHelpers.ts';
 import type {
   Appointment,
   ClinicBankAccount,
@@ -1634,6 +1668,88 @@ async function main() {
         }
       });
 
+      await test('MD-TC-HTTP-08', 'Live HTTP enforces zero-accidental-delete lock (403 non-admin, 423 locked/forged token, 429 unlock rate limit)', async () => {
+        const allDeletePaths = [
+          '/api/sql/entity/patient/pat-nonexistent',
+          '/api/sql/entity/appointment/apt-nonexistent',
+          '/api/sql/entity/treatment/trt-nonexistent',
+          '/api/sql/entity/implant/imp-nonexistent',
+          '/api/sql/entity/labOrder/lab-nonexistent',
+          '/api/sql/entity/financial/fin-nonexistent',
+          '/api/sql/reminders/rem-nonexistent',
+          '/api/sql/attachments/att-nonexistent',
+          '/api/sql/consents/con-nonexistent',
+        ];
+        // 1. Secretary & Doctor MUST receive 403 on EVERY delete route
+        for (const ep of allDeletePaths) {
+          const secRes = await fetch(`${baseUrl}${ep}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${secToken}` },
+          });
+          assert.equal(secRes.status, 403, `Secretary must get 403 on DELETE ${ep}, got ${secRes.status}`);
+
+          const docRes = await fetch(`${baseUrl}${ep}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${doctorToken}` },
+          });
+          assert.equal(docRes.status, 403, `Doctor must get 403 on DELETE ${ep}, got ${docRes.status}`);
+        }
+
+        // 2. Non-admin cannot even call unlock
+        const docUnlock = await fetch(`${baseUrl}/api/sql/security/unlock`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${doctorToken}`,
+          },
+          body: JSON.stringify({ password: 'wrong-password' }),
+        });
+        assert.equal(docUnlock.status, 403, 'Doctor must get 403 on /api/sql/security/unlock');
+
+        // 3. Admin WITHOUT unlock token or WITH forged token MUST receive 423 on ALL delete routes
+        for (const ep of allDeletePaths) {
+          const noTokRes = await fetch(`${baseUrl}${ep}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${adminToken}` },
+          });
+          assert.equal(noTokRes.status, 423, `Admin without unlock token must get 423 on DELETE ${ep}, got ${noTokRes.status}`);
+
+          const forgedRes = await fetch(`${baseUrl}${ep}`, {
+            method: 'DELETE',
+            headers: {
+              Authorization: `Bearer ${adminToken}`,
+              'x-minadental-delete-unlock': 'forged.invalid.token',
+            },
+          });
+          assert.equal(forgedRes.status, 423, `Admin with forged token must get 423 on DELETE ${ep}, got ${forgedRes.status}`);
+        }
+
+        // 4. Brute-force delete-unlock attempts must hit 429 rate limit with Retry-After
+        const rateScopeKey = 'delete-unlock:staff:st-admin';
+        await db.delete(rateLimits).where(eq(rateLimits.scopeKey, rateScopeKey));
+        try {
+          let saw429 = false;
+          for (let attempt = 0; attempt < 6; attempt += 1) {
+            const res = await fetch(`${baseUrl}/api/sql/security/unlock`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${adminToken}`,
+              },
+              body: JSON.stringify({ password: `wrong-guess-${attempt}` }),
+            });
+            if (res.status === 429) {
+              saw429 = true;
+              assert.ok(res.headers.get('retry-after'), '429 response must include Retry-After header');
+              break;
+            }
+          }
+          assert.equal(saw429, true, 'Delete-unlock brute-force must trigger 429 rate limit');
+        } finally {
+          await db.delete(rateLimits).where(eq(rateLimits.scopeKey, rateScopeKey));
+        }
+      });
+
       await test('MD-TC-IND-01', 'Live /api/ready DB probe, HSTS behind reverse proxy, and strict industrial headers', async () => {
         const readyRes = await fetch(`${baseUrl}/api/ready`, {
           headers: { 'X-Forwarded-Proto': 'https' },
@@ -2207,6 +2323,210 @@ async function main() {
     assert.equal(econ.totalDoctorsShare, 27_250_000, 'Associate surgeon gets exact 50% of 54.5M performed work regardless of patient debt');
     assert.equal(econ.totalOwnerNetShare, 18_250_000, 'Owner net = 54.5M - 27.25M doctor share - 9M fixture cost');
     assert.equal(econ.remainingPatientBalance, 58_500_000, 'Clinic patient receivable = 68.5M - 10M paid');
+  });
+
+  await test('MD-TC-IMP-05', 'Consolidated 3-tooth implant session, 0-to-100 package (fixture+healing+abutment), separate crown pricing & extraction fee/discount/free invariants', () => {
+    const staff: StaffMember[] = [
+      {
+        id: 'owner-1',
+        name: 'دکتر مهدی امیری',
+        email: 'owner@minadental.ir',
+        phone: '09121111111',
+        role: 'admin',
+        shareModel: 'owner_full',
+        sharePercent: 100,
+        fixedSurgeryFee: 0,
+        permissions: [],
+        active: true,
+      },
+      {
+        id: 'doc-prostho',
+        name: 'دکتر علی رضایی',
+        email: 'ali@minadental.ir',
+        phone: '09123333333',
+        role: 'doctor',
+        shareModel: 'net_half',
+        sharePercent: 50,
+        fixedSurgeryFee: 0,
+        permissions: [],
+        active: true,
+      },
+    ];
+
+    // 3 simultaneous implants in ONE single consolidated session (no separate financial rows)
+    const initialItems = [
+      {
+        id: 'f1',
+        category: 'fixture_surgery' as const,
+        title: 'پکیج کامل دندان UR 6 (فیکسچر + هیلینگ + اباتمنت)',
+        doctorName: 'دکتر علی رضایی',
+        dateKey: '1405-03-01',
+        stageTag: 'surgery' as const,
+        done: true,
+        patientFee: 11_500_000,
+        originalFee: 11_500_000,
+        discountAmount: 0,
+        materialOwnerCost: 4_800_000,
+        labCost: 0,
+        quantity: 1,
+      },
+      {
+        id: 'f2',
+        category: 'fixture_surgery' as const,
+        title: 'پکیج کامل دندان UR 5 (فیکسچر + هیلینگ + اباتمنت)',
+        doctorName: 'دکتر علی رضایی',
+        dateKey: '1405-03-01',
+        stageTag: 'surgery' as const,
+        done: true,
+        patientFee: 11_500_000,
+        originalFee: 11_500_000,
+        discountAmount: 0,
+        materialOwnerCost: 4_800_000,
+        labCost: 0,
+        quantity: 1,
+      },
+      {
+        id: 'f3',
+        category: 'fixture_surgery' as const,
+        title: 'پکیج کامل دندان UR 4 (فیکسچر + هیلینگ + اباتمنت)',
+        doctorName: 'دکتر علی رضایی',
+        dateKey: '1405-03-01',
+        stageTag: 'surgery' as const,
+        done: true,
+        patientFee: 11_500_000,
+        originalFee: 11_500_000,
+        discountAmount: 0,
+        materialOwnerCost: 4_800_000,
+        labCost: 0,
+        quantity: 1,
+      },
+      {
+        id: 'heal-inc',
+        category: 'healing_stage' as const,
+        title: 'مرحله دوم و بستن هیلینگ (شامل پکیج پایه)',
+        doctorName: 'دکتر علی رضایی',
+        dateKey: '1405-06-01',
+        stageTag: 'healing' as const,
+        done: false,
+        patientFee: 0,
+        includedInPackage: true,
+        materialOwnerCost: 0,
+        labCost: 0,
+      },
+      {
+        id: 'ext-1',
+        category: 'immediate_extraction' as const,
+        title: 'کشیدن همزمان دندان',
+        doctorName: 'دکتر علی رضایی',
+        dateKey: '1405-03-01',
+        stageTag: 'surgery' as const,
+        done: true,
+        originalFee: 2_800_000,
+        discountAmount: 1_400_000, // 50% discount applied
+        patientFee: 1_400_000,
+        materialOwnerCost: 999_000, // MUST be zeroed out strictly
+        labCost: 0,
+      },
+      {
+        id: 'crown-sep',
+        category: 'prosthetic_stage' as const,
+        title: 'روکش ایمپلنت (قیمت جداگانه)',
+        doctorName: 'دکتر علی رضایی',
+        dateKey: '1405-07-01',
+        stageTag: 'impression' as const,
+        done: false, // Pending until crown stage
+        patientFee: 18_000_000, // 3 crowns combined
+        originalFee: 18_000_000,
+        discountAmount: 0,
+        materialOwnerCost: 0,
+        labCost: 6_000_000,
+        quantity: 3,
+      },
+    ];
+
+    // Apply consolidated manual session override of 32,000,001 Toman (tests exact remainder preservation!)
+    const distributed = distributeCombinedFeeAcrossItems(
+      initialItems,
+      (it) => it.category === 'fixture_surgery',
+      32_000_001
+    );
+    const fixtureSum = distributed
+      .filter((it) => it.category === 'fixture_surgery')
+      .reduce((s, it) => s + it.patientFee, 0);
+    assert.equal(fixtureSum, 32_000_001, 'Combined package override must distribute with 0 Toman rounding drift');
+
+    // Verify breakdown separates 0-to-100 package, discounted extraction, and separate crown cleanly
+    const bd = computeImplantPricingBreakdown(distributed);
+    assert.equal(bd.packageBaseFee, 32_000_001);
+    assert.equal(bd.hasExtraction, true);
+    assert.equal(bd.extractionOriginalFee, 2_800_000);
+    assert.equal(bd.extractionDiscountAmount, 1_400_000);
+    assert.equal(bd.extractionNetFee, 1_400_000);
+    assert.equal(bd.crownFee, 18_000_000);
+    assert.equal(bd.crownLabCost, 6_000_000);
+    assert.equal(bd.totalWithoutCrown, 33_400_001);
+    assert.equal(bd.totalWithCrown, 51_400_001);
+    assert.equal(bd.totalFixtureOwnerCost, 14_400_000);
+
+    // Before crown stage: performed doctor share excludes separate crown!
+    const preCrownCase: ImplantCase = {
+      id: 'imp-cons-1',
+      patientId: 'pat-c1',
+      patientName: 'زهرا کریمی',
+      toothPalmer: 'UR 6',
+      extraUnits: [
+        { id: 'u2', toothPalmer: 'UR 5', implantSize: '4.0×10', fixtureOwnerCost: 4_800_000 },
+        { id: 'u3', toothPalmer: 'UR 4', implantSize: '4.0×10', fixtureOwnerCost: 4_800_000 },
+      ],
+      doctorName: 'دکتر علی رضایی',
+      brand: 'Biotem',
+      stage: 'surgery',
+      surgeryDateKey: '1405-03-01',
+      healingDateKey: '1405-06-01',
+      impressionDateKey: '1405-07-01',
+      labOrderDateKey: '1405-07-05',
+      deliveryDateKey: '1405-07-20',
+      reminderDaysBefore: 3,
+      consolidatedSessionBilling: true,
+      crownPricedSeparately: true,
+      notes: '',
+      surgeryItems: distributed,
+    };
+    const econPreCrown = computeImplantCaseEconomics(preCrownCase, staff);
+    assert.equal(econPreCrown.totalOwnerFixtureCost, 14_400_000, 'Tampered extraction owner cost must be zeroed');
+    assert.equal(econPreCrown.performedPatientFee, 33_400_001);
+    assert.equal(econPreCrown.pendingPlannedPatientFee, 18_000_000);
+    const expectedPreCrownDocShare = distributed
+      .filter((it) => it.done)
+      .reduce((s, it) => s + Math.round(it.patientFee / 2), 0);
+    assert.equal(econPreCrown.totalDoctorsShare, expectedPreCrownDocShare);
+
+    // When extraction is made FREE (100% discount) & crown stage completes:
+    const completedItems = distributed.map((it) => {
+      if (it.category === 'immediate_extraction') {
+        return { ...it, discountAmount: 2_800_000, patientFee: 0 };
+      }
+      if (it.category === 'prosthetic_stage') {
+        return { ...it, done: true };
+      }
+      return it;
+    });
+    const bdFree = computeImplantPricingBreakdown(completedItems);
+    assert.equal(bdFree.extractionNetFee, 0);
+    assert.equal(bdFree.totalWithCrown, 50_000_001);
+    assert.equal(bdFree.crownDone, true);
+
+    const econPostCrown = computeImplantCaseEconomics(
+      { ...preCrownCase, stage: 'delivered', surgeryItems: completedItems },
+      staff
+    );
+    // Performed: 32,000,001 (package) + 0 (free ext) + 18,000,000 (crown) = 50,000,001; Lab deduction: 6,000,000 -> net 44,000,001
+    const expectedDocShare =
+      distributed
+        .filter((it) => it.category === 'fixture_surgery')
+        .reduce((s, it) => s + Math.round(it.patientFee / 2), 0) +
+      Math.round((18_000_000 - 6_000_000) / 2);
+    assert.equal(econPostCrown.totalDoctorsShare, expectedDocShare);
   });
 
   await test('MD-TC-VISIT-01', 'Full-mouth pre-treatment visit plan keeps planned teeth at 0 debt & 0 doctor share until executed step by step', () => {
@@ -3571,6 +3891,1445 @@ async function main() {
       } else {
         (globalThis as { window?: unknown }).window = prevWin;
       }
+    }
+  });
+
+  await test('MD-TC-UX-01', 'Transactional batch save rolls back created records in reverse order and reports partial rollback failures', async () => {
+    // 1. Happy path preserves creation order
+    const okSaved = await executeBatchWithRollback(
+      ['step-1', 'step-2', 'step-3'],
+      async (item, i) => `${item}:${i}`,
+      async () => {
+        throw new Error('rollback must not run on full success');
+      }
+    );
+    assert.deepEqual(okSaved, ['step-1:0', 'step-2:1', 'step-3:2']);
+
+    // 2. Mid-batch failure rolls back in strict LIFO reverse order
+    const rolledBack: string[] = [];
+    await assert.rejects(
+      () =>
+        executeBatchWithRollback(
+          ['a', 'b', 'c', 'd'],
+          async (item) => {
+            if (item === 'c') throw new Error('network boom on c');
+            return `created-${item}`;
+          },
+          async (created) => {
+            rolledBack.push(created);
+          }
+        ),
+      /network boom on c/
+    );
+    assert.deepEqual(rolledBack, ['created-b', 'created-a']);
+
+    // 3. Rollback failure is surfaced via rollbackFailedCount & createdCount metadata
+    let caughtErr: (Error & { rollbackFailedCount?: number; createdCount?: number }) | null = null;
+    try {
+      await executeBatchWithRollback(
+        ['x', 'y', 'z'],
+        async (item) => {
+          if (item === 'z') throw new Error('save boom on z');
+          return `id-${item}`;
+        },
+        async (created) => {
+          if (created === 'id-y') throw new Error('rollback boom on y');
+        }
+      );
+    } catch (err) {
+      caughtErr = err as Error & { rollbackFailedCount?: number; createdCount?: number };
+    }
+    assert.ok(caughtErr);
+    assert.equal(caughtErr.message, 'save boom on z');
+    assert.equal(caughtErr.createdCount, 2);
+    assert.equal(caughtErr.rollbackFailedCount, 1);
+  });
+
+  await test('MD-TC-UX-02', 'Appointment cancel/no-show reason parser and frequency summary handle standard, custom-note, and legacy records', async () => {
+    assert.equal(parseAppointmentStatusReason('confirmed', 'لغو شده: تست'), null);
+    assert.deepEqual(
+      parseAppointmentStatusReason('cancelled', 'یادداشت قبلی · لغو شده: بیمار انصراف داد - بعداً تماس'),
+      { kind: 'cancelled', reason: 'بیمار انصراف داد' }
+    );
+    assert.deepEqual(
+      parseAppointmentStatusReason('no_show', 'عدم مراجعه: عدم پاسخ تماس · دو بار زنگ زده شد'),
+      { kind: 'no_show', reason: 'عدم پاسخ تماس' }
+    );
+    assert.deepEqual(
+      parseAppointmentStatusReason('cancelled', 'بدون پیشوند استاندارد'),
+      { kind: 'cancelled', reason: 'ثبت‌نشده' }
+    );
+    assert.deepEqual(parseAppointmentStatusReason('no_show', null), {
+      kind: 'no_show',
+      reason: 'ثبت‌نشده',
+    });
+
+    const summary = summarizeCancelReasons([
+      { status: 'confirmed', notes: 'عادی' },
+      { status: 'cancelled', notes: 'لغو شده: سفر' },
+      { status: 'cancelled', notes: 'لغو شده: سفر - برگشت هفته بعد' },
+      { status: 'no_show', notes: 'عدم مراجعه: عدم پاسخ تماس' },
+      { status: 'no_show', notes: 'عدم مراجعه: سفر' },
+      { status: 'cancelled', notes: '' },
+    ]);
+    assert.equal(summary.total, 5);
+    assert.equal(summary.cancelledCount, 3);
+    assert.equal(summary.noShowCount, 2);
+    assert.equal(summary.byReason[0].reason, 'سفر');
+    assert.equal(summary.byReason[0].count, 3);
+    assert.equal(summary.byReason.find((r) => r.reason === 'عدم پاسخ تماس')?.count, 1);
+    assert.equal(summary.byReason.find((r) => r.reason === 'ثبت‌نشده')?.count, 1);
+  });
+
+  await test('MD-TC-UX-03', 'Prescription history enforces per-patient isolation, newest-first order, 50-item cap, malformed JSON resilience, and focus trap wrap math', async () => {
+    const storeMap = new Map<string, string>();
+    const prevWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => storeMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storeMap.set(k, v);
+        },
+      },
+    };
+    try {
+      // Malformed JSON resilience
+      storeMap.set('mina_rx_history_v1_pat-corrupt', '{not-json');
+      assert.deepEqual(readPrescriptionHistory('pat-corrupt'), []);
+
+      // Append 55 records for patient A, 1 for patient B
+      for (let i = 1; i <= 55; i += 1) {
+        appendPrescriptionHistory('pat-a', {
+          id: `rx-${i}`,
+          slipNumber: `RX-${i}`,
+          kind: 'prescription',
+          dateKey: '1405-04-10',
+          doctorName: 'دکتر امیری',
+          drugs: [{ drugName: `دارو ${i}`, quantity: '۱۰', instructions: 'هر ۸ ساعت' }],
+          radiographyOrders: [],
+          createdAtIso: `2026-07-01T10:${String(i % 60).padStart(2, '0')}:00.000Z`,
+        });
+      }
+      appendPrescriptionHistory('pat-b', {
+        id: 'rx-b-1',
+        slipNumber: 'RX-B1',
+        kind: 'certificate',
+        dateKey: '1405-04-10',
+        doctorName: 'دکتر کریمی',
+        drugs: [],
+        radiographyOrders: [],
+        createdAtIso: '2026-07-01T12:00:00.000Z',
+      });
+
+      const listA = readPrescriptionHistory('pat-a');
+      const listB = readPrescriptionHistory('pat-b');
+      assert.equal(listA.length, 50, 'Prescription history must cap at 50 items');
+      assert.equal(listA[0].id, 'rx-55', 'Newest record must appear first');
+      assert.equal(listA[49].id, 'rx-6', 'Oldest 5 records must be evicted');
+      assert.equal(listB.length, 1, 'Patient histories must be strictly isolated');
+      assert.equal(listB[0].id, 'rx-b-1');
+    } finally {
+      if (prevWin === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWin;
+      }
+    }
+
+    // Focus trap index math (Tab / Shift+Tab wrap & empty list)
+    assert.equal(getNextFocusIndex(0, 0, false), -1);
+    assert.equal(getNextFocusIndex(-1, 3, false), 0);
+    assert.equal(getNextFocusIndex(0, 3, false), 1);
+    assert.equal(getNextFocusIndex(2, 3, false), 0);
+    assert.equal(getNextFocusIndex(0, 3, true), 2);
+    assert.equal(getNextFocusIndex(2, 3, true), 1);
+    assert.equal(getNextFocusIndex(-1, 3, true), 2);
+  });
+
+  await test('MD-TC-UX-04', 'securePrefixedId produces collision-free CSPRNG-backed prefixed IDs across 500 consecutive calls', async () => {
+    const seen = new Set<string>();
+    const pattern = /^vp-[0-9a-z]+-[0-9a-z]{10}$/;
+    for (let i = 0; i < 500; i += 1) {
+      const id = securePrefixedId('vp', 10);
+      assert.match(id, pattern);
+      assert.equal(seen.has(id), false, `Duplicate ID generated: ${id}`);
+      seen.add(id);
+    }
+    assert.equal(seen.size, 500);
+  });
+
+  await test('MD-TC-SYNC-01', 'Cross-device sync merge helpers preserve newest Rx entries, union today SMS logs across devices, reset on new day, and merge color tags & implant overrides', async () => {
+    const mergedRx = mergePrescriptionHistories(
+      {
+        'p-1': [
+          {
+            id: 'rx-shared',
+            slipNumber: 'RX-1',
+            kind: 'prescription',
+            dateKey: '1405-04-10',
+            doctorName: 'دکتر الف',
+            drugs: [{ drugName: 'آموکسی‌سیلین', quantity: '۲۰', instructions: 'هر ۸ ساعت' }],
+            radiographyOrders: [],
+            createdAtIso: '2026-07-01T10:00:00.000Z',
+          },
+          {
+            id: 'rx-local-new',
+            slipNumber: 'RX-2',
+            kind: 'certificate',
+            dateKey: '1405-04-11',
+            doctorName: 'دکتر الف',
+            drugs: [],
+            radiographyOrders: [],
+            createdAtIso: '2026-07-02T09:00:00.000Z',
+          },
+        ],
+      },
+      {
+        'p-1': [
+          {
+            id: 'rx-shared',
+            slipNumber: 'RX-1',
+            kind: 'prescription',
+            dateKey: '1405-04-10',
+            doctorName: 'دکتر الف',
+            drugs: [{ drugName: 'آموکسی‌سیلین', quantity: '۲۰', instructions: 'هر ۸ ساعت' }],
+            radiographyOrders: [],
+            createdAtIso: '2026-07-01T10:00:00.000Z',
+          },
+          {
+            id: 'rx-cloud-mid',
+            slipNumber: 'RX-3',
+            kind: 'radiography',
+            dateKey: '1405-04-10',
+            doctorName: 'دکتر ب',
+            drugs: [],
+            radiographyOrders: ['OPG'],
+            createdAtIso: '2026-07-01T14:00:00.000Z',
+          },
+        ],
+      }
+    );
+    assert.deepEqual(
+      mergedRx['p-1'].map((x) => x.id),
+      ['rx-local-new', 'rx-cloud-mid', 'rx-shared']
+    );
+
+    const tags = mergeRecordColorTags(
+      { 'rec-1': 'blue', 'rec-2': 'green' },
+      { 'rec-1': 'rose', 'rec-2': 'none', 'rec-3': 'amber' }
+    );
+    assert.deepEqual(tags, { 'rec-1': 'rose', 'rec-3': 'amber' });
+
+    const smsUnion = mergeSentReminderIds(
+      '1405-04-10',
+      { dateKey: '1405-04-10', ids: ['rem-a', 'rem-b'] },
+      { dateKey: '1405-04-10', ids: ['rem-b', 'rem-c'] }
+    );
+    assert.deepEqual(smsUnion.ids.sort(), ['rem-a', 'rem-b', 'rem-c']);
+
+    const smsNextDay = mergeSentReminderIds(
+      '1405-04-11',
+      { dateKey: '1405-04-10', ids: ['rem-old'] },
+      { dateKey: '1405-04-11', ids: ['rem-new'] }
+    );
+    assert.deepEqual(smsNextDay, { dateKey: '1405-04-11', ids: ['rem-new'] });
+
+    const overrides = mergeImplantAdjunctOverrides(
+      { 'adj-bone': { defaultPatientFee: 5_000_000 }, 'adj-mem': { defaultPatientFee: 3_000_000 } },
+      { 'adj-bone': { defaultPatientFee: 6_200_000, defaultLabCost: 0 } }
+    );
+    assert.equal(overrides['adj-bone'].defaultPatientFee, 6_200_000);
+    assert.equal(overrides['adj-mem'].defaultPatientFee, 3_000_000);
+  });
+
+  await test('MD-TC-PORTAL-01', 'Patient intake draft survives simulated reload, tolerates corrupt JSON, clears on submit, and copyTextSafely handles blocked clipboard gracefully', async () => {
+    const storeMap = new Map<string, string>();
+    const prevWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => storeMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storeMap.set(k, v);
+        },
+        removeItem: (k: string) => {
+          storeMap.delete(k);
+        },
+      },
+    };
+    try {
+      storeMap.set('mina_intake_draft_v1_tok-bad', '{corrupt');
+      assert.equal(readIntakePortalDraft('tok-bad'), null);
+
+      saveIntakePortalDraft('tok-human-1', {
+        fullName: 'سارا محمدی',
+        phone: '09121234567',
+        idType: 'iranian',
+        nationalId: '0012345679',
+        gender: 'female',
+        birthYear: '1372',
+        secondaryPhone: '',
+        address: 'تهران',
+        baseInsurer: 'تامین اجتماعی',
+        supplementaryInsurer: 'آسیا',
+        policyNumber: '9988',
+        checklist: { hypertension: true },
+        allergiesText: 'پنی‌سیلین',
+        medications: 'لوزارتان',
+        chiefComplaint: 'درد آسیاب بالا',
+        savedAtIso: '2026-07-01T10:00:00.000Z',
+      });
+      const restored = readIntakePortalDraft('tok-human-1');
+      assert.ok(restored);
+      assert.equal(restored.fullName, 'سارا محمدی');
+      assert.equal(restored.allergiesText, 'پنی‌سیلین');
+      assert.equal(restored.checklist.hypertension, true);
+
+      clearIntakePortalDraft('tok-human-1');
+      assert.equal(readIntakePortalDraft('tok-human-1'), null);
+    } finally {
+      if (prevWin === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWin;
+      }
+    }
+
+    assert.equal(await copyTextSafely(''), false);
+    assert.equal(await copyTextSafely('https://minadental.local/book'), false);
+  });
+
+  await test('MD-TC-INV-01', 'Inventory rollback reports explicit manual reconciliation warning on double failure, and source scan finds zero silent rollbacks or Math.random backup IDs', async () => {
+    const cleanOutcome = await rollbackInventoryWriteWithAlert(async () => {});
+    assert.equal(cleanOutcome.rollbackFailed, false);
+    assert.ok(cleanOutcome.userMessage.includes('برگردانده شد'));
+
+    const doubleFailOutcome = await rollbackInventoryWriteWithAlert(async () => {
+      throw new Error('rollback DB down');
+    });
+    assert.equal(doubleFailOutcome.rollbackFailed, true);
+    assert.ok(doubleFailOutcome.userMessage.includes('تطبیق دهید'));
+
+    const invSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/InventoryMessagesMarketingAI.tsx'),
+      'utf8'
+    );
+    assert.equal(
+      invSrc.includes('.catch(() => undefined)'),
+      false,
+      'Inventory rollback must never silently swallow rollback failure'
+    );
+
+    const ctxSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/context/ClinicContext.tsx'),
+      'utf8'
+    );
+    assert.equal(
+      ctxSrc.includes('Math.random()'),
+      false,
+      'ClinicContext must use securePrefixedId instead of Math.random()'
+    );
+  });
+
+  await test('MD-TC-HTTP-09', 'Live PostgreSQL Rx history persistence survives reload, deduplicates repeated IDs, and preserves securityLock/other prefs untouched', async () => {
+    const beforeRows = await db
+      .select({ reminderPrefsJson: clinics.reminderPrefsJson })
+      .from(clinics)
+      .limit(1);
+    const originalJson = beforeRows[0]?.reminderPrefsJson ?? '{}';
+    const testPatId = '__audit_rx_pat__';
+    try {
+      const saved1 = await appendPatientRxHistorySql({
+        patientId: testPatId,
+        entry: {
+          id: 'rxh-audit-1',
+          slipNumber: 'RX-AUD1',
+          kind: 'prescription',
+          dateKey: '1405-04-10',
+          doctorName: 'دکتر تستی',
+          drugs: [{ drugName: 'ایبوپروفن', quantity: '۱۰', instructions: 'هر ۶ ساعت' }],
+          radiographyOrders: [],
+          createdAtIso: '2026-07-01T10:00:00.000Z',
+        },
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.equal(saved1.length, 1);
+
+      // Re-appending same ID must deduplicate idempotently
+      const savedDup = await appendPatientRxHistorySql({
+        patientId: testPatId,
+        entry: {
+          id: 'rxh-audit-1',
+          slipNumber: 'RX-AUD1',
+          kind: 'prescription',
+          dateKey: '1405-04-10',
+          doctorName: 'دکتر تستی',
+          drugs: [{ drugName: 'ایبوپروفن', quantity: '۱۰', instructions: 'هر ۶ ساعت' }],
+          radiographyOrders: [],
+          createdAtIso: '2026-07-01T10:00:00.000Z',
+        },
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.equal(savedDup.length, 1);
+
+      const loaded = await listPatientRxHistorySql(testPatId);
+      assert.equal(loaded.length, 1);
+      assert.equal(String(loaded[0].slipNumber), 'RX-AUD1');
+
+      // Verify securityLock was preserved untouched
+      const afterRows = await db
+        .select({ reminderPrefsJson: clinics.reminderPrefsJson })
+        .from(clinics)
+        .limit(1);
+      const beforeObj = JSON.parse(originalJson || '{}') as Record<string, unknown>;
+      const afterObj = JSON.parse(afterRows[0]?.reminderPrefsJson || '{}') as Record<string, unknown>;
+      assert.deepEqual(afterObj.securityLock, beforeObj.securityLock);
+    } finally {
+      if (beforeRows[0]) {
+        await db.update(clinics).set({ reminderPrefsJson: originalJson });
+      }
+    }
+  });
+
+  await test('MD-TC-SYNC-02', 'Live PostgreSQL sync for recordColorTags (set/override/clear/allowlist) and sentReminderLog (union/day-reset) preserves securityLock & rxHistory', async () => {
+    const beforeRows = await db
+      .select({ reminderPrefsJson: clinics.reminderPrefsJson })
+      .from(clinics)
+      .limit(1);
+    const originalJson = beforeRows[0]?.reminderPrefsJson ?? '{}';
+    const beforeObj = JSON.parse(originalJson || '{}') as Record<string, unknown>;
+    const testRecordId = '__audit_color_rec__';
+    try {
+      const tags1 = await setRecordColorTagSql({
+        recordId: testRecordId,
+        tagId: 'rose',
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.equal(tags1[testRecordId], 'rose');
+
+      const tags2 = await setRecordColorTagSql({
+        recordId: testRecordId,
+        tagId: 'blue',
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.equal(tags2[testRecordId], 'blue');
+
+      const tags3 = await setRecordColorTagSql({
+        recordId: testRecordId,
+        tagId: 'none',
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.equal(tags3[testRecordId], undefined);
+
+      // Invalid tagId and prototype keys must be rejected
+      await assert.rejects(
+        () =>
+          setRecordColorTagSql({
+            recordId: testRecordId,
+            tagId: 'invalid_neon',
+            actorUid: 'staff:st-admin',
+            actorEmail: 'audit@minadental.local',
+          }),
+        /INVALID_COLOR_TAG_ID/
+      );
+      await assert.rejects(
+        () =>
+          setRecordColorTagSql({
+            recordId: '__proto__',
+            tagId: 'rose',
+            actorUid: 'staff:st-admin',
+            actorEmail: 'audit@minadental.local',
+          }),
+        /INVALID_COLOR_TAG_RECORD_ID/
+      );
+
+      // Same-day union across two devices
+      const day1 = await recordSentReminderIdsSql({
+        dateKey: '1405-05-01',
+        ids: ['rem-a', 'rem-b'],
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.ok(day1.ids.includes('rem-a') && day1.ids.includes('rem-b'));
+
+      const day1Union = await recordSentReminderIdsSql({
+        dateKey: '1405-05-01',
+        ids: ['rem-b', 'rem-c'],
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.equal(day1Union.ids.filter((x) => x === 'rem-b').length, 1);
+      assert.ok(day1Union.ids.includes('rem-a') && day1Union.ids.includes('rem-c'));
+
+      // Next day resets automatically
+      const day2 = await recordSentReminderIdsSql({
+        dateKey: '1405-05-02',
+        ids: ['rem-d'],
+        actorUid: 'staff:st-admin',
+        actorEmail: 'audit@minadental.local',
+      });
+      assert.deepEqual(day2.ids, ['rem-d']);
+
+      await assert.rejects(
+        () =>
+          recordSentReminderIdsSql({
+            dateKey: 'not-a-date',
+            ids: ['rem-x'],
+            actorUid: 'staff:st-admin',
+            actorEmail: 'audit@minadental.local',
+          }),
+        /INVALID_SENT_REMINDER_DATE_KEY/
+      );
+
+      const afterRows = await db
+        .select({ reminderPrefsJson: clinics.reminderPrefsJson })
+        .from(clinics)
+        .limit(1);
+      const afterObj = JSON.parse(afterRows[0]?.reminderPrefsJson || '{}') as Record<string, unknown>;
+      assert.deepEqual(afterObj.securityLock, beforeObj.securityLock);
+      assert.deepEqual(afterObj.rxHistoryByPatient, beforeObj.rxHistoryByPatient);
+    } finally {
+      if (beforeRows[0]) {
+        await db.update(clinics).set({ reminderPrefsJson: originalJson });
+      }
+    }
+  });
+
+  await test('MD-TC-UX-05', 'Round-4 contracts: zero raw navigator.clipboard outside clipboard.ts, portal/AI/lab/finance submit locks, Rx reprint/renew & aria-expanded', () => {
+    const srcRoot = path.join(process.cwd(), 'src');
+    const rawClipboardHits: string[] = [];
+    const walk = (dir: string) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx)$/.test(ent.name) && !full.endsWith(path.join('utils', 'clipboard.ts'))) {
+          const content = fs.readFileSync(full, 'utf8');
+          if (content.includes('navigator.clipboard')) {
+            rawClipboardHits.push(path.relative(process.cwd(), full));
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    assert.deepEqual(rawClipboardHits, [], `Raw navigator.clipboard found in: ${rawClipboardHits.join(', ')}`);
+
+    const consentSrc = fs.readFileSync(path.join(srcRoot, 'components/PatientConsentPortal.tsx'), 'utf8');
+    assert.ok(consentSrc.includes('submitLockRef'));
+    assert.ok(consentSrc.includes('role="alert" aria-live="assertive"'));
+
+    const courierSrc = fs.readFileSync(path.join(srcRoot, 'components/PublicCourierQrPortal.tsx'), 'utf8');
+    assert.ok(courierSrc.includes('submitLockRef'));
+    assert.ok(courierSrc.includes('role="alert" aria-live="assertive"'));
+
+    const aiSrc = fs.readFileSync(path.join(srcRoot, 'components/AIAgentWorkspace.tsx'), 'utf8');
+    assert.ok(aiSrc.includes('actionLockRef'));
+    assert.ok(aiSrc.includes("role={turn.error ? 'alert' : undefined}"));
+
+    const finSrc = fs.readFileSync(path.join(srcRoot, 'modules/FinanceAndRemindersModule.tsx'), 'utf8');
+    assert.ok(finSrc.includes('sayadiSaveLockRef'));
+
+    const labSrc = fs.readFileSync(path.join(srcRoot, 'modules/LabAndImplantModule.tsx'), 'utf8');
+    for (const refName of [
+      'sessionPayLockRef',
+      'stageMoveLockRef',
+      'remakeLockRef',
+      'labSettleLockRef',
+      'implantSaveLockRef',
+      'confirmOnClose={Boolean(labSettleTarget)}',
+    ]) {
+      assert.ok(labSrc.includes(refName), `Missing ${refName} in LabAndImplantModule.tsx`);
+    }
+
+    const rxSrc = fs.readFileSync(path.join(srcRoot, 'components/PatientPrescriptionTab.tsx'), 'utf8');
+    assert.ok(rxSrc.includes('aria-expanded={historyOpen}'));
+    assert.ok(rxSrc.includes('showAllHistory'));
+    assert.ok(rxSrc.includes('چاپ مجدد'));
+    assert.ok(rxSrc.includes('تمدید / کپی در نسخه'));
+
+    const serverSrc = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+    assert.ok(serverSrc.includes("app.post('/api/sql/sync/color-tag', requireAuth"));
+    assert.ok(serverSrc.includes("app.post('/api/sql/sync/sent-reminder', requireAuth"));
+  });
+
+  await test('MD-TC-APT-REAL-01', 'Appointments real Iranian workflow: reschedule/conflict/phone-dedup/block/shift/waitlist-cancel/delete-guard', () => {
+    const existing = [
+      {
+        id: 'apt-r1',
+        patientId: 'pat-1',
+        patientName: 'زهرا محمدی',
+        patientPhone: '09121112233',
+        doctorName: 'دکتر مهدی امیری',
+        unitName: 'یونیت ۱',
+        dateKey: '1405-05-10',
+        time: '10:00',
+        durationMin: 45,
+        status: 'scheduled',
+      },
+      {
+        id: 'apt-r2',
+        patientId: 'pat-2',
+        patientName: 'علی کریمی',
+        patientPhone: '09124445566',
+        doctorName: 'دکتر سارا رضایی',
+        unitName: 'یونیت ۲',
+        dateKey: '1405-05-10',
+        time: '11:00',
+        durationMin: 60,
+        status: 'confirmed',
+      },
+    ];
+
+    // Moving apt-r1 to free slot 12:00 must succeed
+    const moveOk = checkAppointmentDomainRules(
+      { ...existing[0], time: '12:00' },
+      existing
+    );
+    assert.equal(moveOk.ok, true);
+
+    // Moving apt-r1 onto Dr. Sara's chair (unit 2) at 11:15 must fail unit overlap
+    const unitConflict = checkAppointmentDomainRules(
+      { ...existing[0], unitName: 'یونیت ۲', time: '11:15' },
+      existing
+    );
+    assert.equal(unitConflict.ok, false);
+    assert.equal(unitConflict.code, 'CONFLICT_UNIT_OVERLAP');
+
+    // Moving apt-r1 into Dr. Sara's time on unit 1 must fail doctor overlap
+    const docConflict = checkAppointmentDomainRules(
+      { ...existing[0], doctorName: 'دکتر سارا رضایی', time: '11:30' },
+      existing
+    );
+    assert.equal(docConflict.ok, false);
+    assert.equal(docConflict.code, 'CONFLICT_DOCTOR_OVERLAP');
+
+    // New booking on same day with matching phone must fail duplicate patient rule
+    const dupByPhone = checkAppointmentDomainRules(
+      {
+        id: 'apt-r3',
+        patientId: 'pat-new-temp',
+        patientName: 'زهرا م.',
+        patientPhone: '989121112233',
+        doctorName: 'دکتر مهدی امیری',
+        unitName: 'یونیت ۱',
+        dateKey: '1405-05-10',
+        time: '16:00',
+        durationMin: 30,
+        status: 'scheduled',
+      },
+      existing
+    );
+    assert.equal(dupByPhone.ok, false);
+    assert.equal(dupByPhone.code, 'CONFLICT_PATIENT_SAME_DAY');
+
+    // Cancelling a waitlist item must always be permitted even if overlapping
+    const cancelWaitlist = checkAppointmentDomainRules(
+      { ...existing[0], id: 'apt-wl-1', status: 'cancelled' },
+      existing
+    );
+    assert.equal(cancelWaitlist.ok, true);
+
+    // UI contract safeguards in AppointmentsAndCalendarModule
+    const aptSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/AppointmentsAndCalendarModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'rescheduleSaveLockRef',
+      'editSaveLockRef',
+      'rescheduleBlockConflict',
+      'rescheduleShiftStatus',
+      'editBlockConflict',
+      'editShiftStatus',
+      'rescheduleFirstFreeSlot',
+      'rescheduleIsPastTime',
+      'normalizeIranPhoneDigits(editingApt.patientPhone)',
+      'normalizeIranPhoneDigits(reschedulingApt.patientPhone)',
+      'حذف از لیست انتظار (لغو)',
+      'ارسال پیامک اطلاع‌رسانی زمان جدید',
+      "badge: blocked ? 'بلاک'",
+      'void deleteAppointment(a.id).catch',
+    ]) {
+      assert.ok(aptSrc.includes(marker), `Missing appointment safeguard: ${marker}`);
+    }
+  });
+
+  await test('MD-TC-PAT-REAL-01', 'Patients & Treatments Phase-2 real workflow: treatment validation, discount cap, status locks, delete error guards, and error feedback tone', () => {
+    // Reject negative treatment amount
+    const negRes = validateTreatmentDomainRules(
+      {
+        id: 'trt-neg',
+        patientName: 'زهرا محمدی',
+        doctorName: 'دکتر مهدی امیری',
+        title: 'ترمیم کامپوزیت',
+        dateKey: '1405-05-10',
+        basePrice: -1000,
+        discount: 0,
+        labCost: 0,
+        materialCost: 0,
+        otherCost: 0,
+        paidAmount: 0,
+      },
+      { isAdmin: true }
+    );
+    assert.equal(negRes.ok, false);
+
+    // Reject discount exceeding gross total
+    const overDisc = validateTreatmentDomainRules(
+      {
+        id: 'trt-disc',
+        patientName: 'زهرا محمدی',
+        doctorName: 'دکتر مهدی امیری',
+        title: 'ترمیم کامپوزیت',
+        dateKey: '1405-05-10',
+        basePrice: 1000000,
+        discount: 1500000,
+        labCost: 0,
+        materialCost: 0,
+        otherCost: 0,
+        paidAmount: 0,
+      },
+      { isAdmin: true }
+    );
+    assert.equal(overDisc.ok, false);
+
+    // Reject secretary discount exceeding cap (10%)
+    const capFail = validateTreatmentDomainRules(
+      {
+        id: 'trt-cap',
+        patientName: 'زهرا محمدی',
+        doctorName: 'دکتر مهدی امیری',
+        title: 'جرم‌گیری',
+        dateKey: '1405-05-10',
+        basePrice: 2000000,
+        discount: 500000,
+        labCost: 0,
+        materialCost: 0,
+        otherCost: 0,
+        paidAmount: 0,
+      },
+      { isAdmin: false, maxSecretaryDiscountPercent: 10 }
+    );
+    assert.equal(capFail.ok, false);
+
+    // Valid completed treatment with lab cost & partial payment passes
+    const okTrt = validateTreatmentDomainRules(
+      {
+        id: 'trt-ok',
+        patientName: 'زهرا محمدی',
+        doctorName: 'دکتر مهدی امیری',
+        title: 'روکش زیرکونیا',
+        dateKey: '1405-05-10',
+        basePrice: 3000000,
+        discount: 200000,
+        labCost: 500000,
+        materialCost: 0,
+        otherCost: 0,
+        paidAmount: 1000000,
+      },
+      { isAdmin: true }
+    );
+    assert.equal(okTrt.ok, true);
+
+    const patModSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/PatientsAndTreatmentsModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'trtStatusActionLockRef',
+      'feedbackTone',
+      "role={feedbackTone === 'error' ? 'alert' : 'status'}",
+      'setSuccessFeedback',
+      'setErrorFeedback',
+      'void deleteTreatment(t.id).catch',
+    ]) {
+      assert.ok(patModSrc.includes(marker), `Missing Phase-2 safeguard in PatientsAndTreatmentsModule: ${marker}`);
+    }
+
+    const detailSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/PatientDetailSheet.tsx'),
+      'utf8'
+    );
+    assert.ok(detailSrc.includes('await deletePatient(patient.id)'));
+    assert.ok(detailSrc.includes("err instanceof Error && err.message === 'CANCELLED'"));
+  });
+
+  await test('MD-TC-FIN-REAL-01', 'Finance Phase-3 real workflow: Sayadi checks, guarantee isolation, inline action locks, delete error guards & alert tone', () => {
+    // Reject short/invalid Sayadi ID
+    const badSayadi = validateFinancialDomainRules({
+      id: 'fin-s1',
+      kind: 'check',
+      status: 'pending',
+      title: 'چک درمان ریشه',
+      amount: 5000000,
+      dueDateKey: '1405-06-01',
+      sayadiId: '12345',
+      sayadiStatus: 'registered',
+    });
+    assert.equal(badSayadi.ok, false);
+
+    // Reject paid + bounced contradiction
+    const badCombo = validateFinancialDomainRules({
+      id: 'fin-s2',
+      kind: 'check',
+      status: 'paid',
+      title: 'چک ایمپلنت',
+      amount: 10000000,
+      dueDateKey: '1405-06-01',
+      sayadiId: '1234567890123456',
+      sayadiStatus: 'bounced',
+    });
+    assert.equal(badCombo.ok, false);
+
+    // Reject guarantee check marked paid
+    const badGuarantee = validateFinancialDomainRules({
+      id: 'fin-g1',
+      kind: 'guarantee_check',
+      status: 'paid',
+      title: 'چک ضمانت',
+      amount: 20000000,
+      dueDateKey: '1405-06-01',
+    });
+    assert.equal(badGuarantee.ok, false);
+
+    // Accept valid 16-digit Sayadi check
+    const okCheck = validateFinancialDomainRules({
+      id: 'fin-ok',
+      kind: 'check',
+      status: 'pending',
+      title: 'چک روکش',
+      amount: 8000000,
+      dueDateKey: '1405-06-15',
+      sayadiId: '1234567890123456',
+      sayadiStatus: 'registered',
+    });
+    assert.equal(okCheck.ok, true);
+
+    const finSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/FinanceAndRemindersModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'feedbackTone',
+      'setErrorFeedback',
+      'finRowActionLockRef',
+      'guaranteeReturnLockRef',
+      'labMonthSettleLockRef',
+      'batchDocSettleLockRef',
+      "role={feedbackTone === 'error' ? 'alert' : 'status'}",
+      'void deleteFinancial((nextInst ?? f).id).catch',
+      'void deleteFinancial(f.id).catch',
+    ]) {
+      assert.ok(finSrc.includes(marker), `Missing Phase-3 safeguard in FinanceAndRemindersModule: ${marker}`);
+    }
+  });
+
+  await test('MD-TC-LAB-REAL-01', 'Phase-4 lab & implant module enforces domain rules, alert tone feedback, sync/barcode/stage/delete locks and catch guards', () => {
+    // Reject missing patientName or workType
+    assert.equal(validateLabOrderDomainRules({ patientName: '', workType: 'روکش زیرکونیا', cost: 1500000 }).ok, false);
+    assert.equal(validateLabOrderDomainRules({ patientName: 'سارا رضایی', workType: '', cost: 1500000 }).ok, false);
+    // Reject negative or NaN cost
+    assert.equal(validateLabOrderDomainRules({ patientName: 'سارا رضایی', workType: 'روکش زیرکونیا', cost: -1000 }).ok, false);
+    assert.equal(validateLabOrderDomainRules({ patientName: 'سارا رضایی', workType: 'روکش زیرکونیا', cost: Number.NaN }).ok, false);
+    // Reject invalid Jalali date key
+    assert.equal(
+      validateLabOrderDomainRules({
+        patientName: 'سارا رضایی',
+        workType: 'روکش زیرکونیا',
+        cost: 2200000,
+        sendDateKey: '1405-13-01',
+      }).ok,
+      false
+    );
+    // Accept valid lab order
+    assert.equal(
+      validateLabOrderDomainRules({
+        patientName: 'سارا رضایی',
+        workType: 'روکش زیرکونیا ایمپلنت',
+        cost: 2200000,
+        sendDateKey: '1405-06-01',
+        dueDateKey: '1405-06-07',
+      }).ok,
+      true
+    );
+
+    const labSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/LabAndImplantModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'feedbackTone',
+      'setErrorFeedback',
+      'deleteActionLockRef',
+      'implantQuickActionLockRef',
+      'syncLabLockRef',
+      'barcodeCheckoutLockRef',
+      "role={feedbackTone === 'error' ? 'alert' : 'status'}",
+      'ابتدا حداقل یک لابراتوار فعال در بخش لابراتوار ثبت یا انتخاب کنید.',
+      'تغییر مرحله سفارش لابراتوار تکمیل نشد',
+      'ثبت برگشت اصلاح سفارش تکمیل نشد',
+      'حذف سفارش لابراتوار تکمیل نشد',
+      'حذف پرونده ایمپلنت تکمیل نشد',
+      'برگشت فیکسچر به انبار تکمیل نشد',
+    ]) {
+      assert.ok(labSrc.includes(marker), `Missing Phase-4 safeguard in LabAndImplantModule: ${marker}`);
+    }
+    assert.ok(!labSrc.includes('onClick={() => void deleteLabOrder('), 'Unguarded deleteLabOrder button still present');
+    assert.ok(!labSrc.includes('onClick={() => void deleteImplant('), 'Unguarded deleteImplant button still present');
+  });
+
+  await test('MD-TC-INV-REAL-01', 'Phase-5 inventory & messaging module enforces domain rules, zero-stock guard, alert tone, locks, and delete/stocktake/campaign catch guards', () => {
+    // Reject missing item name
+    assert.equal(validateInventoryDomainRules({ name: '', quantity: 5, minQuantity: 2 }).ok, false);
+    // Reject negative quantity / minQuantity
+    assert.equal(validateInventoryDomainRules({ name: 'کامپوزیت A2', quantity: -1, minQuantity: 2 }).ok, false);
+    assert.equal(validateInventoryDomainRules({ name: 'کامپوزیت A2', quantity: 5, minQuantity: -2 }).ok, false);
+    // Reject invalid Jalali expiry date
+    assert.equal(validateInventoryDomainRules({ name: 'لیدوکائین ۲٪', quantity: 10, minQuantity: 3, expiryKey: '1406-13-01' }).ok, false);
+    // Accept valid inventory item
+    assert.equal(validateInventoryDomainRules({ name: 'کامپوزیت نانو A2', quantity: 12, minQuantity: 3, expiryKey: '1407-06-30' }).ok, true);
+
+    const invSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/InventoryMessagesMarketingAI.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'feedbackTone',
+      'setErrorFeedback',
+      'msgSendLockRef',
+      'invRowActionLockRef',
+      'crmDispatchLockRef',
+      'stocktakeLockRef',
+      'unitConfigLockRef',
+      "role={feedbackTone === 'error' ? 'alert' : 'status'}",
+      'امکان کسر بیشتر وجود ندارد',
+      'حذف کالای انبار تکمیل نشد',
+      'ثبت انبارگردانی تکمیل نشد',
+      'حذف پیام تکمیل نشد',
+      'حذف کمپین تکمیل نشد',
+      'حذف سیکل استریل تکمیل نشد',
+    ]) {
+      assert.ok(invSrc.includes(marker), `Missing Phase-5 safeguard in InventoryMessagesMarketingAI: ${marker}`);
+    }
+    assert.ok(!invSrc.includes('onClick={() => void deleteInventory('), 'Unguarded deleteInventory button still present');
+    assert.ok(!invSrc.includes('onClick={() => void deleteMessage('), 'Unguarded deleteMessage button still present');
+  });
+
+  await test('MD-TC-SET-REAL-01', 'Phase-6 settings/backup/staff module and all 6 core modules enforce alert feedback, action locks, catch guards, and zero unguarded inline deletes', () => {
+    const setSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/SettingsBackupStaffModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'feedbackTone',
+      'setErrorFeedback',
+      'staffRowActionLockRef',
+      'confirmActionLockRef',
+      'passSaveLockRef',
+      'archiveRestoreLockRef',
+      "role={feedbackTone === 'error' ? 'alert' : 'status'}",
+      'حذف پرسنل تکمیل نشد',
+      'ذخیره حقوق ماهانه پرسنل تکمیل نشد',
+      'بازگردانی پرونده از بایگانی تکمیل نشد',
+      'اجرای عملیات تأییدشده تکمیل نشد',
+      'ثبت رمز ورود پرسنل تکمیل نشد',
+      'ارتباط با سرور برای ثبت پشتیبان برقرار نشد',
+    ]) {
+      assert.ok(setSrc.includes(marker), `Missing Phase-6 safeguard in SettingsBackupStaffModule: ${marker}`);
+    }
+
+    // Cross-module sweep: zero unguarded `onClick={() => void delete...(` across all core modules
+    const moduleFiles = [
+      'src/modules/AppointmentsAndCalendarModule.tsx',
+      'src/modules/PatientsAndTreatmentsModule.tsx',
+      'src/modules/FinanceAndRemindersModule.tsx',
+      'src/modules/LabAndImplantModule.tsx',
+      'src/modules/InventoryMessagesMarketingAI.tsx',
+      'src/modules/SettingsBackupStaffModule.tsx',
+    ];
+    for (const rel of moduleFiles) {
+      const content = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+      assert.ok(
+        !/onClick=\{\(\)\s*=>\s*void\s+delete\w+\([^)]*\)\s*\}/.test(content),
+        `Found unguarded inline delete handler in ${rel}`
+      );
+    }
+  });
+
+  await test('MD-TC-APT-REAL-02', 'Cycle-2 smart Appointments: alert tone feedback, waitlist replacement conflict/past/lock guards, quick calendar past-time/shift/Sayadi-dup checks, and intraday block conflict warning', () => {
+    const aptSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/AppointmentsAndCalendarModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'feedbackTone',
+      'setErrorFeedback',
+      'waitlistReplaceLockRef',
+      'blockSaveLockRef',
+      "role={feedbackTone === 'error' ? 'alert' : 'status'}",
+      'این بازه زمانی گذشته است',
+      'جایگزینی بیمار لیست انتظار تکمیل نشد',
+      'برای امروز گذشته است',
+      'quickShiftCheck',
+      'این شناسه صیادی قبلاً در سیستم ثبت شده است.',
+      'affectedApts',
+      'نوبت فعال در این ساعت وجود دارد',
+    ]) {
+      assert.ok(aptSrc.includes(marker), `Missing Cycle-2 safeguard in AppointmentsAndCalendarModule: ${marker}`);
+    }
+  });
+
+  await test('MD-TC-PAT-REAL-02', 'Cycle-2 smart Patients & Dossier: unified alert feedback, action lock, guarded handlePayInstallmentStep, guarded quick tooth/lab/implant/reminder mutations, and zero unguarded inline delete buttons across modules and PatientDetailSheet', () => {
+    const sheetSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/PatientDetailSheet.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'sheetActionFeedback',
+      'sheetActionTone',
+      'setSheetError',
+      'dossierActionLockRef',
+      'runDossierAction',
+      "role={sheetActionTone === 'error' ? 'alert' : 'status'}",
+      'ثبت پرداخت قسط تکمیل نشد؛ لطفاً اتصال را بررسی کنید و دوباره تلاش کنید.',
+      'حذف رسید پرداخت انجام نشد',
+      'حذف پرونده ایمپلنت انجام نشد',
+      'حذف یادآور انجام نشد',
+    ]) {
+      assert.ok(sheetSrc.includes(marker), `Missing Cycle-2 safeguard in PatientDetailSheet: ${marker}`);
+    }
+
+    const patSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/PatientsAndTreatmentsModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'quickDossierActionLockRef',
+      'ذخیره وضعیت دندان در نمودار انجام نشد.',
+      'تغییر مرحله سفارش لابراتوار انجام نشد.',
+      'تغییر مرحله ایمپلنت انجام نشد.',
+    ]) {
+      assert.ok(patSrc.includes(marker), `Missing Cycle-2 safeguard in PatientsAndTreatmentsModule: ${marker}`);
+    }
+
+    const unguardedDeleteRe = /onClick=\{\(\)\s*=>\s*void\s+delete\w+\([^)]*\)\s*\}/;
+    const filesToSweep = [
+      'src/components/PatientDetailSheet.tsx',
+      'src/modules/AppointmentsAndCalendarModule.tsx',
+      'src/modules/PatientsAndTreatmentsModule.tsx',
+      'src/modules/FinanceAndRemindersModule.tsx',
+      'src/modules/LabAndImplantModule.tsx',
+      'src/modules/InventoryMessagesMarketingAI.tsx',
+      'src/modules/SettingsBackupStaffModule.tsx',
+    ];
+    for (const relPath of filesToSweep) {
+      const content = fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
+      assert.ok(
+        !unguardedDeleteRe.test(content),
+        `Found unguarded inline delete handler in ${relPath}`
+      );
+    }
+
+    const unguardedVoidRe = /void\s+(delete|upsert|toggle)\w*\(/;
+    const sheetLines = sheetSrc.split('\n');
+    for (let i = 0; i < sheetLines.length; i++) {
+      if (unguardedVoidRe.test(sheetLines[i])) {
+        const ctx = sheetLines.slice(Math.max(0, i - 2), i + 6).join(' ');
+        assert.ok(
+          ctx.includes('runDossierAction') || ctx.includes('.catch'),
+          `Found unguarded inline mutation in PatientDetailSheet line ${i + 1}: ${sheetLines[i].trim()}`
+        );
+      }
+    }
+  });
+
+  await test('MD-TC-FIN-REAL-02', 'Cycle-2 smart Finance: duplicate 16-digit Sayadi ID across create/split/lifecycle, duplicate checkNumber+bank guard, endorse state guard, already-paid installment guard, integer doctor payout check, and zero green error feedback on handlers', () => {
+    const finSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/FinanceAndRemindersModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'این شناسه صیادی قبلاً برای چک فعال دیگری ثبت شده است.',
+      'این شناسه صیادی قبلاً در سیستم ثبت شده است.',
+      'چک دیگری با همین شماره چک و نام بانک قبلاً در سیستم ثبت شده است.',
+      'این قسط قبلاً تسویه شده است.',
+      'قابل خرج‌کرد نیست.',
+      '!Number.isInteger(settleAmount)',
+      'مبلغ تسویه باید عدد صحیح و بزرگ‌تر از صفر باشد.',
+      "setErrorFeedback('ثبت وصول قسط تکمیل نشد. لطفاً دوباره تلاش کنید.');",
+      "setErrorFeedback('لطفاً نام گیرنده یا لابراتوار مقصد چک را وارد کنید.');",
+      "setErrorFeedback('چک خرج شد ولی همگام‌سازی وضعیت پرداخت لابراتوار انجام نشد.');",
+      "setErrorFeedback('ثبت خرج‌کرد چک تکمیل نشد. لطفاً دوباره تلاش کنید.');",
+      "setErrorFeedback('سفارش لابراتواری برای صدور صورت‌حساب ثبت نشده است.');",
+      "setErrorFeedback('ثبت تسویه پزشک تکمیل نشد. لطفاً دوباره تلاش کنید.');",
+      "setErrorFeedback('لطفاً عنوان، بخش و اولویت یادآوری را انتخاب کنید.');",
+      "setErrorFeedback('این یادآوری همین لحظه ثبت شده است.');",
+      "setErrorFeedback('ثبت یادآوری تکمیل نشد. لطفاً دوباره تلاش کنید.');",
+    ]) {
+      assert.ok(finSrc.includes(marker), `Missing Cycle-2 safeguard in FinanceAndRemindersModule: ${marker}`);
+    }
+  });
+
+  await test('MD-TC-LAB-REAL-02', 'Cycle-2 smart Lab & Implant: expired fixture safety block, scanned expiry persistence, duplicate Sayadi/checkNumber & integer checks on implant payments, lock+catch on handleClearImplantFinancialItem, remake due-date check, and lab double-settlement guard', () => {
+    const labSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/LabAndImplantModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'const effectiveExpiry = scanRes.expiryDateKey || matchedInv?.expiryKey;',
+      'فیکسچر اسکن‌شده منقضی شده است',
+      'expiryKey: scanRes.expiryDateKey || addDaysToJalaliKey(today, 730),',
+      '!Number.isInteger(sessionPayAmount)',
+      'این شناسه صیادی قبلاً برای چک فعال دیگری ثبت شده است.',
+      'چک دیگری با همین شماره چک و نام بانک قبلاً در سیستم ثبت شده است.',
+      'این مورد مالی قبلاً تسویه شده است.',
+      'ثبت وصول و همگام‌سازی مالی ایمپلنت تکمیل نشد. لطفاً دوباره تلاش کنید.',
+      'تاریخ تحویل جدید برگشت اصلاح نمی‌تواند قبل از امروز باشد.',
+      'این سفارش لابراتوار قبلاً تسویه شده است.',
+    ]) {
+      assert.ok(labSrc.includes(marker), `Missing Cycle-2 safeguard in LabAndImplantModule: ${marker}`);
+    }
+  });
+
+  await test('MD-TC-INV-REAL-02', 'Cycle-2 smart Inventory & Messaging: autoclave duplicate-cycle & failed-sterilization alert, unit transfer integer & source stock cap, duplicate barcode check, barcode checkout/restock expiry & zero-stock blocks with lock, PO receive lock+catch, SMS phone check, and CRM empty-body guard', () => {
+    const invSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/InventoryMessagesMarketingAI.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'در همین تاریخ برای «${resolvedDevice}» قبلاً ثبت شده است.',
+      'هشدار کنترل عفونت: سیکل',
+      '!Number.isInteger(txQty)',
+      'بیش از موجودی فعلی در',
+      'این بارکد قبلاً برای کالای دیگری در انبار ثبت شده است.',
+      'const effectiveExpiry = res.expiryDateKey || existing?.expiryKey;',
+      'کالای اسکن‌شده منقضی شده است',
+      'امکان ثبت خروجی بارکد وجود ندارد.',
+      'expiryKey: res.expiryDateKey || addDaysToJalaliKey(today, 730),',
+      'شماره تماس گیرنده معتبر نیست',
+      'دریافت سفارش خرید و ورود به انبار تکمیل نشد. لطفاً دوباره تلاش کنید.',
+      'متن پیامک کمپین نمی‌تواند خالی باشد.',
+    ]) {
+      assert.ok(invSrc.includes(marker), `Missing Cycle-2 safeguard in InventoryMessagesMarketingAI: ${marker}`);
+    }
+  });
+
+  await test('MD-TC-SET-REAL-02', 'Cycle-2 smart Settings & Backup: guarded tariff delete, guarded catalog/auto-backup/public-booking updates, and online booking workStartTime < workEndTime validation', () => {
+    const setSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/SettingsBackupStaffModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'settingsActionLockRef',
+      'runSettingsAction',
+      'حذف تعرفه انجام نشد؛ قفل رمز مدیر یا دسترسی را بررسی کنید.',
+      'تغییر تنظیم پشتیبان‌گیری خودکار ذخیره نشد.',
+      'ساعت شروع کار رزرو آنلاین باید قبل از ساعت پایان کار باشد.',
+      'ساعت پایان کار رزرو آنلاین باید بعد از ساعت شروع کار باشد.',
+      'ذخیره افق رزرو آنلاین انجام نشد.',
+    ]) {
+      assert.ok(setSrc.includes(marker), `Missing Cycle-2 safeguard in SettingsBackupStaffModule: ${marker}`);
+    }
+  });
+
+  await test('MD-TC-APT-CARD-01', 'Appointment card & MinaCard geometry: zero duplicate Call/SMS icons or Lab/Implant buttons in expanded drawer, stacked Slot-1 name+fileNumber for full mobile name width, and responsive 2x2 mobile quick-module strip', () => {
+    const cardSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/UnifiedRecordCard.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      cardSrc.includes('grid-cols-2 sm:grid-cols-4 gap-1.5'),
+      'UnifiedRecordCard quick-module strip must use responsive 2x2 mobile grid to prevent Persian label truncation'
+    );
+    assert.ok(
+      cardSrc.includes('flex-col justify-center items-start'),
+      'UnifiedRecordCard Slot 1 must stack patient name and file number vertically inside fixed 44px row for full mobile name width'
+    );
+
+    const aptSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/AppointmentsAndCalendarModule.tsx'),
+      'utf8'
+    );
+    const cardStart = aptSrc.indexOf('moduleId="appointments"');
+    const cardEnd = aptSrc.indexOf('</MinaCard>', cardStart);
+    assert.ok(cardStart > 0 && cardEnd > cardStart, 'Appointment MinaCard block must exist');
+    const cardBlock = aptSrc.slice(cardStart, cardEnd);
+    assert.ok(
+      !cardBlock.includes('<Phone ') && !cardBlock.includes('<MessageSquareText '),
+      'Expanded appointment card must NOT render duplicate Phone or MessageSquareText icons (already fixed in MinaCard Slot 2)'
+    );
+    assert.ok(
+      cardBlock.includes('grid-cols-[minmax(0,1fr)_44px]') &&
+        cardBlock.includes('grid-cols-2 sm:grid-cols-4 gap-1.5'),
+      'Expanded appointment card must use fixed 2-slot primary row and fixed 2x2/4-col non-duplicated action grid'
+    );
+  });
+
+  await test('MD-TC-FINAL-SWEEP-01', 'Repo-wide final polish: zero unguarded inline delete buttons across src/**/*.tsx, zero duplicate patient Call/SMS buttons inside MinaCard drawers, and guarded async handlers in finance/reminder/implant sub-panels', () => {
+    const walkTsx = (dir: string, acc: string[] = []): string[] => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walkTsx(full, acc);
+        else if (full.endsWith('.tsx')) acc.push(full);
+      }
+      return acc;
+    };
+
+    const tsxFiles = walkTsx(path.join(process.cwd(), 'src'));
+    assert.ok(tsxFiles.length > 20, 'Expected full src TSX file tree');
+    for (const filePath of tsxFiles) {
+      const content = fs.readFileSync(filePath, 'utf8');
+      const unguarded = content.match(/onClick=\{\(\)\s*=>\s*void\s+delete[A-Z]\w*\([^)]*\)\s*\}/g);
+      assert.equal(
+        unguarded,
+        null,
+        `Found unguarded inline delete handler in ${path.relative(process.cwd(), filePath)}: ${JSON.stringify(unguarded)}`
+      );
+    }
+
+    // Zero duplicate patient Call/SMS icons inside MinaCard drawers across finance, reminders, patients, lab & implant
+    for (const relPath of [
+      'src/modules/finance/FinanceDebtorsPanel.tsx',
+      'src/modules/finance/RemindersListPanel.tsx',
+      'src/modules/PatientsAndTreatmentsModule.tsx',
+    ]) {
+      const src = fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
+      const start = src.indexOf('<MinaCard');
+      const end = src.indexOf('</MinaCard>', start);
+      assert.ok(start >= 0 && end > start, `MinaCard block must exist in ${relPath}`);
+      const block = src.slice(start, end);
+      assert.ok(
+        !block.includes('<Phone ') && !block.includes('<MessageSquareText '),
+        `Duplicate Phone or MessageSquareText icon inside MinaCard in ${relPath}`
+      );
+    }
+
+    const labSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/LabAndImplantModule.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      !labSrc.includes('<MessageSquareText ') && !labSrc.includes('buildTelHref(pat.phone)'),
+      'LabAndImplantModule MinaCard drawers must not duplicate patient Call or Smart SMS buttons'
+    );
+
+    // Verify guarded lock + error handling in all secondary sub-panels
+    const subPanelChecks: Array<[string, string[]]> = [
+      ['src/components/FinanceExtendedTabs.tsx', ['handleDeleteFinancialRecord', 'deleteLockRef', 'onErrorFeedback']],
+      ['src/components/PosTransfersTab.tsx', ['handleDeletePosFinancial', 'deleteLockRef', 'onErrorFeedback']],
+      ['src/components/FullMouthVisitPlannerSheet.tsx', ['handleDeleteRoadmapItem', 'deleteLockRef']],
+      ['src/modules/finance/RemindersListPanel.tsx', ['reminderActionLockRef', 'onErrorFeedback']],
+      ['src/modules/finance/ReminderActionSheets.tsx', ['snoozeLockRef', 'handleSnooze', 'onErrorFeedback']],
+      ['src/modules/finance/RemindersArchiveAndSettingsPanel.tsx', ['archiveActionLockRef', 'settingsActionLockRef', 'onErrorFeedback']],
+      ['src/modules/lab/ImplantSubTabs.tsx', ['spActionLockRef', 'spActionError', 'role="alert"']],
+    ];
+    for (const [relPath, markers] of subPanelChecks) {
+      const src = fs.readFileSync(path.join(process.cwd(), relPath), 'utf8');
+      for (const marker of markers) {
+        assert.ok(src.includes(marker), `Missing final-polish safeguard "${marker}" in ${relPath}`);
+      }
+    }
+  });
+
+  await test('MD-TC-IRAN-FLOW-01', 'Real Iranian clinic end-to-end workflow upgrades: compound Persian first names, appointment revert/conflict-checked restore/rebook-next-session, finance & dossier check revert-to-pending, lab previous-stage revert, and guarded dossier/suture mutations', () => {
+    const aptSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/AppointmentsAndCalendarModule.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      !aptSrc.includes("endsWith(' ')"),
+      'Compound Persian first names (e.g. سید علی / امیر حسین) must not hijack Space key'
+    );
+    for (const marker of [
+      'handleRevertOrRestoreAppointmentStatus',
+      'برگشت مرحله به «',
+      'بازگردانی نوبت به «رزرو شده»',
+      'رزرو جلسه بعدی برای همین بیمار',
+      'nextStatusAfterReschedule',
+    ]) {
+      assert.ok(aptSrc.includes(marker), `Missing real Iranian workflow control "${marker}" in AppointmentsAndCalendarModule`);
+    }
+
+    const dossierSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/PatientDetailSheet.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'برگشت وضعیت چک به «در جریان»',
+      'برگشت وضعیت سفته به «در جریان»',
+      'ثبت پرداخت انجام نشد؛ دسترسی یا ارتباط سرور را بررسی کنید.',
+      'ثبت چک انجام نشد؛ دسترسی یا ارتباط سرور را بررسی کنید.',
+      'ثبت سفته انجام نشد؛ دسترسی یا ارتباط سرور را بررسی کنید.',
+      'ثبت سفارش لابراتوار انجام نشد؛ دسترسی یا ارتباط سرور را بررسی کنید.',
+      'ثبت یادآور انجام نشد؛ دسترسی یا ارتباط سرور را بررسی کنید.',
+    ]) {
+      assert.ok(dossierSrc.includes(marker), `Missing dossier safeguard "${marker}" in PatientDetailSheet`);
+    }
+
+    const finSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/FinanceAndRemindersModule.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      (finSrc.match(/برگشت به در جریان/g) || []).length >= 2,
+      'Finance checks/promissory notes must offer 1-tap revert-to-pending in both monthly and card views'
+    );
+
+    const labSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/LabAndImplantModule.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      labSrc.includes('openStageMoveVerification(l, curSubIdx - 1)') &&
+        labSrc.includes('تغییر وضعیت کشیدن بخیه تکمیل نشد.'),
+      'Lab orders must provide 1-tap previous-stage revert and Implant suture toggle must be guarded'
+    );
+
+    const pwaSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/PWAInstall.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      pwaSrc.includes('fixed bottom-24 inset-x-3 z-[40]') && !pwaSrc.includes('fixed bottom-24 inset-x-3 z-[65]'),
+      'Non-blocking PWA install banner must stay at z-[40] below active module overlays (z-[45]) and GlassSheet modals (z-[55])'
+    );
+
+    const sheetSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/GlassBottomSheet.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      !sheetSrc.includes('{footer && compactTyping') && !sheetSrc.includes('{footer && !compactTyping'),
+      'GlassBottomSheet must keep {footer} in one stable pinned container so tapping Save while typing never unmounts the button mid-click'
+    );
+
+    const kbSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/hooks/useMobileKeyboard.ts'),
+      'utf8'
+    );
+    assert.ok(
+      kbSrc.includes('if (!targetEditable)'),
+      'useMobileKeyboard must defer keyboard-close layout recompute when focusin shifts from an input to a button'
+    );
+  });
+
+  await test(
+    'MD-TC-MULTI-SESSION-01',
+    'Multi-session clinical protocols (Endo/Implant/Crown/Ortho/Custom), block/shift/conflict intelligence, per-session overrides & mandatory (*) form UX',
+    async () => {
+    assert.equal(CLINICAL_MULTI_SESSION_PROTOCOLS.length, 5, 'Must define all 5 clinical multi-session protocols');
+    assert.equal(inferRecommendedProtocolForReason('عصب‌کشی دندان ۶'), 'endo_crown');
+    assert.equal(inferRecommendedProtocolForReason('کاشت ایمپلنت'), 'implant_full');
+    assert.equal(inferRecommendedProtocolForReason('روکش زیرکونیا'), 'prosthesis_crown');
+    assert.equal(inferRecommendedProtocolForReason('ارتودنسی ثابت'), 'ortho_monthly');
+    assert.equal(inferRecommendedProtocolForReason('جرم‌گیری'), 'custom_interval');
+
+    const standardSlots = ['09:00', '10:00', '11:00', '13:00', '14:00', '16:00', '17:00'];
+    const baseInput = {
+      baseDateKey: '1405-02-05',
+      baseTime: '13:00',
+      baseDurationMin: 45,
+      baseReason: 'عصب‌کشی',
+      recurringCount: 4,
+      recurringIntervalDays: 7,
+      extraAddedSessions: 0,
+      allowHolidayOverride: false,
+      doctorName: 'دکتر مریم احمدی',
+      unitName: 'یونیت ۱',
+      patientId: 'pat-multi-1',
+      patientName: 'سارا محمدی',
+      patientPhone: '09120001122',
+      appointments: [] as any[],
+      intradayBlocks: [
+        {
+          id: 'blk-lunch',
+          dateKey: '1405-02-12',
+          doctorName: '',
+          startTime: '13:00',
+          endTime: '14:00',
+          reason: 'نهار',
+        },
+      ],
+      doctorShifts: [],
+      clinicUnitOptions: ['یونیت ۱', 'یونیت ۲'],
+      standardSlots,
+      overrides: {},
+    };
+
+    // 1. Endo-to-Crown 4-session protocol with intraday lunch block avoidance on session 2 (1405-02-12)
+    const endoPlan = buildMultiSessionPlan({ ...baseInput, protocolId: 'endo_crown' });
+    assert.equal(endoPlan.length, 4, 'Endo-to-Crown protocol must generate 4 clinical sessions');
+    assert.equal(new Set(endoPlan.map((s) => s.dateKey)).size, 4, 'All 4 sessions must have strictly distinct dates');
+    assert.equal(endoPlan[1].shiftedTime, true, 'Session 2 must auto-shift away from intraday lunch block 13:00-14:00');
+    assert.notEqual(endoPlan[1].time, '13:00', 'Shifted session 2 must not stay at blocked 13:00');
+    assert.equal(endoPlan[1].hasBlockConflict, false, 'Shifted session 2 must have zero block conflict');
+
+    // 2. Implant 5-session full protocol
+    const implantPlan = buildMultiSessionPlan({ ...baseInput, protocolId: 'implant_full', baseReason: 'کاشت ایمپلنت' });
+    assert.equal(implantPlan.length, 5, 'Implant full protocol must generate 5 clinical stages');
+    assert.ok(implantPlan.some((s) => s.title.includes('بخیه')), 'Implant protocol must include suture removal stage');
+    assert.ok(implantPlan.some((s) => s.title.includes('هیلینگ')), 'Implant protocol must include healing stage');
+
+    // 3. Same-day patient duplicate detection on future session
+    const dupDate = endoPlan[2].dateKey;
+    const dupPlan = buildMultiSessionPlan({
+      ...baseInput,
+      protocolId: 'endo_crown',
+      appointments: [
+        {
+          id: 'apt-existing',
+          patientId: 'pat-multi-1',
+          patientName: 'سارا محمدی',
+          patientPhone: '09120001122',
+          doctorName: 'دکتر دیگر',
+          unitName: 'یونیت ۲',
+          dateKey: dupDate,
+          time: '16:00',
+          durationMin: 30,
+          reason: 'معاینه',
+          status: 'scheduled',
+          estimatedCost: 0,
+          reminderDaysBefore: 1,
+          notes: '',
+        },
+      ],
+    });
+    assert.equal(dupPlan[2].hasPatientSameDayConflict, true, 'Must flag same-day patient conflict on future session');
+    assert.equal(dupPlan[2].patientConflictTime, '16:00');
+
+    // 4. Manual overrides: custom title, custom time, remove session, add extra session
+    const ovPlan = buildMultiSessionPlan({
+      ...baseInput,
+      protocolId: 'prosthesis_crown',
+      extraAddedSessions: 1,
+      overrides: {
+        'prosthesis_crown-1': { title: 'پروو لمینت ویژه', time: '16:00' },
+        'prosthesis_crown-2': { removed: true },
+      },
+    });
+    assert.equal(ovPlan.length, 3, '3-session crown + 1 extra - 1 removed = 3 sessions');
+    assert.equal(ovPlan[1].title, 'پروو لمینت ویژه');
+    assert.equal(ovPlan[1].time, '16:00');
+
+    // 5. UI & mandatory (*) contracts in AppointmentsAndCalendarModule
+    const aptSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/modules/AppointmentsAndCalendarModule.tsx'),
+      'utf8'
+    );
+    for (const marker of [
+      'برنامه چندجلسه‌ای درمان (اختیاری)',
+      'پیشنهاد سریع ساعت آزاد',
+      'فیلدهای الزامی (*):',
+      'شماره موبایل <span className="text-rose-500 font-black">*</span>',
+      'عنوان دلخواه نوبت <span className="text-rose-500 font-black">*</span>',
+      'ساعت <span className="text-rose-500 font-black">*</span>',
+      'تاریخ مسدودی',
+    ]) {
+      assert.ok(aptSrc.includes(marker), `Missing Phase-1 smart booking UX marker: ${marker}`);
     }
   });
 

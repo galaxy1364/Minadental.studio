@@ -5,6 +5,7 @@ import { ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { triggerHaptic } from '../utils/haptics';
 import { advanceToNextEmptyControl } from '../utils/formAutoAdvance';
+import { FOCUSABLE_ELEMENT_SELECTOR, getNextFocusIndex } from '../utils/formSafeguards';
 
 // Reference-counted modal stack so nested sheets never unlock body scroll early
 // and Escape / auto-advance only act on the topmost active sheet.
@@ -53,8 +54,13 @@ interface GlassBottomSheetProps {
   headerExtra?: React.ReactNode;
   maxWidthClass?: string;
   fullHeightMobile?: boolean;
+  /** Wrap content snugly instead of stretching to 94% height (ideal for concise stacked popups) */
+  compactHeight?: boolean;
   /** 0 = primary sheet (z-55), 1 = stacked sub-sheet on top (z-75), 2 = deep nested editor (z-95) */
   stackLevel?: 0 | 1 | 2;
+  /** Ask inline confirmation before closing via backdrop, X/Back, or Escape (prevents accidental draft loss) */
+  confirmOnClose?: boolean;
+  confirmCloseMessage?: string;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -76,7 +82,10 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   headerExtra,
   maxWidthClass = 'max-w-3xl',
   fullHeightMobile = true,
+  compactHeight = false,
   stackLevel = 0,
+  confirmOnClose = false,
+  confirmCloseMessage = 'تغییرات ذخیره نشده‌اند. می‌خواهید فرم بسته شود؟',
   footer,
   children,
 }) => {
@@ -84,9 +93,29 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
   const { isMobile, isKeyboardOpen, viewportHeight, viewportTop } = useMobileKeyboard();
   const isStacked = stackLevel > 0;
   const [topmost, setTopmost] = useState(false);
+  const [pendingCloseConfirm, setPendingCloseConfirm] = useState(false);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const confirmOnCloseRef = useRef(confirmOnClose);
+  confirmOnCloseRef.current = confirmOnClose;
+  const dialogContainerRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusedRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) setPendingCloseConfirm(false);
+  }, [open]);
+
+  const requestSafeClose = () => {
+    if (confirmOnCloseRef.current) {
+      triggerHaptic('warning');
+      setPendingCloseConfirm(true);
+      return;
+    }
+    onCloseRef.current();
+  };
+  const requestSafeCloseRef = useRef(requestSafeClose);
+  requestSafeCloseRef.current = requestSafeClose;
 
   useEffect(() => {
     const syncTopmost = () => setTopmost(isTopmostSheet(sheetId));
@@ -110,15 +139,49 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    previousFocusedRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isTopmostSheet(sheetId)) {
+      if (!isTopmostSheet(sheetId)) return;
+      if (e.key === 'Escape') {
         e.stopPropagation();
-        onCloseRef.current();
+        requestSafeCloseRef.current();
+        return;
+      }
+      if (e.key === 'Tab' && dialogContainerRef.current) {
+        const focusables = Array.from(
+          dialogContainerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_ELEMENT_SELECTOR)
+        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        if (focusables.length === 0) return;
+        const active = document.activeElement as HTMLElement | null;
+        const currentIndex = active ? focusables.indexOf(active) : -1;
+        const isOutside = currentIndex === -1;
+        if (
+          isOutside ||
+          (!e.shiftKey && currentIndex === focusables.length - 1) ||
+          (e.shiftKey && currentIndex === 0)
+        ) {
+          e.preventDefault();
+          const nextIdx = getNextFocusIndex(currentIndex, focusables.length, e.shiftKey);
+          focusables[nextIdx]?.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      const prev = previousFocusedRef.current;
+      previousFocusedRef.current = null;
+      if (prev && prev.isConnected && typeof prev.focus === 'function') {
+        window.setTimeout(() => {
+          try {
+            prev.focus({ preventScroll: true });
+          } catch {
+            // Focus restoration is best-effort only
+          }
+        }, 0);
+      }
     };
   }, [open, sheetId]);
 
@@ -173,7 +236,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
-            onClick={onClose}
+            onClick={requestSafeClose}
             className={`absolute inset-0 ${
               isStacked ? 'bg-slate-950/50' : 'bg-slate-950/60'
             }`}
@@ -181,13 +244,16 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
 
           {/* Pure translate-y + opacity entry (NO scale transform, NO nested backdrop-blur-2xl) */}
           <motion.div
+            ref={dialogContainerRef}
             initial={{ opacity: 0, y: isStacked ? 24 : 18 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: isStacked ? 20 : 14 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className={`relative z-10 w-full ${resolvedMaxWidth} ${
               isStacked
-                ? stackLevel === 2
+                ? compactHeight && !compactTyping
+                  ? 'h-auto max-h-[88dvh] rounded-t-[26px] sm:max-h-[86dvh] sm:rounded-[26px]'
+                  : stackLevel === 2
                   ? 'h-[90%] rounded-t-[26px] sm:h-[88dvh] sm:max-h-[88dvh] sm:rounded-[26px]'
                   : 'h-[94%] rounded-t-[26px] sm:h-[92dvh] sm:max-h-[92dvh] sm:rounded-[26px]'
                 : fullHeightMobile || compactTyping
@@ -218,7 +284,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                       type="button"
                       onClick={() => {
                         triggerHaptic('light');
-                        onClose();
+                        requestSafeClose();
                       }}
                       className="h-10 px-3 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-700 dark:text-slate-100 text-xs font-black flex items-center gap-0.5 shrink-0 transition"
                     >
@@ -269,7 +335,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                       type="button"
                       onClick={() => {
                         triggerHaptic('light');
-                        onClose();
+                        requestSafeClose();
                       }}
                       aria-label="بستن"
                       className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 transition"
@@ -279,6 +345,36 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                   )}
                 </div>
               </div>
+              {pendingCloseConfirm && (
+                <div
+                  role="alert"
+                  aria-live="assertive"
+                  className="mt-2 rounded-2xl border border-amber-300 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-950/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                    {confirmCloseMessage}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setPendingCloseConfirm(false)}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 min-h-[36px]"
+                    >
+                      ادامه ویرایش
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingCloseConfirm(false);
+                        onClose();
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-xs font-bold text-white min-h-[36px]"
+                    >
+                      بستن بدون ذخیره
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Full-Height Spacious Scrollable Body — explicit bg + overscroll-contain */}
@@ -303,12 +399,18 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
               className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#EAF0F6] dark:bg-slate-950 px-2.5 sm:px-4 pt-2.5 pb-8 space-y-2.5"
             >
               {children}
-              {footer && compactTyping && <div className="pt-2 pb-4">{footer}</div>}
             </div>
 
-            {/* Pinned iOS 27 Solid Bottom Footer */}
-            {footer && !compactTyping && (
-              <div className="relative z-20 shrink-0 bg-white dark:bg-slate-900 px-3 sm:px-4 py-2.5 border-t border-slate-200/85 dark:border-slate-800 pb-[max(10px,env(safe-area-inset-bottom))]">
+            {/* Pinned iOS 27 Solid Bottom Footer — always stays mounted in ONE stable container so
+                tapping Save/Confirm while an input/textarea is focused never unmounts the button mid-click */}
+            {footer && (
+              <div
+                className={`relative z-20 shrink-0 bg-white dark:bg-slate-900 px-3 sm:px-4 border-t border-slate-200/85 dark:border-slate-800 ${
+                  compactTyping
+                    ? 'py-1.5'
+                    : 'py-2.5 pb-[max(10px,env(safe-area-inset-bottom))]'
+                }`}
+              >
                 {footer}
               </div>
             )}

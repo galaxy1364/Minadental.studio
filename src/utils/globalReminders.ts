@@ -5,6 +5,7 @@ import { getNotificationToothAssets, getSavedToothMood, ToothMood } from './clin
 import { requestClinicWakeLock } from './iosCapabilities';
 import { getCurrentIranTehranTimeHHMM } from './iranValidation';
 import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from './jalali';
+import { recordSentReminderIdsSqlApi } from './sqlSyncClient';
 
 const GLOBAL_REMINDERS_PREF_KEY = 'minadental_global_reminders_enabled_v1';
 const SENT_LOG_STORAGE_NAME = 'minadental_global_reminders_sent_v1';
@@ -259,12 +260,43 @@ function getSentTodaySet(todayKey: string): Set<string> {
 }
 
 function saveSentTodaySet(todayKey: string, set: Set<string>): void {
+  const ids = Array.from(set).slice(-300);
   try {
     localStorage.setItem(
       SENT_LOG_STORAGE_NAME,
       JSON.stringify({
         dateKey: todayKey,
-        ids: Array.from(set).slice(-300),
+        ids,
+      })
+    );
+  } catch {
+    // ignore
+  }
+  if (ids.length > 0) {
+    void recordSentReminderIdsSqlApi(todayKey, ids).catch(() => {
+      // Offline / local copy preserved; next online dispatch syncs union
+    });
+  }
+}
+
+export function hydrateSentReminderLogFromServer(
+  cloudLog: { dateKey?: string; ids?: string[] } | undefined
+): void {
+  if (typeof window === 'undefined' || !cloudLog || typeof cloudLog !== 'object') return;
+  const todayKey = getTodayJalaliKey();
+  if (cloudLog.dateKey !== todayKey || !Array.isArray(cloudLog.ids) || cloudLog.ids.length === 0) {
+    return;
+  }
+  try {
+    const union = getSentTodaySet(todayKey);
+    for (const id of cloudLog.ids) {
+      if (id) union.add(String(id));
+    }
+    localStorage.setItem(
+      SENT_LOG_STORAGE_NAME,
+      JSON.stringify({
+        dateKey: todayKey,
+        ids: Array.from(union).slice(-300),
       })
     );
   } catch {
