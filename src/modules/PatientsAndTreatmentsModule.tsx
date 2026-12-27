@@ -1095,6 +1095,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setPatientFormError('انتخاب جنسیت بیمار (خانم / آقا) الزامی است.');
       return;
     }
+    if (cleanBirth && calculateJalaliAge(cleanBirth) === null) {
+      setPatientFormError('سال تولد شمسی ۴ رقمی معتبر وارد کنید (مثلاً ۱۳۷۰).');
+      return;
+    }
 
     const dupPhone = [...patients, ...archivedPatients].find(
       (p) =>
@@ -1889,8 +1893,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           aria-live={feedbackTone === 'error' ? 'assertive' : 'polite'}
           className={`mb-3 rounded-2xl border px-3.5 py-2.5 text-xs font-bold space-y-2 ${
             feedbackTone === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+              : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
           }`}
         >
           <div className="flex items-center justify-between gap-2">
@@ -1909,8 +1913,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </button>
           </div>
           {lastSavedPatientHandoff && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-200/70">
-              <span className="text-[10.5px] font-black text-emerald-900">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-200/70 dark:border-emerald-800/50">
+              <span className="text-[10.5px] font-black text-emerald-900 dark:text-emerald-200">
                 مرحله بعدی پذیرش:
               </span>
               <button
@@ -1929,7 +1933,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   );
                   onNavigate('appointments');
                 }}
-                className="px-2.5 py-1 rounded-xl bg-[#0066FF] hover:bg-blue-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition"
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-[#0066FF] hover:bg-blue-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition whitespace-nowrap"
               >
                 <Calendar className="w-3 h-3" />
                 ثبت نوبت برای بیمار
@@ -1942,7 +1946,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   setActiveDetailPatientId(lastSavedPatientHandoff.patientId);
                   setLastSavedPatientHandoff(null);
                 }}
-                className="px-2.5 py-1 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition"
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition whitespace-nowrap"
               >
                 <Stethoscope className="w-3 h-3" />
                 چارت و طرح درمان
@@ -1950,14 +1954,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             </div>
           )}
           {lastSavedTrtHandoff && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-200/70">
-              <span className="text-[10.5px] font-black text-emerald-900">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-emerald-200/70 dark:border-emerald-800/50">
+              <span className="text-[10.5px] font-black text-emerald-900 dark:text-emerald-200">
                 ادامه خودکار با همین دندان:
               </span>
               <button
                 type="button"
                 onClick={() => jumpFromTreatmentToModule(lastSavedTrtHandoff, 'finance')}
-                className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition"
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition whitespace-nowrap"
               >
                 <Wallet className="w-3 h-3" />
                 ثبت پرداخت مالی
@@ -1965,7 +1969,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               <button
                 type="button"
                 onClick={() => jumpFromTreatmentToModule(lastSavedTrtHandoff, 'lab')}
-                className="px-2.5 py-1 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition"
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition whitespace-nowrap"
               >
                 <FlaskConical className="w-3 h-3" />
                 ارسال به لابراتوار
@@ -1973,7 +1977,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               <button
                 type="button"
                 onClick={() => jumpFromTreatmentToModule(lastSavedTrtHandoff, 'implant')}
-                className="px-2.5 py-1 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition"
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-black flex items-center gap-1 active:scale-95 transition whitespace-nowrap"
               >
                 <Stethoscope className="w-3 h-3" />
                 ثبت ایمپلنت
@@ -1985,19 +1989,19 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
       {/* DEBTOR ALERT ON SEARCH */}
       {searchQuery.trim() && matchedSearchDebtors.length > 0 && (
-        <div className="mb-3 rounded-2xl bg-rose-50 border border-rose-200 p-3 space-y-2">
-          <div className="flex items-center gap-1.5 text-rose-700 font-black text-xs">
+        <div className="mb-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 p-3 space-y-2">
+          <div className="flex items-center gap-1.5 text-rose-700 dark:text-rose-300 font-black text-xs">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>بدهکار در نتایج ({toPersianDigits(matchedSearchDebtors.length)})</span>
           </div>
           {matchedSearchDebtors.map(({ patient: dp, debt }) => (
             <div
               key={dp.id}
-              className="rounded-xl bg-white px-3 py-2 border border-rose-100 flex items-center justify-between gap-2"
+              className="rounded-xl bg-white dark:bg-slate-900 px-3 py-2 border border-rose-100 dark:border-rose-900/50 flex items-center justify-between gap-2"
             >
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-black text-slate-900 leading-snug break-words">{dp.fullName}</p>
-                <p className="text-[11px] font-extrabold text-rose-600 tabular-nums mt-0.5">
+                <p className="text-xs font-black text-slate-900 dark:text-slate-100 leading-snug break-words">{dp.fullName}</p>
+                <p className="text-[11px] font-extrabold text-rose-600 dark:text-rose-400 tabular-nums mt-0.5">
                   {formatToman(debt.totalDebt)}
                 </p>
               </div>
@@ -2133,8 +2137,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       triggerHaptic('selection');
                       setPatientListFilter(flt.id);
                     }}
-                    className={`relative px-3 py-1.5 rounded-[13px] text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors min-h-[34px] ${
-                      isActive ? 'text-slate-900' : 'text-slate-600 hover:text-slate-900'
+                    className={`relative px-3 py-1.5 rounded-[13px] text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors min-h-[36px] ${
+                      isActive
+                        ? 'text-slate-900 dark:text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     {isActive && (
@@ -2182,14 +2188,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   triggerHaptic('selection');
                   setSortWheelOpen(true);
                 }}
-                className={`px-3 py-1.5 rounded-[13px] text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1 min-h-[34px] transition ${
+                className={`px-3 py-1.5 rounded-[13px] text-[11px] font-black whitespace-nowrap shrink-0 flex items-center gap-1 min-h-[36px] transition ${
                   patientSortBy !== 'default'
-                    ? 'bg-slate-900 text-white shadow-xs'
-                    : 'bg-white/90 text-slate-700 border border-slate-200/80'
+                    ? 'bg-slate-900 dark:bg-sky-600 text-white shadow-xs'
+                    : 'bg-white/90 dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700'
                 }`}
                 aria-label="مرتب‌سازی بیماران"
               >
-                <ArrowUpDown className="w-3 h-3 text-slate-500" />
+                <ArrowUpDown className="w-3 h-3 text-slate-500 dark:text-slate-400" />
                 <span>
                   {patientSortBy === 'debt_desc'
                     ? 'بیشترین بدهی'
@@ -2294,17 +2300,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             onLoadMoreCloud={loadMorePatientsCloud}
             loadingMoreCloud={loadingMorePatients}
             emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+              <div className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
                   <Users className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {searchQuery.trim() || patientListFilter !== 'all'
                       ? 'بیماری با این جستجو یا فیلتر یافت نشد'
                       : 'هنوز پرونده بیماری ثبت نشده است'}
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     {searchQuery.trim() || patientListFilter !== 'all'
                       ? 'فیلترها را پاک کنید یا پرونده جدید تشکیل دهید.'
                       : 'با ثبت اولین بیمار، چارت پالمر، نوبت‌ها و حساب مالی او یکجا مدیریت می‌شود.'}
@@ -2318,7 +2324,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         setSearchQuery('');
                         setPatientListFilter('all');
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      className="min-h-10 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                     >
                       نمایش همه بیماران
                     </button>
@@ -2326,7 +2332,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   <button
                     type="button"
                     onClick={openNewPatientSheet}
-                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    className="min-h-10 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     <span>ثبت بیمار جدید</span>
@@ -2678,8 +2684,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
                       {/* Inline Recent Treatments Preview */}
                       {pTreatments.length > 0 && (
-                        <div className="rounded-2xl bg-white border border-slate-200/70 p-2.5 space-y-1.5">
-                          <span className="block text-[10.5px] font-black text-slate-600">
+                        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 p-2.5 space-y-1.5">
+                          <span className="block text-[10.5px] font-black text-slate-600 dark:text-slate-300">
                             آخرین درمان‌ها
                           </span>
                           {pTreatments.slice(0, 2).map((t) => {
@@ -2687,28 +2693,28 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             return (
                               <div
                                 key={t.id}
-                                className="flex items-center justify-between gap-2 text-[11px] py-1 border-t first:border-t-0 border-slate-100"
+                                className="flex items-center justify-between gap-2 text-[11px] py-1 border-t first:border-t-0 border-slate-100 dark:border-slate-800"
                               >
                                 <div className="flex items-center gap-1.5 min-w-0">
                                   <PalmerBadge code={t.toothPalmer} accentHex="#7C3AED" size="xs" />
                                   <div className="min-w-0">
-                                    <p className="font-black text-slate-800 truncate">{t.title}</p>
-                                    <p className="text-[10px] text-slate-400 truncate">
+                                    <p className="font-black text-slate-800 dark:text-slate-100 truncate">{t.title}</p>
+                                    <p className="text-[10px] text-slate-400 dark:text-slate-400 truncate">
                                       {t.doctorName} · {formatJalaliDisplay(t.dateKey)}
                                     </p>
                                   </div>
                                 </div>
                                 <div className="text-left shrink-0 tabular-nums">
-                                  <span className="block font-black text-violet-700">
+                                  <span className="block font-black text-violet-700 dark:text-violet-300">
                                     {shortToman(t.finalPrice)}
                                   </span>
                                   <span
                                     className={`block text-[10px] font-bold ${
                                       trtRem > 0
                                         ? balance === 0
-                                          ? 'text-emerald-700'
-                                          : 'text-rose-500'
-                                        : 'text-emerald-600'
+                                          ? 'text-emerald-700 dark:text-emerald-400'
+                                          : 'text-rose-500 dark:text-rose-400'
+                                        : 'text-emerald-600 dark:text-emerald-400'
                                     }`}
                                   >
                                     {trtRem > 0
@@ -2722,7 +2728,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             );
                           })}
                           {balance === 0 && pTreatments.some((t) => Math.max(0, t.finalPrice - t.paidAmount) > 0) && (
-                            <p className="text-[10px] font-bold text-slate-500 pt-1 border-t border-slate-100">
+                            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
                               جمع پرداخت‌های عمومی ثبت‌شده در صندوق کل پرونده را تسویه کرده است.
                             </p>
                           )}
@@ -2734,11 +2740,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         const steps = ['impression', 'sent', 'try_in', 'received', 'delivered'];
                         const stepIdx = Math.max(0, steps.indexOf(l.stage));
                         return (
-                          <div key={l.id} className="rounded-xl bg-pink-50/80 px-2.5 py-2 space-y-1">
-                            <div className="flex items-center justify-between text-[10.5px] font-black text-pink-800">
+                          <div key={l.id} className="rounded-xl bg-pink-50/80 dark:bg-pink-950/35 px-2.5 py-2 space-y-1">
+                            <div className="flex items-center justify-between text-[10.5px] font-black text-pink-800 dark:text-pink-200">
                               <span className="inline-flex items-center gap-1 flex-wrap">
                                 <span>لابراتوار: {l.workType}</span>
-                                <PalmerInline code={l.toothPalmer} className="text-pink-900" />
+                                <PalmerInline code={l.toothPalmer} className="text-pink-900 dark:text-pink-100" />
                               </span>
                               <span>{LAB_STAGES_FA[l.stage]}</span>
                             </div>
@@ -2747,7 +2753,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                 <div
                                   key={st}
                                   className={`h-1.5 rounded-full ${
-                                    sIdx <= stepIdx ? 'bg-pink-500' : 'bg-pink-200/70'
+                                    sIdx <= stepIdx ? 'bg-pink-500' : 'bg-pink-200/70 dark:bg-pink-900/50'
                                   }`}
                                 />
                               ))}
@@ -2767,11 +2773,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         ];
                         const stepIdx = Math.max(0, steps.indexOf(im.stage));
                         return (
-                          <div key={im.id} className="rounded-xl bg-cyan-50/80 px-2.5 py-2 space-y-1">
-                            <div className="flex items-center justify-between text-[10.5px] font-black text-cyan-800">
+                          <div key={im.id} className="rounded-xl bg-cyan-50/80 dark:bg-cyan-950/35 px-2.5 py-2 space-y-1">
+                            <div className="flex items-center justify-between text-[10.5px] font-black text-cyan-800 dark:text-cyan-200">
                               <span className="inline-flex items-center gap-1 flex-wrap">
                                 <span>ایمپلنت {im.brand}</span>
-                                <PalmerInline code={im.toothPalmer} className="text-cyan-900" />
+                                <PalmerInline code={im.toothPalmer} className="text-cyan-900 dark:text-cyan-100" />
                               </span>
                               <span>{IMPLANT_STAGES_FA[im.stage]}</span>
                             </div>
@@ -2780,7 +2786,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                 <div
                                   key={st}
                                   className={`h-1.5 rounded-full ${
-                                    sIdx <= stepIdx ? 'bg-cyan-500' : 'bg-cyan-200/70'
+                                    sIdx <= stepIdx ? 'bg-cyan-500' : 'bg-cyan-200/70 dark:bg-cyan-900/50'
                                   }`}
                                 />
                               ))}
@@ -2796,7 +2802,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setActiveDetailTab('info');
                             setActiveDetailPatientId(p.id);
                           }}
-                          className="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black"
+                          className="flex-1 min-h-10 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition whitespace-nowrap"
                         >
                           پرونده کامل
                         </button>
@@ -2806,7 +2812,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setActiveDetailTab('history');
                             setActiveDetailPatientId(p.id);
                           }}
-                          className="px-3 py-2 rounded-xl bg-teal-600 text-white text-xs font-black flex items-center gap-1"
+                          className="min-h-10 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-black flex items-center gap-1 transition whitespace-nowrap"
                         >
                           <History className="w-3.5 h-3.5" />
                           تاریخچه
@@ -2814,7 +2820,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         <button
                           type="button"
                           onClick={() => openPatientStatement(p)}
-                          className="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0"
+                          className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center shrink-0 border border-transparent dark:border-slate-700"
                           title="چاپ صورت‌حساب"
                           aria-label="چاپ صورت‌حساب"
                         >
@@ -2833,11 +2839,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       {/* ==================== PALMER CHART TAB (11-CATEGORY + TOOTH HISTORY) ==================== */}
       {mode === 'patients' && activeChip === 'palmer' && (
         <div className="space-y-3">
-          <div className="rounded-[22px] bg-white border border-slate-200/80 p-3 flex items-center justify-between gap-2">
+          <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setPalmerPatientWheelOpen(true)}
-              className="flex-1 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2 text-xs font-black text-slate-800 flex items-center justify-between gap-2 transition min-w-0"
+              className="flex-1 min-h-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3 py-2 text-xs font-black text-slate-800 dark:text-slate-100 flex items-center justify-between gap-2 transition min-w-[160px]"
             >
               <span className="truncate">
                 {(() => {
@@ -2858,7 +2864,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     setVisitPlannerPatient(activePat);
                     setVisitPlannerOpen(true);
                   }}
-                  className="px-2.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-xs font-black flex items-center gap-1 shrink-0"
+                  className="min-h-10 px-2.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800/60 text-sky-800 dark:text-sky-200 text-xs font-black flex items-center gap-1 shrink-0 whitespace-nowrap"
                 >
                   <ClipboardList className="w-3.5 h-3.5" />
                   <span>ویزیت کلی</span>
@@ -2866,7 +2872,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 <button
                   type="button"
                   onClick={() => openNewTreatmentSheet(selectedPatientId)}
-                  className="px-3 py-2 rounded-xl bg-violet-600 text-white text-xs font-black shrink-0"
+                  className="min-h-10 px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black shrink-0 whitespace-nowrap"
                 >
                   + درمان دندان
                 </button>
@@ -2957,11 +2963,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               (im) => matchPatientRecord(activePat, im) && im.toothPalmer === selectedTooth
             );
             return (
-              <div className="rounded-[22px] bg-white border border-slate-200/80 p-3.5 space-y-2">
+              <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-black text-slate-900 inline-flex items-center gap-1 flex-wrap">
+                  <span className="text-xs font-black text-slate-900 dark:text-slate-100 inline-flex items-center gap-1 flex-wrap">
                     <span>سوابق دندان</span>
-                    <PalmerInline code={selectedTooth} className="text-rose-700" />
+                    <PalmerInline code={selectedTooth} className="text-rose-700 dark:text-rose-400" />
                     <span>برای {activePat.fullName}</span>
                   </span>
                   <button
@@ -2970,13 +2976,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       setActiveDetailTab('history');
                       setActiveDetailPatientId(activePat.id);
                     }}
-                    className="text-[11px] font-black text-teal-600"
+                    className="text-[11px] font-black text-teal-600 dark:text-teal-400"
                   >
                     تاریخچه کامل بیمار
                   </button>
                 </div>
                 {toothTrts.length === 0 && toothLabs.length === 0 && toothImps.length === 0 ? (
-                  <p className="text-xs text-slate-500 font-bold py-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-bold py-2">
                     هنوز سابقه‌ای برای این دندان ثبت نشده است.
                   </p>
                 ) : (
@@ -2984,15 +2990,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     {toothTrts.map((t) => (
                       <div
                         key={t.id}
-                        className="rounded-xl bg-violet-50/70 px-3 py-2 flex items-center justify-between text-xs"
+                        className="rounded-xl bg-violet-50/70 dark:bg-violet-950/35 px-3 py-2 flex items-center justify-between text-xs"
                       >
                         <div>
-                          <span className="font-black text-violet-900 block">{t.title}</span>
-                          <span className="text-[10.5px] text-slate-500">
+                          <span className="font-black text-violet-900 dark:text-violet-200 block">{t.title}</span>
+                          <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
                             {t.doctorName} · {formatJalaliDisplay(t.dateKey)}
                           </span>
                         </div>
-                        <span className="font-black text-violet-700 tabular-nums">
+                        <span className="font-black text-violet-700 dark:text-violet-300 tabular-nums">
                           {shortToman(t.finalPrice)}
                         </span>
                       </div>
@@ -3000,27 +3006,27 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     {toothLabs.map((l) => (
                       <div
                         key={l.id}
-                        className="rounded-xl bg-pink-50/70 px-3 py-2 flex items-center justify-between text-xs"
+                        className="rounded-xl bg-pink-50/70 dark:bg-pink-950/35 px-3 py-2 flex items-center justify-between text-xs"
                       >
                         <div>
-                          <span className="font-black text-pink-900 block">
+                          <span className="font-black text-pink-900 dark:text-pink-200 block">
                             لابراتوار: {l.workType} ({l.labName})
                           </span>
-                          <span className="text-[10.5px] text-pink-700">
+                          <span className="text-[10.5px] text-pink-700 dark:text-pink-300">
                             {LAB_STAGES_FA[l.stage]} · تحویل {formatJalaliDisplay(l.dueDateKey)}
                           </span>
                         </div>
-                        <span className="font-black text-pink-700 tabular-nums">{shortToman(l.cost)}</span>
+                        <span className="font-black text-pink-700 dark:text-pink-300 tabular-nums">{shortToman(l.cost)}</span>
                       </div>
                     ))}
                     {toothImps.map((im) => (
                       <div
                         key={im.id}
-                        className="rounded-xl bg-cyan-50/70 px-3 py-2 flex items-center justify-between text-xs"
+                        className="rounded-xl bg-cyan-50/70 dark:bg-cyan-950/35 px-3 py-2 flex items-center justify-between text-xs"
                       >
                         <div>
-                          <span className="font-black text-cyan-900 block">ایمپلنت {im.brand}</span>
-                          <span className="text-[10.5px] text-cyan-700">
+                          <span className="font-black text-cyan-900 dark:text-cyan-200 block">ایمپلنت {im.brand}</span>
+                          <span className="text-[10.5px] text-cyan-700 dark:text-cyan-300">
                             {IMPLANT_STAGES_FA[im.stage]} · جراحی {formatJalaliDisplay(im.surgeryDateKey)}
                           </span>
                         </div>
@@ -3128,10 +3134,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 return (
                   <div
                     key={p.id}
-                    className="rounded-[22px] bg-white border border-slate-200/80 p-3.5 space-y-2.5"
+                    className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-black text-slate-900 truncate">{p.fullName}</span>
+                      <span className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">{p.fullName}</span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
@@ -3139,7 +3145,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setActiveDetailTab('history');
                             setActiveDetailPatientId(p.id);
                           }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-teal-50 text-teal-700 hover:bg-teal-100 text-xs font-black whitespace-nowrap"
+                          className="min-h-10 px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 hover:bg-teal-100 text-xs font-black whitespace-nowrap"
                         >
                           تاریخچه
                         </button>
@@ -3149,7 +3155,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setActiveDetailTab('info');
                             setActiveDetailPatientId(p.id);
                           }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-black whitespace-nowrap"
+                          className="min-h-10 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-black whitespace-nowrap"
                         >
                           پرونده
                         </button>
@@ -3160,16 +3166,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       const idx = Math.max(0, labStagesOrder.indexOf(l.stage));
                       const nextStage = labStagesOrder[idx + 1];
                       return (
-                        <div key={l.id} className="rounded-xl bg-pink-50/70 p-2.5 space-y-1.5">
+                        <div key={l.id} className="rounded-xl bg-pink-50/70 dark:bg-pink-950/35 p-2.5 space-y-1.5">
                           <div className="flex items-center justify-between text-xs gap-2">
-                            <span className="font-bold text-pink-900 flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-pink-900 dark:text-pink-200 flex items-center gap-1.5 min-w-0">
                               <PalmerBadge code={l.toothPalmer} accentHex="#DB2777" size="xs" />
                               <span className="min-w-0 break-words leading-snug">
                                 {l.workType} ({l.labName})
                               </span>
                             </span>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[11px] font-black text-pink-700 whitespace-nowrap">
+                              <span className="text-[11px] font-black text-pink-700 dark:text-pink-300 whitespace-nowrap">
                                 {LAB_STAGES_FA[l.stage]}
                               </span>
                               {nextStage && hasPermission('lab_manage') && canEditExistingRecords && (
@@ -3193,7 +3199,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                         quickDossierActionLockRef.current = false;
                                       });
                                   }}
-                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-pink-600 text-white text-[10.5px] font-black whitespace-nowrap shrink-0"
+                                  className="min-h-9 px-2.5 py-1 rounded-lg bg-pink-600 text-white text-[10.5px] font-black whitespace-nowrap shrink-0"
                                 >
                                   مرحله بعد
                                 </button>
@@ -3204,7 +3210,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             {labStagesOrder.map((st, sIdx) => (
                               <div
                                 key={st}
-                                className={`h-1.5 rounded-full ${sIdx <= idx ? 'bg-pink-500' : 'bg-pink-200/60'}`}
+                                className={`h-1.5 rounded-full ${sIdx <= idx ? 'bg-pink-500' : 'bg-pink-200/60 dark:bg-pink-900/50'}`}
                               />
                             ))}
                           </div>
@@ -3216,16 +3222,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       const idx = Math.max(0, impStagesOrder.indexOf(im.stage));
                       const nextStage = impStagesOrder[idx + 1];
                       return (
-                        <div key={im.id} className="rounded-xl bg-cyan-50/70 p-2.5 space-y-1.5">
+                        <div key={im.id} className="rounded-xl bg-cyan-50/70 dark:bg-cyan-950/35 p-2.5 space-y-1.5">
                           <div className="flex items-center justify-between text-xs gap-2">
-                            <span className="font-bold text-cyan-900 flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-cyan-900 dark:text-cyan-200 flex items-center gap-1.5 min-w-0">
                               <PalmerBadge code={im.toothPalmer} accentHex="#0891B2" size="xs" />
                               <span className="min-w-0 break-words leading-snug">
                                 ایمپلنت {im.brand}
                               </span>
                             </span>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[11px] font-black text-cyan-700 whitespace-nowrap">
+                              <span className="text-[11px] font-black text-cyan-700 dark:text-cyan-300 whitespace-nowrap">
                                 {IMPLANT_STAGES_FA[im.stage]}
                               </span>
                               {nextStage && hasPermission('implant_manage') && canEditExistingRecords && (
@@ -3249,7 +3255,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                         quickDossierActionLockRef.current = false;
                                       });
                                   }}
-                                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-cyan-600 text-white text-[10.5px] font-black whitespace-nowrap shrink-0"
+                                  className="min-h-9 px-2.5 py-1 rounded-lg bg-cyan-600 text-white text-[10.5px] font-black whitespace-nowrap shrink-0"
                                 >
                                   مرحله بعد
                                 </button>
@@ -3260,7 +3266,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             {impStagesOrder.map((st, sIdx) => (
                               <div
                                 key={st}
-                                className={`h-1.5 rounded-full ${sIdx <= idx ? 'bg-cyan-500' : 'bg-cyan-200/60'}`}
+                                className={`h-1.5 rounded-full ${sIdx <= idx ? 'bg-cyan-500' : 'bg-cyan-200/60 dark:bg-cyan-900/50'}`}
                               />
                             ))}
                           </div>
@@ -3269,23 +3275,23 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     })}
 
                     {pActiveTrts.map((t) => (
-                      <div key={t.id} className="rounded-xl bg-violet-50/70 p-2.5 flex items-center justify-between text-xs">
-                        <span className="font-bold text-violet-900 flex items-center gap-1.5">
+                      <div key={t.id} className="rounded-xl bg-violet-50/70 dark:bg-violet-950/35 p-2.5 flex items-center justify-between text-xs">
+                        <span className="font-bold text-violet-900 dark:text-violet-200 flex items-center gap-1.5">
                           <PalmerBadge code={t.toothPalmer} accentHex="#7C3AED" size="xs" />
                           {t.title} · {t.doctorName}
                         </span>
-                        <span className="text-[10.5px] font-black text-violet-700">
+                        <span className="text-[10.5px] font-black text-violet-700 dark:text-violet-300">
                           {TRT_STATUS_META[t.status].label}
                         </span>
                       </div>
                     ))}
 
                     {pApts.map((a) => (
-                      <div key={a.id} className="rounded-xl bg-sky-50/70 p-2.5 flex items-center justify-between text-xs">
-                        <span className="font-bold text-sky-900">
+                      <div key={a.id} className="rounded-xl bg-sky-50/70 dark:bg-sky-950/35 p-2.5 flex items-center justify-between text-xs">
+                        <span className="font-bold text-sky-900 dark:text-sky-200">
                           نوبت {a.reason} · {formatJalaliDisplay(a.dateKey)} ({toPersianDigits(a.time)})
                         </span>
-                        <span className="text-[10.5px] font-black text-sky-700">{a.doctorName}</span>
+                        <span className="text-[10.5px] font-black text-sky-700 dark:text-sky-300">{a.doctorName}</span>
                       </div>
                     ))}
                   </div>
@@ -3295,7 +3301,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
             if (cards.length === 0) {
               return (
-                <div className="rounded-[22px] bg-white p-8 text-center text-xs font-bold text-slate-500">
+                <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
                   مورد فعالی در این فیلتر ثبت نشده است.
                 </div>
               );
@@ -3309,25 +3315,25 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       {mode === 'patients' && activeChip === 'archive' && isAdminUser && (
         <div className="space-y-2.5">
           {archivedPatients.length === 0 ? (
-            <div className="rounded-[22px] bg-white p-8 text-center text-xs font-bold text-slate-500">
+            <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
               پرونده بایگانی‌شده‌ای وجود ندارد. تمام پرونده‌های حذف‌شده با پشتیبان خودکار به این بخش منتقل می‌شوند.
             </div>
           ) : (
             archivedPatients.map((ap) => (
               <div
                 key={ap.id}
-                className="rounded-[22px] bg-white border border-slate-200/80 p-3.5 flex items-center justify-between gap-2"
+                className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center justify-between gap-2"
               >
                 <div>
-                  <p className="text-sm font-black text-slate-900">{ap.fullName}</p>
-                  <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                  <p className="text-sm font-black text-slate-900 dark:text-slate-100">{ap.fullName}</p>
+                  <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                     پرونده {toPersianDigits(ap.fileNumber)} · {toPersianDigits(ap.phone)}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void restoreArchivedPatient(ap.id)}
-                  className="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center gap-1"
+                  className="min-h-10 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1 whitespace-nowrap"
                 >
                   <ArchiveRestore className="w-3.5 h-3.5" />
                   بازگردانی
@@ -3352,44 +3358,44 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             nextActionHint="روی هر طرح درمان، دکمه «شروع درمان» یا «تبدیل به انجام‌شده» را بزنید تا به مرحله بعد و صندوق برود."
           />
           {/* Vertical Colored Clinical Summary Card */}
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-1.5 text-[11.5px] font-bold tabular-nums shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
+          <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-1.5 text-[11.5px] font-bold tabular-nums shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">هزینه کل</span>
-              <span className="font-black text-cyan-700">{shortToman(treatmentStats.total)}</span>
+              <span className="text-slate-500 dark:text-slate-400">هزینه کل</span>
+              <span className="font-black text-cyan-700 dark:text-cyan-400">{shortToman(treatmentStats.total)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">دریافتی</span>
-              <span className="font-black text-emerald-600">{shortToman(treatmentStats.paid)}</span>
+              <span className="text-slate-500 dark:text-slate-400">دریافتی</span>
+              <span className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(treatmentStats.paid)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">مانده</span>
-              <span className={`font-black ${treatmentStats.remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+              <span className="text-slate-500 dark:text-slate-400">مانده</span>
+              <span className={`font-black ${treatmentStats.remaining > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                 {treatmentStats.remaining > 0 ? shortToman(treatmentStats.remaining) : 'تسویه'}
               </span>
             </div>
-            <div className="pt-1.5 border-t border-slate-100 space-y-1">
+            <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 space-y-1">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">تعرفه پایه</span>
-                <span className="font-black text-violet-700">{shortToman(treatmentStats.doctorFee)}</span>
+                <span className="text-slate-500 dark:text-slate-400">تعرفه پایه</span>
+                <span className="font-black text-violet-700 dark:text-violet-400">{shortToman(treatmentStats.doctorFee)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">لابراتوار</span>
-                <span className="font-black text-pink-600">{shortToman(treatmentStats.labTotal)}</span>
+                <span className="text-slate-500 dark:text-slate-400">لابراتوار</span>
+                <span className="font-black text-pink-600 dark:text-pink-400">{shortToman(treatmentStats.labTotal)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">مواد مصرفی</span>
-                <span className="font-black text-amber-600">{shortToman(treatmentStats.materialTotal)}</span>
+                <span className="text-slate-500 dark:text-slate-400">مواد مصرفی</span>
+                <span className="font-black text-amber-600 dark:text-amber-400">{shortToman(treatmentStats.materialTotal)}</span>
               </div>
             </div>
           </div>
 
           {canWriteTreatments && (
-            <div className="rounded-[20px] bg-gradient-to-l from-sky-50 via-white to-violet-50/70 border border-sky-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="rounded-[20px] bg-gradient-to-l from-sky-50 via-white to-violet-50/70 dark:from-sky-950/40 dark:via-slate-900 dark:to-violet-950/40 border border-sky-200/80 dark:border-sky-800/50 px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-black text-slate-900 truncate">
+                <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                   ویزیت و طرح درمان کلی
                 </p>
-                <p className="text-[10.5px] font-bold text-slate-500 truncate">
+                <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 truncate">
                   انتخاب کار هر دندان · ذخیره خودکار پیش‌نویس
                 </p>
               </div>
@@ -3399,7 +3405,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   setVisitPlannerPatient(null);
                   setVisitPlannerOpen(true);
                 }}
-                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center gap-1.5 shrink-0 transition"
+                className="min-h-10 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center gap-1.5 shrink-0 transition whitespace-nowrap"
               >
                 <ClipboardList className="w-3.5 h-3.5" />
                 <span>ویزیت کلی</span>
@@ -3523,17 +3529,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             loadingMoreCloud={loadingMoreTreatments}
             onLoadMoreCloud={loadMoreTreatmentsCloud}
             emptyState={
-              <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mx-auto">
+              <div className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400 flex items-center justify-center mx-auto">
                   <Stethoscope className="w-6 h-6" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {searchQuery.trim() || trtStatusFilter !== 'all'
                       ? 'درمانی با این فیلتر یا عبارت یافت نشد'
                       : 'هنوز درمانی ثبت نشده است'}
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     {searchQuery.trim() || trtStatusFilter !== 'all'
                       ? 'فیلتر وضعیت را روی همه بگذارید یا درمان جدید ثبت کنید.'
                       : 'برای شروع طرح درمان، تعرفه و محاسبه خودکار سهم پزشک، اولین درمان را ثبت کنید.'}
@@ -3547,7 +3553,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         setSearchQuery('');
                         setTrtStatusFilter('all');
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      className="min-h-10 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                     >
                       نمایش همه درمان‌ها
                     </button>
@@ -3555,7 +3561,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   <button
                     type="button"
                     onClick={() => openNewTreatmentSheet()}
-                    className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    className="min-h-10 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>ثبت درمان جدید</span>
@@ -3613,61 +3619,61 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       </p>
                     )}
                       {/* Cost Breakdown Box */}
-                      <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
-                        <span className="block font-black text-slate-800 mb-1">تفکیک هزینه‌ها</span>
-                        <div className="flex items-center justify-between text-slate-600">
+                      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 p-3 space-y-1.5 text-xs">
+                        <span className="block font-black text-slate-800 dark:text-slate-100 mb-1">تفکیک هزینه‌ها</span>
+                        <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
                           <span>تعرفه پایه درمان</span>
-                          <span className="font-black text-violet-700 tabular-nums">
+                          <span className="font-black text-violet-700 dark:text-violet-400 tabular-nums">
                             {shortToman(t.basePrice)}
                           </span>
                         </div>
                         {t.labCost > 0 && (
-                          <div className="flex items-center justify-between text-slate-600">
+                          <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
                             <span>لابراتوار</span>
-                            <span className="font-black text-pink-600 tabular-nums">
+                            <span className="font-black text-pink-600 dark:text-pink-400 tabular-nums">
                               {shortToman(t.labCost)}
                             </span>
                           </div>
                         )}
                         {(t.materialCost ?? 0) > 0 && (
-                          <div className="flex items-center justify-between text-slate-600">
+                          <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
                             <span>مواد مصرفی</span>
-                            <span className="font-black text-orange-600 tabular-nums">
+                            <span className="font-black text-orange-600 dark:text-orange-400 tabular-nums">
                               {shortToman(t.materialCost ?? 0)}
                             </span>
                           </div>
                         )}
                         {t.discount > 0 && (
-                          <div className="flex items-center justify-between text-emerald-700">
+                          <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
                             <span>تخفیف</span>
                             <span className="font-black tabular-nums">−{shortToman(t.discount)}</span>
                           </div>
                         )}
-                        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 font-black">
-                          <span className="text-slate-900">مجموع</span>
-                          <span className="text-violet-700 tabular-nums">{shortToman(t.finalPrice)}</span>
+                        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800 font-black">
+                          <span className="text-slate-900 dark:text-slate-100">مجموع</span>
+                          <span className="text-violet-700 dark:text-violet-400 tabular-nums">{shortToman(t.finalPrice)}</span>
                         </div>
                       </div>
 
                       {/* Payment Progress */}
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px] font-bold tabular-nums">
-                          <span className="text-slate-500">
+                          <span className="text-slate-500 dark:text-slate-400">
                             پرداخت: {shortToman(t.paidAmount)} / {shortToman(t.finalPrice)}
                           </span>
-                          <span className="text-violet-700 font-black">{toPersianDigits(pct)}٪</span>
+                          <span className="text-violet-700 dark:text-violet-400 font-black">{toPersianDigits(pct)}٪</span>
                         </div>
-                        <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                        <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                           <div
                             className="h-full rounded-full bg-violet-600"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
                         {(t.recordedByName || (t.paidAmount > 0 && t.paymentMethod)) && (
-                          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[10px] font-bold text-slate-500">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
                             {t.recordedByName && (
                               <span>
-                                ثبت توسط: <strong className="text-slate-700">{t.recordedByName}</strong>
+                                ثبت توسط: <strong className="text-slate-700 dark:text-slate-200">{t.recordedByName}</strong>
                                 {t.recordedByRole
                                   ? ` (${
                                       t.recordedByRole === 'admin'
@@ -3898,12 +3904,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       </div>
 
                       {/* Action Row */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {canWriteTreatments && canEditExistingRecords && (
                           <button
                             type="button"
                             onClick={() => openEditTreatmentSheet(t)}
-                            className="flex-1 py-2 rounded-xl bg-violet-50 text-violet-700 text-xs font-black flex items-center justify-center gap-1"
+                            className="flex-1 min-h-10 py-2 rounded-xl bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 text-xs font-black flex items-center justify-center gap-1 whitespace-nowrap"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             ویرایش
@@ -3915,7 +3921,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             const patObj = patients.find((p) => p.id === t.patientId);
                             if (patObj) openPatientStatement(patObj);
                           }}
-                          className="flex-1 py-2 rounded-xl bg-slate-100 text-slate-800 text-xs font-black flex items-center justify-center gap-1"
+                          className="flex-1 min-h-10 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-black flex items-center justify-center gap-1 whitespace-nowrap"
                         >
                           <Printer className="w-3.5 h-3.5" />
                           فاکتور کامل
@@ -3926,7 +3932,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setActiveDetailTab('chart');
                             setActiveDetailPatientId(t.patientId);
                           }}
-                          className="flex-1 py-2 rounded-xl bg-cyan-50 text-cyan-800 text-xs font-black"
+                          className="flex-1 min-h-10 py-2 rounded-xl bg-cyan-50 dark:bg-cyan-950/50 text-cyan-800 dark:text-cyan-300 text-xs font-black whitespace-nowrap"
                         >
                           چارت پالمر
                         </button>
@@ -3939,7 +3945,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                                 setErrorFeedback('حذف درمان انجام نشد؛ قفل رمز مدیر یا دسترسی را بررسی کنید.');
                               });
                             }}
-                            className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black flex items-center gap-1"
+                            className="min-h-10 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-black flex items-center gap-1 whitespace-nowrap"
                             title="حذف (قفل رمز مدیر)"
                           >
                             <Lock className="w-3 h-3" />
@@ -3963,15 +3969,31 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           {services.map((s) => (
             <div
               key={s.id}
-              className="rounded-[20px] bg-white border border-slate-200/80 p-3.5 flex items-center justify-between gap-2"
+              className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center justify-between gap-2.5"
             >
-              <div>
-                <span className="text-[10.5px] font-bold text-violet-600">{s.category}</span>
-                <h4 className="text-sm font-black text-slate-900">{s.title}</h4>
+              <div className="min-w-0">
+                <span className="text-[10.5px] font-bold text-violet-600 dark:text-violet-400">{s.category}</span>
+                <h4 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">{s.title}</h4>
               </div>
-              <span className="text-xs sm:text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">
-                {shortToman(s.price)}
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 tabular-nums whitespace-nowrap">
+                  {shortToman(s.price)}
+                </span>
+                {canWriteTreatments && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('selection');
+                      resetTreatmentSheetFields();
+                      handleServiceSelect(s.id);
+                      setTreatmentSheetOpen(true);
+                    }}
+                    className="min-h-9 px-2.5 py-1.5 rounded-xl bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-800/50 text-[11px] font-black whitespace-nowrap"
+                  >
+                    + ثبت
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -4113,7 +4135,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
               <form id="patient-main-form" onSubmit={handleSavePatient} className="space-y-2.5">
                 {/* Step 1: Core Identity & Iranian File Number */}
-                <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5">
                   <ClinicalStepHeader
                     step={1}
                     title="مشخصات هویتی و شماره پرونده"
@@ -4121,7 +4143,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     tone="emerald"
                   />
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">نوع هویت</label>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">نوع هویت</label>
                     <RadioSelectField
                       title="نوع هویت"
                       value={idType}
@@ -4139,7 +4161,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                         نام و نام خانوادگی <span className="text-rose-600">*</span>
                       </label>
                       <input
@@ -4150,13 +4172,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="نام کامل"
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm font-bold ${
-                          patientFormError && !fullName.trim() ? 'border-rose-400' : 'border-slate-200'
+                        className={`w-full rounded-2xl border bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100 ${
+                          patientFormError && !fullName.trim() ? 'border-rose-400' : 'border-slate-200 dark:border-slate-700'
                         }`}
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                         تلفن همراه <span className="text-rose-600">*</span>
                       </label>
                       <input
@@ -4172,15 +4194,29 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         }}
                         placeholder="۰۹۱۲..."
                         dir={phone ? 'ltr' : 'rtl'}
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums text-right ${
-                          patientFormError && !isValidIranianMobile(phone)
+                        className={`w-full rounded-2xl border bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-sm tabular-nums text-right text-slate-900 dark:text-slate-100 ${
+                          (phone.trim() && !isValidIranianMobile(normalizeIranianMobile(phone))) ||
+                          (patientFormError && !isValidIranianMobile(phone))
                             ? 'border-rose-400'
-                            : 'border-slate-200'
+                            : 'border-slate-200 dark:border-slate-700'
                         }`}
                       />
+                      {phone.trim() && (
+                        <p
+                          className={`mt-1 text-[10px] font-bold ${
+                            isValidIranianMobile(normalizeIranianMobile(phone))
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {isValidIranianMobile(normalizeIranianMobile(phone))
+                            ? '✓ شماره همراه معتبر است'
+                            : '۱۱ رقم با شروع ۰۹ وارد کنید'}
+                        </p>
+                      )}
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                         {idType === 'foreign' ? (
                           <>کد فراگیر / گذرنامه <span className="text-rose-600">*</span></>
                         ) : idType === 'infant' ? (
@@ -4200,31 +4236,53 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         onChange={(e) => setNationalId(e.target.value)}
                         dir={nationalId ? 'ltr' : 'rtl'}
                         placeholder={idType === 'foreign' ? 'کد فراگیر / گذرنامه' : 'مثلاً ۰۰۱۲۳۴۵۶۷۸'}
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm tabular-nums text-right ${
-                          patientFormError &&
-                          idType === 'iranian' &&
-                          !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
+                        className={`w-full rounded-2xl border bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-sm tabular-nums text-right text-slate-900 dark:text-slate-100 ${
+                          (nationalId.trim() &&
+                            idType === 'iranian' &&
+                            !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))) ||
+                          (nationalId.trim() &&
+                            idType === 'foreign' &&
+                            !isValidForeignId(
+                              toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
+                            ))
                             ? 'border-rose-400'
-                            : patientFormError &&
-                              idType === 'foreign' &&
-                              !isValidForeignId(
-                                toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
-                              )
-                            ? 'border-rose-400'
-                            : 'border-slate-200'
+                            : 'border-slate-200 dark:border-slate-700'
                         }`}
                       />
+                      {nationalId.trim() && idType !== 'infant' && (() => {
+                        const ok =
+                          idType === 'iranian'
+                            ? isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
+                            : isValidForeignId(
+                                toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
+                              );
+                        return (
+                          <p
+                            className={`mt-1 text-[10px] font-bold ${
+                              ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {ok
+                              ? idType === 'iranian'
+                                ? '✓ کد ملی معتبر است'
+                                : '✓ شناسه معتبر است'
+                              : idType === 'iranian'
+                              ? 'کد ملی ۱۰ رقمی معتبر نیست'
+                              : 'حداقل ۶ کاراکتر معتبر وارد کنید'}
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-bold text-slate-600">
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
                           شماره پرونده <span className="text-rose-600">*</span>
                         </label>
                         {!editingPatientId && (
                           <button
                             type="button"
                             onClick={() => setFileNumber(nextPatientFileNumber)}
-                            className="text-[10px] font-black text-emerald-700 hover:underline inline-flex items-center gap-1"
+                            className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
                           >
                             <span>خودکار</span>
                             <span dir="ltr" className="tabular-nums">({nextPatientFileNumber})</span>
@@ -4237,14 +4295,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         value={fileNumber}
                         onChange={(e) => setFileNumber(toEnglishDigits(e.target.value))}
                         dir={fileNumber ? 'ltr' : 'rtl'}
-                        className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-sm font-bold tabular-nums text-right ${
-                          patientFormError && !fileNumber.trim() ? 'border-rose-400' : 'border-slate-200'
+                        className={`w-full rounded-2xl border bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-sm font-bold tabular-nums text-right text-slate-900 dark:text-slate-100 ${
+                          patientFormError && !fileNumber.trim() ? 'border-rose-400' : 'border-slate-200 dark:border-slate-700'
                         }`}
                       />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                       جنسیت <span className="text-rose-600">*</span>
                     </label>
                     <RadioSelectField
@@ -4265,7 +4323,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">سال تولد</label>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">سال تولد</label>
                       <div className="relative">
                         <input
                           type="text"
@@ -4274,13 +4332,27 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           value={birthYear}
                           onChange={(e) => setBirthYear(e.target.value)}
                           placeholder="۱۳۷۰"
-                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-2.5 py-2.5 text-xs font-bold tabular-nums"
+                          className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-2.5 text-xs font-bold tabular-nums text-slate-900 dark:text-slate-100"
                         />
                         <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-3 pointer-events-none hidden sm:block" />
                       </div>
+                      {birthYear.trim() && (() => {
+                        const ageNow = calculateJalaliAge(birthYear);
+                        return (
+                          <p
+                            className={`mt-1 text-[10px] font-bold tabular-nums ${
+                              ageNow !== null
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {ageNow !== null ? `سن: ${toPersianDigits(ageNow)} سال` : '۴ رقم شمسی (مثلاً ۱۳۷۰)'}
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">ماه تولد</label>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">ماه تولد</label>
                       <RadioSelectField
                         title="ماه تولد"
                         value={birthMonth ? String(birthMonth) : ''}
@@ -4299,7 +4371,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">روز تولد</label>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">روز تولد</label>
                       <RadioSelectField
                         title="روز تولد"
                         value={birthDay ? String(birthDay) : ''}
@@ -4321,8 +4393,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 </div>
 
                 {allowSharedFamilyPhone && (
-                  <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
-                    <p className="text-[11px] font-black text-indigo-800">
+                  <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 p-3 space-y-2">
+                    <p className="text-[11px] font-black text-indigo-800 dark:text-indigo-200">
                       عضو خانواده: {familyHeadName || sharedPhoneMatch?.fullName}
                     </p>
                     <input
@@ -4330,13 +4402,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       value={familyRelation}
                       onChange={(e) => setFamilyRelation(e.target.value)}
                       placeholder="نسبت خانوادگی"
-                      className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold"
+                      className="w-full rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                     />
                   </div>
                 )}
 
                 {/* Step 2: Quick Iranian Medical Red Flags + Sub-Sheets (Medical, Insurance, Recall) */}
-                <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2">
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2">
                   <ClinicalStepHeader
                     step={2}
                     title="سوابق پزشکی حیاتی، بیمه و پیگیری"
@@ -4357,10 +4429,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                               [flag.key]: !prev[flag.key],
                             }));
                           }}
-                          className={`px-2.5 py-1 rounded-xl text-[10.5px] font-black border transition active:scale-95 ${
+                          className={`min-h-9 px-2.5 py-1 rounded-xl text-[10.5px] font-black border transition active:scale-95 ${
                             active
                               ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-rose-50 hover:border-rose-200'
+                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-rose-50 hover:border-rose-200'
                           }`}
                         >
                           {active ? '✓ ' : '+ '}
@@ -4406,34 +4478,37 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 {(() => {
                   const missing: string[] = [];
                   if (!fullName.trim()) missing.push('نام و نام خانوادگی');
-                  if (!isValidIranianMobile(phone)) {
-                    missing.push('موبایل');
+                  if (!isValidIranianMobile(normalizeIranianMobile(phone))) {
+                    missing.push('موبایل معتبر');
                   }
                   if (
                     idType === 'iranian' &&
                     !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
                   ) {
-                    missing.push('کد ملی');
+                    missing.push('کد ملی معتبر');
                   } else if (
                     idType === 'foreign' &&
                     !isValidForeignId(
                       toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
                     )
                   ) {
-                    missing.push('کد فراگیر');
+                    missing.push('کد فراگیر معتبر');
                   }
                   if (!fileNumber.trim()) missing.push('شماره پرونده');
                   if (!gender) missing.push('جنسیت');
+                  if (birthYear.trim() && calculateJalaliAge(birthYear) === null) {
+                    missing.push('سال تولد ۴ رقمی معتبر');
+                  }
                   if (missing.length === 0) return null;
                   return (
-                    <div className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] font-bold text-slate-600">
-                      برای ذخیره پرونده: {missing.join(' · ')}
+                    <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-black text-amber-900 dark:text-amber-200">
+                      الزامی برای ذخیره پرونده: {missing.join(' · ')}
                     </div>
                   );
                 })()}
 
                 {patientFormError && (
-                  <div className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs font-black text-rose-800 space-y-2">
+                  <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2.5 text-xs font-black text-rose-800 dark:text-rose-200 space-y-2">
                     <p>{patientFormError}</p>
                     <div className="flex flex-wrap gap-2">
                       {sharedPhoneMatch && (
@@ -4445,7 +4520,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setFamilyHeadName(sharedPhoneMatch.fullName);
                             setPatientFormError('');
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black"
+                          className="min-h-9 px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black"
                         >
                           ثبت عضو خانواده «{sharedPhoneMatch.fullName}»
                         </button>
@@ -4459,7 +4534,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setActiveDetailTab('info');
                             setActiveDetailPatientId(duplicateExistingPatient.id);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black"
+                          className="min-h-9 px-3 py-1.5 rounded-xl bg-rose-600 text-white text-[11px] font-black"
                         >
                           باز کردن پرونده {duplicateExistingPatient.fullName}
                         </button>
@@ -4490,9 +4565,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 </button>
               }
             >
-              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">افزودن سابقه پزشکی</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">افزودن سابقه پزشکی</label>
                   <RadioSelectField
                     title="افزودن سابقه پزشکی"
                     value=""
@@ -4517,7 +4592,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     {selectedMeds.map((it) => (
                       <div
                         key={it.key}
-                        className="flex items-center justify-between rounded-xl bg-rose-50/70 border border-rose-200 px-3 py-2 text-xs font-black text-rose-700"
+                        className="flex items-center justify-between rounded-xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-200"
                       >
                         <span>{it.label}</span>
                         <button
@@ -4525,7 +4600,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                           onClick={() =>
                             setMedicalChecklist((prev) => ({ ...prev, [it.key]: false }))
                           }
-                          className="text-rose-500 hover:text-rose-700 px-1.5"
+                          className="text-rose-500 dark:text-rose-300 hover:text-rose-700 px-1.5"
                         >
                           ×
                         </button>
@@ -4535,14 +4610,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 )}
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">سایر حساسیت‌ها</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">سایر حساسیت‌ها</label>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="text"
                       value={medicalAlerts}
                       onChange={(e) => setMedicalAlerts(e.target.value)}
                       placeholder="حساسیت دارویی یا غذایی..."
-                      className="flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                      className="flex-1 min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                     />
                     <VoiceDictationButton
                       compact
@@ -4554,13 +4629,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">داروهای مصرفی</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">داروهای مصرفی</label>
                   <input
                     type="text"
                     value={medications}
                     onChange={(e) => setMedications(e.target.value)}
                     placeholder="داروهای فعلی..."
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -4586,10 +4661,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 </button>
               }
             >
-              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">بیمه پایه</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">بیمه پایه</label>
                     <RadioSelectField
                       title="بیمه پایه"
                       value={insuranceDetail.baseInsurer || IRAN_BASE_INSURANCES[0]}
@@ -4603,7 +4678,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">بیمه تکمیلی</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">بیمه تکمیلی</label>
                     <RadioSelectField
                       title="بیمه تکمیلی"
                       value={insuranceDetail.supplementaryInsurer || 'ندارد'}
@@ -4624,29 +4699,29 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">شماره بیمه‌نامه</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">شماره بیمه‌نامه</label>
                     <input
                       type="text"
                       value={insuranceDetail.policyNumber || ''}
                       onChange={(e) =>
                         setInsuranceDetail((prev) => ({ ...prev, policyNumber: e.target.value }))
                       }
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                      className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">شماره معرفی‌نامه</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">شماره معرفی‌نامه</label>
                     <input
                       type="text"
                       value={insuranceDetail.referralNumber || ''}
                       onChange={(e) =>
                         setInsuranceDetail((prev) => ({ ...prev, referralNumber: e.target.value }))
                       }
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                      className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">درصد فرانشیز</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">درصد فرانشیز</label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -4663,11 +4738,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         }));
                       }}
                       placeholder="۱۰"
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                      className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">سقف تعهد سالانه</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">سقف تعهد سالانه</label>
                     <TomanAmountInput
                       value={insuranceDetail.annualCeiling || 0}
                       onChange={(v) =>
@@ -4677,7 +4752,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         }))
                       }
                       placeholder="۰"
-                      inputClassName="rounded-2xl py-2.5 text-xs bg-slate-50"
+                      inputClassName="rounded-2xl py-2.5 text-xs bg-slate-50 dark:bg-slate-800/80"
                     />
                   </div>
                 </div>
@@ -4704,10 +4779,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 </button>
               }
             >
-              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">دوره چکاپ</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">دوره چکاپ</label>
                     <RadioSelectField
                       title="دوره چکاپ دوره‌ای"
                       value={String(recallMonths)}
@@ -4727,11 +4802,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ چکاپ</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تاریخ چکاپ</label>
                     <JalaliDatePicker modal value={recallDateKey} onChange={setRecallDateKey} />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">نحوه آشنایی</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">نحوه آشنایی</label>
                     <RadioSelectField
                       title="نحوه آشنایی با مطب"
                       value={referralSource}
@@ -4750,18 +4825,18 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-600 mb-1">نام معرف</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">نام معرف</label>
                     <input
                       type="text"
                       value={referrerName}
                       onChange={(e) => setReferrerName(e.target.value)}
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                      className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">تلفن دوم / منزل</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تلفن دوم / منزل</label>
                   <input
                     type="tel"
                     autoComplete="tel-national"
@@ -4769,25 +4844,25 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     onChange={(e) => setSecondaryPhone(e.target.value)}
                     dir={secondaryPhone ? 'ltr' : 'rtl'}
                     placeholder="مثلاً ۰۲۱-۸۸۷۷۶۶۵۵"
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm tabular-nums text-right"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 tabular-nums text-right"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">آدرس</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">آدرس</label>
                   <input
                     type="text"
                     name="street-address"
                     autoComplete="street-address"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                   />
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-bold text-slate-600">یادداشت</label>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">یادداشت</label>
                     <VoiceDictationButton
                       compact
                       onTranscript={(txt) =>
@@ -4799,7 +4874,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     rows={2}
                     value={patientNotes}
                     onChange={(e) => setPatientNotes(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
@@ -4820,34 +4895,51 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         accentHex="#7C3AED"
         icon={<Stethoscope className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="treatment-entry-form"
-            disabled={
-              isSavingTreatment ||
-              !trtPatientId ||
-              !trtDoctorId ||
-              !selectedTooth.trim() ||
-              !trtTitle.trim() ||
-              trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost <= 0 ||
-              (trtPaidAmount > 0 && !trtPaymentMethod) ||
-              treatments.some((x) => {
-                if (editingTreatmentId && x.id === editingTreatmentId) return false;
-                if (x.patientId !== trtPatientId) return false;
-                if ((x.toothPalmer || '').trim() !== selectedTooth.trim()) return false;
-                if (x.dateKey !== (trtDateKey || getTodayJalaliKey())) return false;
-                const sameTitle =
-                  Boolean(trtTitle.trim()) &&
-                  normalizePersianSearch(x.title || '') === normalizePersianSearch(trtTitle.trim());
-                const sameService = Boolean(trtServiceId && x.serviceId && x.serviceId === trtServiceId);
-                return sameTitle || sameService;
-              })
-            }
-            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-black text-sm shadow-sm transition flex items-center justify-center gap-2"
-          >
-            {isSavingTreatment && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{isSavingTreatment ? 'در حال ذخیره...' : 'ذخیره درمان'}</span>
-          </button>
+          (() => {
+            const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
+            const finalAmt = Math.max(0, grossTotal - trtDiscount);
+            const safeIns = Math.min(finalAmt, Math.max(0, trtInsuranceShare));
+            const maxPayable = Math.max(0, finalAmt - safeIns);
+            const maxSecDiscPct = reminderPrefs.maxSecretaryDiscountPercent ?? 10;
+            const discExceeded =
+              !isAdminUser &&
+              trtDiscount > 0 &&
+              grossTotal > 0 &&
+              Math.round((trtDiscount / grossTotal) * 100) > maxSecDiscPct;
+            const isDupTrt = treatments.some((x) => {
+              if (editingTreatmentId && x.id === editingTreatmentId) return false;
+              if (x.patientId !== trtPatientId) return false;
+              if ((x.toothPalmer || '').trim() !== selectedTooth.trim()) return false;
+              if (x.dateKey !== (trtDateKey || getTodayJalaliKey())) return false;
+              const sameTitle =
+                Boolean(trtTitle.trim()) &&
+                normalizePersianSearch(x.title || '') === normalizePersianSearch(trtTitle.trim());
+              const sameService = Boolean(trtServiceId && x.serviceId && x.serviceId === trtServiceId);
+              return sameTitle || sameService;
+            });
+            return (
+              <button
+                type="submit"
+                form="treatment-entry-form"
+                disabled={
+                  isSavingTreatment ||
+                  !trtPatientId ||
+                  !trtDoctorId ||
+                  !selectedTooth.trim() ||
+                  !trtTitle.trim() ||
+                  grossTotal <= 0 ||
+                  trtPaidAmount > maxPayable ||
+                  (trtPaidAmount > 0 && !trtPaymentMethod) ||
+                  discExceeded ||
+                  isDupTrt
+                }
+                className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white font-black text-sm shadow-sm transition flex items-center justify-center gap-2"
+              >
+                {isSavingTreatment && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{isSavingTreatment ? 'در حال ذخیره...' : 'ذخیره درمان'}</span>
+              </button>
+            );
+          })()
         }
       >
         <form id="treatment-entry-form" onSubmit={handleSaveTreatment} className="space-y-3">
@@ -4912,7 +5004,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             );
           })()}
           {/* Step 1: Patient, Clinical Medical Alerts & Treating Doctor */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5">
             <ClinicalStepHeader
               step={1}
               title="بیمار، پزشک معالج و هشدارهای پرونده"
@@ -4920,15 +5012,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             />
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   بیمار <span className="text-rose-600">*</span>
                 </label>
                 <button
                   type="button"
                   onClick={() => setTrtPatientWheelOpen(true)}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold flex items-center justify-between gap-1.5 transition"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 px-3 py-2.5 text-xs font-bold flex items-center justify-between gap-1.5 transition"
                 >
-                  <span className="truncate text-slate-900">
+                  <span className="truncate text-slate-900 dark:text-slate-100">
                     {patients.find((p) => p.id === trtPatientId)?.fullName || 'انتخاب بیمار'}
                   </span>
                   <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
@@ -5000,7 +5092,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           </div>
 
           {/* Step 2: Clinical Mode (Plan vs Performed) + Palmer Tooth & Surfaces */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5">
             <ClinicalStepHeader
               step={2}
               title="مرحله ثبت، انتخاب دندان (پالمر) و سطوح"
@@ -5025,10 +5117,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       triggerHaptic('selection');
                       setTrtStatus(st.id);
                     }}
-                    className={`py-2 px-2 rounded-xl text-[11px] font-black border transition active:scale-95 ${
+                    className={`min-h-10 py-2 px-2 rounded-xl text-[11px] font-black border transition active:scale-95 ${
                       isAct
                         ? `${st.activeCls} shadow-xs`
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                     }`}
                   >
                     {st.label}
@@ -5062,9 +5154,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             />
 
             {/* 1-Tap Dental Surfaces Selector (M / O / D / B / L) for Complete Invoice Details */}
-            <div className="rounded-2xl bg-violet-50/60 border border-violet-200/80 p-2.5 space-y-2">
+            <div className="rounded-2xl bg-violet-50/60 dark:bg-violet-950/30 border border-violet-200/80 dark:border-violet-800/50 p-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-[11px] font-black text-violet-950">
+                <span className="text-[11px] font-black text-violet-950 dark:text-violet-200">
                   سطوح درگیر دندان (برای ثبت دقیق در فاکتور)
                 </span>
                 {trtSurfaces.length > 0 && (
@@ -5102,7 +5194,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       className={`py-1.5 px-1 rounded-xl text-[10px] font-black border transition active:scale-95 ${
                         active
                           ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
-                          : 'bg-white text-slate-700 border-violet-200 hover:bg-violet-100/60'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-violet-200 dark:border-violet-800/50 hover:bg-violet-100/60'
                       }`}
                     >
                       {label}
@@ -5130,8 +5222,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       }}
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 border ${
                         trtSurfaceMaterial === mat.id
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-700 border-slate-200'
+                          ? 'bg-slate-900 dark:bg-violet-600 text-white border-slate-900 dark:border-violet-600'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       {mat.label}
@@ -5143,7 +5235,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           </div>
 
           {/* Step 3: Service Selector, Clinical Diagnosis & Date */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5">
             <ClinicalStepHeader
               step={3}
               title="خدمت درمانی، تشخیص و تاریخ"
@@ -5177,7 +5269,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 triggerHaptic('selection');
                 setTrtServiceWheelOpen(true);
               }}
-              className="w-full rounded-xl border border-violet-200/80 bg-violet-50/40 hover:bg-violet-50 px-3 py-2.5 text-xs font-black text-slate-900 flex items-center justify-between gap-2 transition"
+              className="w-full rounded-xl border border-violet-200/80 dark:border-violet-800/50 bg-violet-50/40 dark:bg-violet-950/30 hover:bg-violet-50 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100 flex items-center justify-between gap-2 transition"
             >
               <span className="truncate">
                 {(() => {
@@ -5185,7 +5277,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   return s ? `${s.title} · ${shortToman(s.price)}` : 'لیست تعرفه‌های مطب';
                 })()}
               </span>
-              <ChevronDown className="w-4 h-4 text-violet-600 shrink-0" />
+              <ChevronDown className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
             </button>
             <input
               type="text"
@@ -5196,13 +5288,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                 setTrtAutoLabManualOverride(false);
               }}
               placeholder="نام خدمت درمانی *"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
             />
             <label
               className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 cursor-pointer transition ${
                 trtAutoSendToLab
-                  ? 'bg-pink-50/90 border-pink-300 text-pink-950'
-                  : 'bg-slate-50/80 border-slate-200 text-slate-700'
+                  ? 'bg-pink-50/90 dark:bg-pink-950/40 border-pink-300 dark:border-pink-800/60 text-pink-950 dark:text-pink-200'
+                  : 'bg-slate-50/80 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
               }`}
             >
               <div className="flex items-center gap-2 min-w-0">
@@ -5235,7 +5327,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
               <div className="min-w-0">
                 <div className="flex items-center justify-between gap-1 mb-1">
-                  <label className="text-[11px] font-bold text-slate-600 truncate">تشخیص بالینی</label>
+                  <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate">تشخیص بالینی</label>
                   <VoiceDictationButton
                     compact
                     onTranscript={(txt) =>
@@ -5248,7 +5340,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   value={trtDiagnosis}
                   onChange={(e) => setTrtDiagnosis(e.target.value)}
                   placeholder="مثلاً پوسیدگی عمیق / پالپیت..."
-                  className="w-full min-w-0 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                  className="w-full min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
               <JalaliDatePicker
@@ -5262,7 +5354,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           </div>
 
           {/* Step 4: Primary Cost, Auto-Insurance Franchise & Payment Card */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 space-y-2.5">
             <ClinicalStepHeader
               step={4}
               title="تعرفه، سهم بیمه و دریافتی صندوق"
@@ -5270,7 +5362,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                   تعرفه پایه درمان <span className="text-rose-600">*</span>
                 </label>
                 <TomanAmountInput
@@ -5283,7 +5375,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-[10.5px] font-bold text-slate-500">پرداختی این جلسه</label>
+                  <label className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">پرداختی این جلسه</label>
                   <button
                     type="button"
                     onClick={() => {
@@ -5294,7 +5386,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       );
                       setTrtPaidAmount(payable);
                     }}
-                    className="text-[10px] font-black text-emerald-700 hover:underline"
+                    className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 hover:underline"
                   >
                     تسویه کامل
                   </button>
@@ -5310,7 +5402,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
             {trtPaidAmount > 0 && (
               <div className="space-y-1">
-                <label className="block text-[10.5px] font-bold text-slate-600">
+                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300">
                   روش پرداخت <span className="text-rose-600">*</span>
                 </label>
                 <RadioSelectField
@@ -5325,12 +5417,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     { value: 'transfer', label: 'موبایل / اینترنتی (کارت‌به‌کارت)' },
                     { value: 'cash', label: 'نقدی' },
                   ]}
-                  className={`w-full rounded-xl border bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 ${
-                    !trtPaymentMethod ? 'border-rose-400' : 'border-slate-200'
+                  className={`w-full rounded-xl border bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 ${
+                    !trtPaymentMethod ? 'border-rose-400' : 'border-slate-200 dark:border-slate-700'
                   }`}
                 />
                 {trtPaymentMethod === 'pos' && (
-                  <p className="text-[10.5px] font-bold text-sky-700 px-1">
+                  <p className="text-[10.5px] font-bold text-sky-700 dark:text-sky-300 px-1">
                     این مبلغ به‌صورت خودکار در بخش «پوز و جابجایی» ثبت می‌شود.
                   </p>
                 )}
@@ -5354,7 +5446,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     setTrtInsuranceShare(Math.round((netFee * coverPct) / 100));
                     setTrtInsuranceClaimStatus('pending');
                   }}
-                  className="w-full py-1.5 px-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-[10.5px] font-black transition"
+                  className="w-full py-1.5 px-2.5 rounded-xl bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 border border-teal-200 dark:border-teal-800/60 text-teal-800 dark:text-teal-300 text-[10.5px] font-black transition"
                 >
                   محاسبه خودکار سهم بیمه بیمار ({toPersianDigits(coverPct)}٪ پوشش · فرانشیز {toPersianDigits(fran)}٪)
                 </button>
@@ -5362,7 +5454,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             })()}
 
             {Boolean(editingTreatmentId) && !canEditLockedPrices && (
-              <p className="text-[10.5px] text-amber-700 font-bold flex items-center gap-1">
+              <p className="text-[10.5px] text-amber-700 dark:text-amber-300 font-bold flex items-center gap-1">
                 <Lock className="w-3.5 h-3.5" />
                 قفل قیمت
               </p>
@@ -5376,24 +5468,24 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
               );
               const rem = Math.max(0, payable - trtPaidAmount);
               return (
-                <div className="pt-2 border-t border-slate-100 space-y-1 text-[11.5px] font-bold tabular-nums">
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1 text-[11.5px] font-bold tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">سهم پرداختی بیمار</span>
-                    <span className="font-black text-cyan-700">{shortToman(payable)}</span>
+                    <span className="text-slate-500 dark:text-slate-400">سهم پرداختی بیمار</span>
+                    <span className="font-black text-cyan-700 dark:text-cyan-400">{shortToman(payable)}</span>
                   </div>
                   {trtInsuranceShare > 0 && (
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">سهم بیمه</span>
-                      <span className="font-black text-teal-700">{shortToman(trtInsuranceShare)}</span>
+                      <span className="text-slate-500 dark:text-slate-400">سهم بیمه</span>
+                      <span className="font-black text-teal-700 dark:text-teal-400">{shortToman(trtInsuranceShare)}</span>
                     </div>
                   )}
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">دریافتی</span>
-                    <span className="font-black text-emerald-600">{shortToman(trtPaidAmount)}</span>
+                    <span className="text-slate-500 dark:text-slate-400">دریافتی</span>
+                    <span className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(trtPaidAmount)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">مانده</span>
-                    <span className={`font-black ${rem > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                    <span className="text-slate-500 dark:text-slate-400">مانده</span>
+                    <span className={`font-black ${rem > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                       {rem > 0 ? shortToman(rem) : 'تسویه'}
                     </span>
                   </div>
@@ -5451,7 +5543,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
             });
             if (res.ok) return null;
             return (
-              <div className="rounded-2xl bg-rose-50 border border-rose-300 px-3 py-2.5 text-xs font-black text-rose-800 flex items-start gap-2">
+              <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800/60 px-3 py-2.5 text-xs font-black text-rose-800 dark:text-rose-200 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span>{res.error}</span>
               </div>
@@ -5460,18 +5552,44 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
           {(() => {
             const trtMissing: string[] = [];
+            const grossTotal = trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost;
+            const finalPrice = Math.max(0, grossTotal - trtDiscount);
+            const safeIns = Math.min(finalPrice, Math.max(0, trtInsuranceShare));
+            const maxPayable = Math.max(0, finalPrice - safeIns);
+            const maxSecDiscPct = reminderPrefs.maxSecretaryDiscountPercent ?? 10;
+            const discExceeded =
+              !isAdminUser &&
+              trtDiscount > 0 &&
+              grossTotal > 0 &&
+              Math.round((trtDiscount / grossTotal) * 100) > maxSecDiscPct;
             if (!trtPatientId) trtMissing.push('بیمار');
             if (!trtDoctorId) trtMissing.push('پزشک');
             if (!selectedTooth.trim()) trtMissing.push('دندان پالمر');
             if (!trtTitle.trim()) trtMissing.push('عنوان خدمت');
-            if (trtBasePrice + trtLabCost + trtMaterialCost + trtOtherCost <= 0) {
+            if (grossTotal <= 0) {
               trtMissing.push('مبلغ درمان');
             }
-            if (trtMissing.length === 0) return null;
+            if (trtPaidAmount > 0 && !trtPaymentMethod) {
+              trtMissing.push('روش پرداخت');
+            }
             return (
-              <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-black text-amber-900">
-                الزامی: {trtMissing.join(' · ')}
-              </div>
+              <>
+                {trtPaidAmount > maxPayable && (
+                  <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200">
+                    پرداختی ({shortToman(trtPaidAmount)}) از سهم قابل پرداخت بیمار ({shortToman(maxPayable)}) بیشتر است.
+                  </div>
+                )}
+                {discExceeded && (
+                  <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200">
+                    سقف تخفیف مجاز منشی {toPersianDigits(maxSecDiscPct)}٪ است (نیاز به تأیید مدیر).
+                  </div>
+                )}
+                {trtMissing.length > 0 && (
+                  <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-black text-amber-900 dark:text-amber-200">
+                    الزامی: {trtMissing.join(' · ')}
+                  </div>
+                )}
+              </>
             );
           })()}
         </form>
@@ -5497,9 +5615,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         }
       >
         <div className="space-y-3">
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-500 mb-1">هزینه لابراتوار</label>
+              <label className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">هزینه لابراتوار</label>
               <TomanAmountInput
                 value={trtLabCost}
                 onChange={setTrtLabCost}

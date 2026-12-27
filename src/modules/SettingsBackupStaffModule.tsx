@@ -2857,43 +2857,43 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       {activeChip === 'pwa' && (
         <div className="space-y-3">
           {/* Card 1: Clean Version & Auto-Update Status */}
-          <div className="rounded-[22px] bg-white border border-slate-200/80 p-4 space-y-3.5 shadow-xs">
+          <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3.5 shadow-xs">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div
                   className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border ${
                     isUpdateAvailable
-                      ? 'bg-amber-50 border-amber-200 text-amber-600'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                      ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400'
+                      : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400'
                   }`}
                 >
                   <Smartphone className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-black text-slate-900">
+                    <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
                       نسخه و به‌روزرسانی برنامه
                     </h3>
                     {isUpdateAvailable ? (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap">
                         <RefreshCw className="w-3 h-3 animate-spin" />
                         نسخه جدید آماده است
                       </span>
                     ) : isSynced ? (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap">
                         <CheckCircle2 className="w-3 h-3" />
                         به‌روز
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-xs font-bold text-slate-700 tabular-nums mt-0.5">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200 tabular-nums mt-0.5">
                     نسخه {toPersianDigits(CURRENT_BUILD_INFO.version)} · بیلد{' '}
                     {toPersianDigits(CURRENT_BUILD_INFO.versionCode)}
                   </p>
-                  <p className="text-[11px] font-semibold text-slate-500 tabular-nums mt-0.5">
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                     انتشار: {formatBuildTimeJalali(CURRENT_BUILD_INFO.buildTime)}
                   </p>
-                  <p className="text-[11px] font-bold text-indigo-700 tabular-nums mt-0.5">
+                  <p className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 tabular-nums mt-0.5">
                     همگام‌سازی قفل‌شده: PWA · APK · IPA (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
                   </p>
                 </div>
@@ -2901,7 +2901,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             </div>
 
             {isUpdateAvailable && remoteBuild && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-bold text-amber-900 flex items-center justify-between gap-2">
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 px-3 py-2 text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center justify-between gap-2">
                 <span>
                   بیلد جدید ({toPersianDigits(remoteBuild.versionCode)}) روی سرور آماده نصب است.
                 </span>
@@ -2909,9 +2909,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             )}
 
             {justUpdated && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-emerald-800 text-[11px] font-bold flex items-center justify-between gap-2">
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-emerald-800 dark:text-emerald-200 text-[11px] font-bold flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span className="truncate">
                     به‌روزرسانی انجام شد (بیلد {toPersianDigits(CURRENT_BUILD_INFO.versionCode)})
                   </span>
@@ -2919,7 +2919,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 <button
                   type="button"
                   onClick={clearJustUpdated}
-                  className="text-emerald-600 hover:text-emerald-800 shrink-0"
+                  className="text-emerald-600 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-200 shrink-0"
                   aria-label="بستن اعلان به‌روزرسانی"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -2941,7 +2941,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     setFeedback('برنامه روی آخرین نسخه موجود است.');
                   }
                 }}
-                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap transition active:scale-98 disabled:opacity-60"
+                className="w-full min-h-11 justify-center px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1.5 whitespace-nowrap transition active:scale-98 disabled:opacity-60"
               >
                 <RefreshCw className={`w-4 h-4 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
                 <span>{isUpdateAvailable ? 'اعمال فوری نسخه جدید' : 'بررسی نسخه جدید'}</span>
@@ -2954,7 +2954,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   setFeedback('در حال پاکسازی کش و دریافت تازه فایل‌های برنامه...');
                   await forceSyncNow();
                 }}
-                className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
+                className="w-full min-h-11 justify-center px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 <span>پاکسازی کش و بازنشانی</span>
@@ -2963,16 +2963,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           </div>
 
           {/* Card 2: Install & Share Link */}
-          <div className="rounded-[22px] bg-white border border-slate-200/80 p-4 space-y-3 shadow-xs">
-            <h4 className="text-xs font-black text-slate-900">نصب و اشتراک برنامه</h4>
+          <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3 shadow-xs">
+            <h4 className="text-xs font-black text-slate-900 dark:text-slate-100">نصب و اشتراک برنامه</h4>
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-              <div className="[&>button]:w-full [&>button]:justify-center [&>button]:rounded-xl">
+              <div className="[&>button]:w-full [&>button]:min-h-11 [&>button]:justify-center [&>button]:rounded-xl">
                 <PWAInstallButton />
               </div>
               <a
                 href={`/api/ios/webclip.mobileconfig?mood=${liveMood}`}
                 download="MinaDental-iOS.mobileconfig"
-                className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                className="w-full sm:w-auto min-h-11 justify-center px-3.5 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 dark:hover:bg-slate-600 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>پروفایل آیفون</span>
@@ -2981,7 +2981,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 href={`https://github.com/${ghUser || 'galaxy1364'}/${ghRepo || 'Minadental.studio'}/releases/latest`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                className="w-full sm:w-auto min-h-11 justify-center px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>بسته APK و IPA</span>
@@ -2997,7 +2997,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     setErrorFeedback('کپی خودکار انجام نشد؛ لطفاً لینک را دستی کپی کنید.');
                   }
                 }}
-                className="w-full sm:w-auto justify-center px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                className="w-full sm:w-auto min-h-11 justify-center px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>کپی لینک</span>
@@ -3012,7 +3012,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   });
                   setFeedback('لینک نصب اشتراک‌گذاری شد.');
                 }}
-                className="w-full sm:w-auto justify-center px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
+                className="w-full sm:w-auto min-h-11 justify-center px-3 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>اشتراک</span>
@@ -3022,47 +3022,47 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
           {/* Card 3: Collapsed Admin Technical & GitHub Sync Tools */}
           {isAdminUser && (
-            <div className="rounded-[22px] bg-white border border-slate-200/80 overflow-hidden shadow-xs">
+            <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
               <button
                 type="button"
                 onClick={() => {
                   triggerHaptic('selection');
                   setShowAdvancedDeploy((v) => !v);
                 }}
-                className="w-full px-4 py-3 flex items-center justify-between gap-2 text-right hover:bg-slate-50 transition"
+                className="w-full min-h-11 px-4 py-3 flex items-center justify-between gap-2 text-right hover:bg-slate-50 dark:hover:bg-slate-800/70 transition"
                 aria-expanded={showAdvancedDeploy}
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <Settings2 className="w-4 h-4 text-slate-500 shrink-0" />
-                  <span className="text-xs font-black text-slate-800 truncate">
+                  <Settings2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                  <span className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
                     ابزارهای فنی، همگام‌سازی گیت‌هاب و تست سرور
                   </span>
                 </div>
                 {showAdvancedDeploy ? (
-                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                  <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                 )}
               </button>
 
               {showAdvancedDeploy && (
-                <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-3.5">
+                <div className="px-4 pb-4 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-3.5">
                   {/* GitHub Pages Repository Config */}
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-black text-slate-800">مخزن GitHub Pages</span>
+                      <span className="text-xs font-black text-slate-800 dark:text-slate-100">مخزن GitHub Pages</span>
                       <a
                         href={`https://${ghUser || 'galaxy1364'}.github.io/${ghRepo || 'Minadental.studio'}/`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[11px] text-sky-600 hover:text-sky-700 font-bold"
+                        className="text-[11px] text-sky-600 dark:text-sky-400 hover:text-sky-700 font-bold"
                       >
                         باز کردن سایت ↗
                       </a>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
                           نام کاربری گیت‌هاب
                         </label>
                         <input
@@ -3070,11 +3070,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           value={ghUser}
                           onChange={(e) => setGhUser(e.target.value.trim())}
                           placeholder="galaxy1364"
-                          className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-mono text-slate-800 dir-ltr text-left"
+                          className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 dir-ltr text-left"
                         />
                       </div>
                       <div>
-                        <label className="text-[11px] font-bold text-slate-500 block mb-1">
+                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mb-1">
                           نام مخزن پروژه
                         </label>
                         <input
@@ -3082,28 +3082,28 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           value={ghRepo}
                           onChange={(e) => setGhRepo(e.target.value.trim())}
                           placeholder="Minadental.studio"
-                          className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs font-mono text-slate-800 dir-ltr text-left"
+                          className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 dir-ltr text-left"
                         />
                       </div>
                     </div>
-                    <p className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 truncate dir-ltr text-left">
+                    <p className="text-[11px] font-mono text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5 truncate dir-ltr text-left">
                       https://{ghUser || 'galaxy1364'}.github.io/{ghRepo || 'Minadental.studio'}/
                     </p>
                   </div>
 
                   {/* Direct GitHub Push & Zip Download */}
-                  <div className="rounded-2xl bg-indigo-50/60 border border-indigo-200/80 p-3 space-y-2.5">
+                  <div className="rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/70 p-3 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <FolderSync className="w-4 h-4 text-indigo-600 shrink-0" />
-                        <h4 className="text-xs font-black text-indigo-950 truncate">
+                        <FolderSync className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <h4 className="text-xs font-black text-indigo-950 dark:text-indigo-100 truncate">
                           ارسال مستقیم به گیت‌هاب
                         </h4>
                       </div>
                       <a
                         href="/api/platform/download-pwa-zip"
                         download="MinaDental-Web-Release.zip"
-                        className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold flex items-center gap-1 border border-indigo-200 whitespace-nowrap shrink-0 transition"
+                        className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold flex items-center gap-1 border border-indigo-200 dark:border-indigo-800 whitespace-nowrap shrink-0 transition"
                       >
                         <Download className="w-3.5 h-3.5 shrink-0" />
                         <span>Zip وب</span>
@@ -3115,7 +3115,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       value={ghToken}
                       onChange={(e) => setGhToken(e.target.value.trim())}
                       placeholder="github_pat_... یا ghp_..."
-                      className="w-full rounded-xl bg-white border border-indigo-200 px-3 py-2 text-xs font-mono text-slate-800 dir-ltr text-left placeholder:text-slate-400"
+                      className="w-full rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100 dir-ltr text-left placeholder:text-slate-400"
                     />
                     <button
                       type="button"
@@ -3155,7 +3155,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           setPushingGit(false);
                         }
                       }}
-                      className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
+                      className="w-full min-h-11 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
                     >
                       <Upload className={`w-4 h-4 ${pushingGit ? 'animate-bounce' : ''}`} />
                       {pushingGit ? 'در حال ارسال به گیت‌هاب...' : 'ارسال و به‌روزرسانی گیت‌هاب پیجز'}
@@ -3176,7 +3176,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         const passedCount = results.filter((r) => r.passed).length;
                         setFeedback(`تست پلتفرم‌ها: ${toPersianDigits(passedCount)} از ${toPersianDigits(results.length)} موفق`);
                       }}
-                      className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
+                      className="min-h-10 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
                     >
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                       <span>تست APK / IPA / PWA</span>
@@ -3185,7 +3185,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       href="/api/platform/manifests"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
+                      className="min-h-10 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <Smartphone className="w-3.5 h-3.5" />
                       <span>مانیفست APK و IPA</span>
@@ -3194,7 +3194,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       href="/api/platform/capacitor-manifest"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold whitespace-nowrap"
+                      className="min-h-10 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-xs font-bold flex items-center whitespace-nowrap"
                     >
                       Capacitor Manifest
                     </a>
@@ -3207,15 +3207,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           key={item.id}
                           className={`rounded-xl p-2.5 border flex items-center justify-between gap-2 text-xs ${
                             item.passed
-                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                              : 'bg-rose-50 border-rose-200 text-rose-900'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                              : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
                             {item.passed ? (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             ) : (
-                              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                             )}
                             <span className="font-bold truncate">{item.title}</span>
                           </div>
@@ -3228,13 +3228,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   )}
 
                   {/* DB Stress Benchmark */}
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h4 className="text-xs font-black text-slate-900">
+                        <h4 className="text-xs font-black text-slate-900 dark:text-slate-100">
                           تست سرعت دیتابیس (PostgreSQL)
                         </h4>
-                        <p className="text-[11px] font-bold text-slate-500">
+                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                           سنجش درج ۱۰۰۰ رکورد و جستجوی کالرآیدی با پاکسازی خودکار
                         </p>
                       </div>
@@ -3253,37 +3253,37 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                             setBenchmarkBusy(false);
                           }
                         }}
-                        className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50"
+                        className="min-h-10 px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold disabled:opacity-50"
                       >
                         {benchmarkBusy ? 'در حال تست...' : 'اجرای تست'}
                       </button>
                     </div>
 
                     {benchmarkReport && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-white rounded-xl p-2.5 border border-slate-200">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-white dark:bg-slate-900 rounded-xl p-2.5 border border-slate-200 dark:border-slate-700">
                         <div>
-                          <span className="text-slate-500 block">بیماران / درمان / مالی</span>
-                          <span className="font-black text-slate-900 tabular-nums">
+                          <span className="text-slate-500 dark:text-slate-400 block">بیماران / درمان / مالی</span>
+                          <span className="font-black text-slate-900 dark:text-slate-100 tabular-nums">
                             {toPersianDigits(benchmarkReport.counts.patients)} /{' '}
                             {toPersianDigits(benchmarkReport.counts.treatments)} /{' '}
                             {toPersianDigits(benchmarkReport.counts.financials)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block">درج ۱۰۰۰ رکورد</span>
-                          <span className="font-black text-emerald-700 tabular-nums">
+                          <span className="text-slate-500 dark:text-slate-400 block">درج ۱۰۰۰ رکورد</span>
+                          <span className="font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
                             {toPersianDigits(benchmarkReport.timingsMs.syntheticInsertBatch)} ms
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block">جستجوی شماره</span>
-                          <span className="font-black text-sky-700 tabular-nums">
+                          <span className="text-slate-500 dark:text-slate-400 block">جستجوی شماره</span>
+                          <span className="font-black text-sky-700 dark:text-sky-400 tabular-nums">
                             {toPersianDigits(benchmarkReport.timingsMs.callerIdPhoneLookup)} ms
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-500 block">صفحه‌بندی</span>
-                          <span className="font-black text-indigo-700 tabular-nums">
+                          <span className="text-slate-500 dark:text-slate-400 block">صفحه‌بندی</span>
+                          <span className="font-black text-indigo-700 dark:text-indigo-400 tabular-nums">
                             {toPersianDigits(benchmarkReport.timingsMs.treatmentsPage200)} /{' '}
                             {toPersianDigits(benchmarkReport.timingsMs.financialsPage200)} ms
                           </span>
@@ -3291,9 +3291,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       </div>
                     )}
 
-                    <div className="text-[11px] font-bold text-slate-500">
+                    <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                       محیط اجرا:{' '}
-                      <span className="font-black text-slate-800 uppercase">
+                      <span className="font-black text-slate-800 dark:text-slate-100 uppercase">
                         {getCapacitorRuntimeStatus().platform}
                       </span>{' '}
                       ({getCapacitorRuntimeStatus().isNative ? 'Native Bridge' : 'Web / PWA Ready'})

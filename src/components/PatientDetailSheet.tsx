@@ -168,6 +168,7 @@ import { AdminEditTarget, AdminRecordEditSheet } from './AdminRecordEditSheet';
 import { VoiceDictationButton } from './VoiceDictationButton';
 import { FullMouthVisitPlannerSheet } from './FullMouthVisitPlannerSheet';
 import { evaluateDentalDrugInteractions } from '../utils/drugInteractions';
+import { normalizePersianSearch } from '../utils/persianNlp';
 
 export type PatientHubTab =
   | 'info'
@@ -394,6 +395,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [trtDiscount, setTrtDiscount] = useState(0);
   const [trtLabCost, setTrtLabCost] = useState(0);
   const [trtPaid, setTrtPaid] = useState(0);
+  const [trtPaymentMethod, setTrtPaymentMethod] = useState<'pos' | 'transfer' | 'cash' | ''>('');
   const [trtInsuranceShare, setTrtInsuranceShare] = useState(0);
   const [trtInsuranceClaimStatus, setTrtInsuranceClaimStatus] = useState<
     NonNullable<Treatment['insuranceClaimStatus']>
@@ -1050,6 +1052,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setTrtDiscount(0);
     setTrtLabCost(0);
     setTrtPaid(0);
+    setTrtPaymentMethod('');
     setTrtInsuranceShare(0);
     setTrtInsuranceClaimStatus('none');
     setTrtStatus('completed');
@@ -1065,10 +1068,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setTrtServiceId(t.serviceId || '');
     setTrtTitle(t.title);
     setTrtTooth(t.toothPalmer || '');
-    setTrtPrice(t.finalPrice + (t.discount || 0));
+    setTrtPrice(
+      t.basePrice ?? Math.max(0, t.finalPrice + (t.discount || 0) - (t.labCost || 0))
+    );
     setTrtDiscount(t.discount || 0);
     setTrtLabCost(t.labCost || 0);
     setTrtPaid(t.paidAmount || 0);
+    setTrtPaymentMethod(t.paymentMethod === 'card' ? 'pos' : t.paymentMethod || '');
     setTrtInsuranceShare(t.insuranceShare || 0);
     setTrtInsuranceClaimStatus(t.insuranceClaimStatus || ((t.insuranceShare || 0) > 0 ? 'pending' : 'none'));
     setTrtStatus(t.status);
@@ -1371,10 +1377,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       >
         {/* Dismissible Clinical & Drug Allergy Red-Flag Banner */}
         {hasClinicalMedicalAlert && !medicalAlertDismissed && (
-          <div className="rounded-[18px] bg-rose-50 border border-rose-200 px-3 py-2 space-y-1">
+          <div className="rounded-[18px] bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2 space-y-1">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-rose-800 text-xs font-black min-w-0">
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <div className="flex items-center gap-1.5 text-rose-800 dark:text-rose-200 text-xs font-black min-w-0">
+                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 <span>هشدار بالینی و سابقه پزشکی مهم بیمار</span>
               </div>
               <button
@@ -1385,7 +1391,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 }}
                 aria-label="بستن هشدار پزشکی و دارویی"
                 title="بستن هشدار"
-                className="w-6.5 h-6.5 rounded-full bg-rose-100/90 hover:bg-rose-200 text-rose-700 flex items-center justify-center shrink-0 transition"
+                className="w-7 h-7 rounded-full bg-rose-100/90 dark:bg-rose-900/60 hover:bg-rose-200 text-rose-700 dark:text-rose-200 flex items-center justify-center shrink-0 transition"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1403,10 +1409,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               </div>
             )}
             {patient.medicalAlerts && patient.medicalAlerts !== 'ندارد' && (
-              <p className="text-[11px] font-bold text-rose-900 leading-snug">{patient.medicalAlerts}</p>
+              <p className="text-[11px] font-bold text-rose-900 dark:text-rose-200 leading-snug">{patient.medicalAlerts}</p>
             )}
             {(systemicRiskEval.alerts.length > 0 || systemicRiskEval.anesthesiaAlerts.length > 0) && (
-              <div className="pt-1 border-t border-rose-200/70 space-y-1 text-[10.5px] font-bold text-rose-900">
+              <div className="pt-1 border-t border-rose-200/70 dark:border-rose-800/50 space-y-1 text-[10.5px] font-bold text-rose-900 dark:text-rose-200">
                 {[...systemicRiskEval.alerts, ...systemicRiskEval.anesthesiaAlerts].map((al) => (
                   <p key={al.id}>
                     • <strong>{al.title}:</strong> {al.recommendation}
@@ -1423,8 +1429,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             aria-live={sheetActionTone === 'error' ? 'assertive' : 'polite'}
             className={`rounded-2xl px-3.5 py-2.5 text-xs font-black flex items-center justify-between gap-2 border ${
               sheetActionTone === 'error'
-                ? 'bg-rose-50 border-rose-200 text-rose-800'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+                : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
             }`}
           >
             <span className="leading-snug">{sheetActionFeedback}</span>
@@ -1432,7 +1438,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               type="button"
               onClick={() => setSheetActionFeedback('')}
               aria-label="بستن پیام"
-              className="p-1 rounded-lg hover:bg-black/5 shrink-0"
+              className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1440,27 +1446,27 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         )}
 
         {/* Fixed-Position Vertical Colored Financial Summary */}
-        <div className="rounded-[20px] bg-white px-3.5 py-2.5 shadow-xs border border-slate-200/70 space-y-1.5 text-xs font-bold tabular-nums">
+        <div className="rounded-[20px] bg-white dark:bg-slate-900 px-3.5 py-2.5 shadow-xs border border-slate-200/70 dark:border-slate-800 space-y-1.5 text-xs font-bold tabular-nums">
           <div className="flex items-center justify-between">
-            <span className="text-slate-500">سهم بیمار (فعال)</span>
-            <strong className="font-black text-cyan-700">{formatToman(totalCost)}</strong>
+            <span className="text-slate-500 dark:text-slate-400">سهم بیمار (فعال)</span>
+            <strong className="font-black text-cyan-700 dark:text-cyan-400">{formatToman(totalCost)}</strong>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-slate-500">پرداخت‌شده</span>
-            <strong className="font-black text-emerald-600">{formatToman(totalPaid)}</strong>
+            <span className="text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
+            <strong className="font-black text-emerald-600 dark:text-emerald-400">{formatToman(totalPaid)}</strong>
           </div>
-          <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-            <span className="text-slate-600 font-black">
+          <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-slate-600 dark:text-slate-300 font-black">
               {creditBalance > 0 ? 'بستانکاری (کیف پول)' : 'مانده بدهی'}
             </span>
             <div className="flex items-center gap-2">
               <strong
                 className={`font-black ${
                   creditBalance > 0
-                    ? 'text-sky-600'
+                    ? 'text-sky-600 dark:text-sky-400'
                     : remaining > 0
-                    ? 'text-rose-600'
-                    : 'text-emerald-600'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
                 }`}
               >
                 {creditBalance > 0 ? formatToman(creditBalance) : formatToman(remaining)}
@@ -1481,7 +1487,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     onClose();
                     onNavigate('finance');
                   }}
-                  className="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-black"
+                  className="px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 text-[10px] font-black"
                 >
                   عودت / کیف پول
                 </button>
@@ -1493,32 +1499,32 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('installments')}
-              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-right"
             >
-              <span className="text-slate-500">باقی اقساط</span>
-              <strong className="font-black text-blue-600">{formatToman(openInstallmentTotal)}</strong>
+              <span className="text-slate-500 dark:text-slate-400">باقی اقساط</span>
+              <strong className="font-black text-blue-600 dark:text-blue-400">{formatToman(openInstallmentTotal)}</strong>
             </button>
           )}
           {openChecksTotal > 0 && (
             <button
               type="button"
               onClick={() => setActiveTab('checks')}
-              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-right"
             >
-              <span className="text-slate-500">چک در جریان</span>
-              <strong className="font-black text-amber-600">{formatToman(openChecksTotal)}</strong>
+              <span className="text-slate-500 dark:text-slate-400">چک در جریان</span>
+              <strong className="font-black text-amber-600 dark:text-amber-400">{formatToman(openChecksTotal)}</strong>
             </button>
           )}
           {plannedEstimateTotal > 0 && (
             <button
               type="button"
               onClick={() => setActiveTab('treatments')}
-              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-right"
             >
-              <span className="text-slate-500">
+              <span className="text-slate-500 dark:text-slate-400">
                 طرح درمان ({toPersianDigits(plannedTreatments.length)})
               </span>
-              <strong className="font-black text-indigo-600">
+              <strong className="font-black text-indigo-600 dark:text-indigo-400">
                 {formatToman(plannedEstimateTotal)}
               </strong>
             </button>
@@ -1543,12 +1549,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   setActiveTab('treatments');
                 }
               }}
-              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 text-right"
+              className="w-full flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800 text-right"
             >
-              <span className="text-slate-500">
+              <span className="text-slate-500 dark:text-slate-400">
                 سهم بیمه ({insurancePendingTotal > 0 ? 'مطالبه باز' : 'تسویه'})
               </span>
-              <strong className="font-black text-violet-600">
+              <strong className="font-black text-violet-600 dark:text-violet-400">
                 {formatToman(insuranceShareTotal)}
               </strong>
             </button>
@@ -2343,14 +2349,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               }}
               onPrintEndoSlip={(slip) => setPrintSlip(slip)}
             />
-            <div className="rounded-[20px] bg-white p-3.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-black text-slate-900">عملیات سریع دندان انتخاب‌شده</span>
+            <div className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 p-3.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-black text-slate-900 dark:text-slate-100">عملیات سریع دندان انتخاب‌شده</span>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <PalmerBadge code={selectedTooth} accentHex="#E11D48" size="xs" />
                 <button
                   type="button"
                   onClick={() => setVisitPlannerOpen(true)}
-                  className="px-2.5 py-1 rounded-xl bg-sky-50 border border-sky-200 text-sky-800 text-[10.5px] font-black flex items-center gap-1"
+                  className="min-h-9 px-2.5 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800/60 text-sky-800 dark:text-sky-300 text-[10.5px] font-black flex items-center gap-1"
                 >
                   <ClipboardList className="w-3 h-3" />
                   <span>ویزیت کلی</span>
@@ -2361,7 +2367,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     openInlineNewTrt(selectedTooth);
                     setActiveTab('treatments');
                   }}
-                  className="px-2.5 py-1 rounded-xl bg-violet-600 text-white text-[10.5px] font-black"
+                  className="min-h-9 px-2.5 py-1.5 rounded-xl bg-violet-600 text-white text-[10.5px] font-black"
                 >
                   + درمان این دندان
                 </button>
@@ -2374,8 +2380,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               const toothImps = pImplants.filter((im) => im.toothPalmer === selectedTooth);
               if (toothTrts.length === 0 && toothLabs.length === 0 && toothImps.length === 0) {
                 return (
-                  <p className="text-center text-xs font-bold text-slate-500 py-3">
-                    هنوز سابقه‌ای روی دندان <PalmerInline code={selectedTooth} className="text-slate-800" /> ثبت نشده است.
+                  <p className="text-center text-xs font-bold text-slate-500 dark:text-slate-400 py-3">
+                    هنوز سابقه‌ای روی دندان <PalmerInline code={selectedTooth} className="text-slate-800 dark:text-slate-200" /> ثبت نشده است.
                   </p>
                 );
               }
@@ -2384,15 +2390,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   {toothTrts.map((t) => (
                     <div
                       key={t.id}
-                      className="rounded-[20px] bg-white p-3 flex items-center justify-between gap-2"
+                      className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 p-3 flex items-center justify-between gap-2"
                     >
                       <div>
-                        <p className="text-xs font-black text-slate-900">{t.title}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
+                        <p className="text-xs font-black text-slate-900 dark:text-slate-100">{t.title}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                           {t.doctorName} · {formatJalaliDisplay(t.dateKey)}
                         </p>
                       </div>
-                      <span className="text-xs font-black text-violet-600 tabular-nums">
+                      <span className="text-xs font-black text-violet-600 dark:text-violet-400 tabular-nums">
                         {formatToman(t.finalPrice)}
                       </span>
                     </div>
@@ -2400,17 +2406,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   {toothLabs.map((l) => (
                     <div
                       key={l.id}
-                      className="rounded-[20px] bg-pink-50/70 p-3 flex items-center justify-between gap-2"
+                      className="rounded-[20px] bg-pink-50/70 dark:bg-pink-950/40 border border-pink-200/60 dark:border-pink-800/40 p-3 flex items-center justify-between gap-2"
                     >
                       <div>
-                        <p className="text-xs font-black text-pink-900">
+                        <p className="text-xs font-black text-pink-900 dark:text-pink-200">
                           لابراتوار: {l.workType} ({l.labName})
                         </p>
-                        <p className="text-[11px] text-pink-700 mt-0.5">
+                        <p className="text-[11px] text-pink-700 dark:text-pink-300 mt-0.5">
                           مرحله: {LAB_STAGE_LABELS[l.stage]} · تحویل: {formatJalaliDisplay(l.dueDateKey)}
                         </p>
                       </div>
-                      <span className="text-xs font-black text-pink-700 tabular-nums">
+                      <span className="text-xs font-black text-pink-700 dark:text-pink-300 tabular-nums">
                         {formatToman(l.cost)}
                       </span>
                     </div>
@@ -2418,17 +2424,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   {toothImps.map((im) => (
                     <div
                       key={im.id}
-                      className="rounded-[20px] bg-cyan-50/70 p-3 flex items-center justify-between gap-2"
+                      className="rounded-[20px] bg-cyan-50/70 dark:bg-cyan-950/40 border border-cyan-200/60 dark:border-cyan-800/40 p-3 flex items-center justify-between gap-2"
                     >
                       <div>
-                        <p className="text-xs font-black text-cyan-900">ایمپلنت {im.brand}</p>
-                        <p className="text-[11px] text-cyan-700 mt-0.5">
+                        <p className="text-xs font-black text-cyan-900 dark:text-cyan-200">ایمپلنت {im.brand}</p>
+                        <p className="text-[11px] text-cyan-700 dark:text-cyan-300 mt-0.5">
                           جراحی: {formatJalaliDisplay(im.surgeryDateKey)} ·{' '}
                           {IMPLANT_7_STAGES.find((s) => s.id === im.stage)?.label}
                         </p>
                       </div>
                       {im.totalCost && (
-                        <span className="text-xs font-black text-cyan-700 tabular-nums">
+                        <span className="text-xs font-black text-cyan-700 dark:text-cyan-300 tabular-nums">
                           {formatToman(im.totalCost)}
                         </span>
                       )}
@@ -2445,27 +2451,67 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Stethoscope className="w-4.5 h-4.5 text-violet-600" />
-                <span className="text-sm font-black text-slate-900">درمان‌ها</span>
-                <span className="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-xs font-black tabular-nums">
+                <Stethoscope className="w-4.5 h-4.5 text-violet-600 dark:text-violet-400" />
+                <span className="text-sm font-black text-slate-900 dark:text-slate-100">درمان‌ها</span>
+                <span className="px-2 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-xs font-black tabular-nums">
                   {toPersianDigits(pTreatments.length)}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => (showAddTrt ? setShowAddTrt(false) : openInlineNewTrt())}
-                className="w-9 h-9 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-sm"
+                className="w-10 h-10 rounded-2xl bg-violet-600 text-white flex items-center justify-center shadow-sm"
                 aria-label="درمان جدید"
               >
                 <Plus className="w-4.5 h-4.5" />
               </button>
             </div>
 
-            {showAddTrt && (
-              <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
-                <h4 className="text-xs font-black text-violet-700">
+            {showAddTrt && (() => {
+              const inlineGrossTotal = trtPrice + trtLabCost;
+              const inlineFinalAmount = Math.max(0, inlineGrossTotal - trtDiscount);
+              const inlineSafeIns = Math.min(inlineFinalAmount, Math.max(0, trtInsuranceShare));
+              const inlineMaxPayable = Math.max(0, inlineFinalAmount - inlineSafeIns);
+              const maxSecDiscPct = reminderPrefs.maxSecretaryDiscountPercent ?? 10;
+              const inlineDiscExceeded =
+                !isAdminUser &&
+                trtDiscount > 0 &&
+                inlineGrossTotal > 0 &&
+                Math.round((trtDiscount / inlineGrossTotal) * 100) > maxSecDiscPct;
+              const targetDateKey = trtDateKey || today;
+              const inlineDupTrt = treatments.find((x) => {
+                if (editingTrtId && x.id === editingTrtId) return false;
+                if (x.patientId !== patient.id) return false;
+                if ((x.toothPalmer || '').trim() !== trtTooth.trim()) return false;
+                if (x.dateKey !== targetDateKey) return false;
+                const normTitle = normalizePersianSearch(trtTitle.trim());
+                const sameTitle =
+                  Boolean(normTitle) && normalizePersianSearch(x.title || '') === normTitle;
+                const sameService = Boolean(trtServiceId && x.serviceId && x.serviceId === trtServiceId);
+                return sameTitle || sameService;
+              });
+              const inlineMissing: string[] = [];
+              if (!trtTooth.trim()) inlineMissing.push('دندان پالمر');
+              if (!trtDoctorId) inlineMissing.push('پزشک معالج');
+              if (!trtTitle.trim()) inlineMissing.push('عنوان درمان');
+              if (inlineGrossTotal <= 0) inlineMissing.push('تعرفه پایه درمان');
+              if (trtPaid > 0 && !trtPaymentMethod) inlineMissing.push('روش پرداخت');
+              const canSaveInlineTrt =
+                inlineMissing.length === 0 &&
+                trtPaid <= inlineMaxPayable &&
+                !inlineDiscExceeded &&
+                !inlineDupTrt;
+
+              return (
+              <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5 shadow-sm">
+                <h4 className="text-xs font-black text-violet-700 dark:text-violet-300">
                   {editingTrtId ? 'ویرایش درمان' : 'ثبت درمان یا طرح درمان جدید'}
                 </h4>
+                {inlineDupTrt && (
+                  <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-800/60 px-3 py-2 text-[11px] font-bold text-rose-900 dark:text-rose-200">
+                    این درمان روی همین دندان در تاریخ {formatJalaliDisplay(inlineDupTrt.dateKey)} قبلاً ثبت شده است.
+                  </div>
+                )}
                 <ClinicalStepHeader
                   step={1}
                   title="نوع ثبت، دندان (پالمر) و پزشک معالج"
@@ -2489,10 +2535,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           triggerHaptic('selection');
                           setTrtStatus(st.id);
                         }}
-                        className={`py-2 px-2 rounded-xl text-[11px] font-black border transition active:scale-95 ${
+                        className={`min-h-10 py-2 px-2 rounded-xl text-[11px] font-black border transition active:scale-95 ${
                           isAct
                             ? `${st.activeCls} shadow-xs`
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            : 'bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                         }`}
                       >
                         {st.label}
@@ -2539,27 +2585,27 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   tone="violet"
                 />
                 <div>
-                  <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                  <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                     خدمت درمانی <span className="text-rose-500 font-black">*</span>
                   </span>
                   <button
                     type="button"
                     onClick={() => setServiceWheelOpen(true)}
-                    className="w-full rounded-2xl bg-slate-100 hover:bg-slate-200/70 border border-transparent px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 transition"
+                    className="w-full min-h-10 rounded-2xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200/70 border border-transparent dark:border-slate-700 px-3.5 py-2.5 text-xs font-bold flex items-center justify-between gap-2 transition"
                   >
-                    <span className="truncate text-slate-900 font-black">
+                    <span className="truncate text-slate-900 dark:text-slate-100 font-black">
                       {services.find((s) => s.id === trtServiceId)
                         ? `${services.find((s) => s.id === trtServiceId)?.title} (${formatToman(
                             services.find((s) => s.id === trtServiceId)?.price || 0
                           )})`
                         : 'انتخاب خدمت درمانی *'}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                    <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                       عنوان درمان <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
@@ -2568,7 +2614,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       value={trtTitle}
                       onChange={(e) => setTrtTitle(e.target.value)}
                       placeholder="عنوان درمان *"
-                      className="w-full rounded-2xl bg-slate-100 border border-transparent px-3.5 py-2.5 text-xs font-bold focus:outline-none"
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-transparent dark:border-slate-700 px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none"
                     />
                   </div>
                   <JalaliDatePicker modal value={trtDateKey} onChange={setTrtDateKey} label="تاریخ درمان" required />
@@ -2583,8 +2629,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     disabled={Boolean(editingTrtId) && !canEditLockedPrices}
                     value={trtPrice}
                     onChange={setTrtPrice}
-                    placeholder="مبلغ تعرفه"
-                    label="مبلغ کل درمان"
+                    placeholder="تعرفه پایه درمان"
+                    label="تعرفه پایه درمان"
                     showReadableHint
                     required
                   />
@@ -2604,14 +2650,51 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     placeholder="هزینه لابراتوار"
                     label="هزینه لابراتوار"
                   />
-                  <TomanAmountInput
-                    value={trtPaid}
-                    onChange={setTrtPaid}
-                    placeholder="پرداختی همین جلسه"
-                    label="پرداختی همین جلسه"
-                    showReadableHint
-                  />
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                        پرداختی همین جلسه
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setTrtPaid(inlineMaxPayable)}
+                        className="text-[10.5px] font-black text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        تسویه کامل
+                      </button>
+                    </div>
+                    <TomanAmountInput
+                      value={trtPaid}
+                      onChange={setTrtPaid}
+                      placeholder="پرداختی همین جلسه"
+                      showReadableHint
+                    />
+                  </div>
                 </div>
+                {trtPaid > 0 && (
+                  <div>
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                      روش پرداخت <span className="text-rose-500 font-black">*</span>
+                    </span>
+                    <RadioSelectField
+                      title="روش پرداخت"
+                      value={trtPaymentMethod}
+                      placeholder="— انتخاب روش پرداخت —"
+                      accentHex="#8B5CF6"
+                      stackLevel={2}
+                      className={`w-full rounded-2xl bg-slate-100 dark:bg-slate-800/80 border px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
+                        !trtPaymentMethod ? 'border-rose-400' : 'border-transparent dark:border-slate-700'
+                      }`}
+                      options={[
+                        { value: '', label: '— انتخاب روش پرداخت —' },
+                        { value: 'pos', label: 'کارتخوان (پوز)' },
+                        { value: 'transfer', label: 'موبایل / اینترنتی (کارت‌به‌کارت)' },
+                        { value: 'cash', label: 'نقدی' },
+                      ]}
+                      onChange={(val) => setTrtPaymentMethod(val as 'pos' | 'transfer' | 'cash' | '')}
+                    />
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <TomanAmountInput
                     value={trtInsuranceShare}
@@ -2627,7 +2710,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     label="سهم بیمه پایه/تکمیلی"
                   />
                   <div>
-                    <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <label className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                       وضعیت مطالبه از بیمه
                     </label>
                     <RadioSelectField
@@ -2656,26 +2739,32 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const netFee = Math.max(0, trtPrice - trtDiscount);
+                        const netFee = Math.max(0, inlineGrossTotal - trtDiscount);
                         const insPct = 100 - (patient.insuranceDetail?.franchisePercent || 0);
                         setTrtInsuranceShare(Math.round((netFee * insPct) / 100));
                         setTrtInsuranceClaimStatus('pending');
                       }}
-                      className="text-[10.5px] font-black text-teal-700 bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-xl"
+                      className="min-h-9 text-[10.5px] font-black text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/60 px-2.5 py-1.5 rounded-xl"
                     >
                       محاسبه خودکار سهم بیمه ({toPersianDigits(100 - patient.insuranceDetail.franchisePercent)}٪ پوشش، فرانشیز {toPersianDigits(patient.insuranceDetail.franchisePercent)}٪)
                     </button>
                   )}
-                <div className="rounded-xl bg-violet-50 px-3 py-2 space-y-1 text-[11px] font-black text-violet-900 tabular-nums">
+                <div className="rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200/70 dark:border-violet-800/50 px-3 py-2 space-y-1 text-[11px] font-black text-violet-900 dark:text-violet-200 tabular-nums">
+                  {trtLabCost > 0 && (
+                    <div className="flex items-center justify-between text-slate-700 dark:text-slate-300">
+                      <span>جمع کل (پایه + لابراتوار):</span>
+                      <span>{formatToman(inlineGrossTotal)}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between">
                     <span>جمع پس از تخفیف:</span>
-                    <span>{formatToman(Math.max(0, trtPrice - trtDiscount))}</span>
+                    <span>{formatToman(inlineFinalAmount)}</span>
                   </div>
                   {trtInsuranceShare > 0 && (
-                    <div className="flex items-center justify-between text-teal-700">
+                    <div className="flex items-center justify-between text-teal-700 dark:text-teal-300">
                       <span>سهم پرداختی بیمار (کسر سهم بیمه):</span>
                       <span>
-                        {formatToman(Math.max(0, Math.max(0, trtPrice - trtDiscount) - trtInsuranceShare))}
+                        {formatToman(inlineMaxPayable)}
                       </span>
                     </div>
                   )}
@@ -2686,7 +2775,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     value={trtNotes}
                     onChange={(e) => setTrtNotes(e.target.value)}
                     placeholder="یادداشت درمان..."
-                    className="flex-1 min-w-0 rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
+                    className="flex-1 min-w-0 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-transparent dark:border-slate-700 px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                   />
                   <VoiceDictationButton
                     compact
@@ -2696,17 +2785,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   />
                 </div>
                 {!editingTrtId && inventory.length > 0 && (
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-2.5 space-y-2">
                     <button
                       type="button"
                       onClick={() => setTrtShowConsumables((v) => !v)}
-                      className="w-full flex items-center justify-between text-[11px] font-black text-slate-800"
+                      className="w-full flex items-center justify-between text-[11px] font-black text-slate-800 dark:text-slate-200"
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <Package className="w-3.5 h-3.5 text-cyan-600" />
                         کسر متریال مصرفی از انبار (از نزدیک‌ترین انقضا)
                         {trtConsumables.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px]">
+                          <span className="px-1.5 py-0.5 rounded-full bg-cyan-100 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-300 text-[10px]">
                             {toPersianDigits(trtConsumables.length)} قلم
                           </span>
                         )}
@@ -2762,9 +2851,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         {trtConsumables.map((c, idx) => (
                           <div
                             key={c.inventoryItemId}
-                            className="flex items-center justify-between gap-2 rounded-xl bg-white border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                            className="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-[11px]"
                           >
-                            <span className="font-bold text-slate-800 truncate flex-1">{c.itemName}</span>
+                            <span className="font-bold text-slate-800 dark:text-slate-200 truncate flex-1">{c.itemName}</span>
                             <input
                               type="text"
                               inputMode="numeric"
@@ -2776,14 +2865,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                   prev.map((x, i) => (i === idx ? { ...x, quantityPieces: q } : x))
                                 );
                               }}
-                              className="w-12 rounded-lg bg-slate-100 px-1 py-0.5 text-center font-black text-xs tabular-nums"
+                              className="w-12 rounded-lg bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-center font-black text-xs text-slate-900 dark:text-slate-100 tabular-nums"
                             />
                             <button
                               type="button"
                               onClick={() =>
                                 setTrtConsumables((prev) => prev.filter((_, i) => i !== idx))
                               }
-                              className="text-rose-600 text-[10.5px] font-black"
+                              className="text-rose-600 dark:text-rose-400 text-[10.5px] font-black"
                             >
                               حذف
                             </button>
@@ -2794,9 +2883,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   </div>
                 )}
                 {!editingTrtId && trtStatus !== 'planned' && (
-                  <label className="flex items-center justify-between gap-2 rounded-2xl bg-teal-50/80 border border-teal-200/80 px-3 py-2 cursor-pointer">
-                    <span className="text-[11px] font-black text-teal-900 flex items-center gap-1.5">
-                      <HeartPulse className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <label className="flex items-center justify-between gap-2 rounded-2xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/60 px-3 py-2 cursor-pointer">
+                    <span className="text-[11px] font-black text-teal-900 dark:text-teal-200 flex items-center gap-1.5">
+                      <HeartPulse className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                       ثبت خودکار یادآور تماس حال‌پرسی ۲۴ ساعته (فردا)
                     </span>
                     <input
@@ -2807,35 +2896,59 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     />
                   </label>
                 )}
+                {trtPaid > inlineMaxPayable && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200">
+                    پرداختی ({formatToman(trtPaid)}) از سهم قابل پرداخت بیمار ({formatToman(inlineMaxPayable)}) بیشتر است.
+                  </div>
+                )}
+                {inlineDiscExceeded && (
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200">
+                    سقف تخفیف مجاز منشی {toPersianDigits(maxSecDiscPct)}٪ است (نیاز به تأیید مدیر).
+                  </div>
+                )}
+                {inlineMissing.length > 0 && (
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-black text-amber-900 dark:text-amber-200">
+                    الزامی: {inlineMissing.join(' · ')}
+                  </div>
+                )}
                 {trtError && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800">
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200">
                     {trtError}
                   </div>
                 )}
                 <button
                   type="button"
+                  disabled={!canSaveInlineTrt}
                   onClick={async () => {
                     setTrtError('');
                     const doc = doctors.find((d) => d.id === trtDoctorId);
-                    if (!trtTitle.trim() || !doc) {
-                      setTrtError('لطفاً عنوان درمان و پزشک معالج را انتخاب کنید.');
+                    if (!trtTooth.trim() || !trtTitle.trim() || !doc) {
+                      setTrtError('لطفاً دندان، عنوان درمان و پزشک معالج را انتخاب کنید.');
                       return;
                     }
                     const existingTrt = editingTrtId
                       ? treatments.find((x) => x.id === editingTrtId)
                       : undefined;
-                    const maxSecDiscountPct = reminderPrefs.maxSecretaryDiscountPercent ?? 10;
-                    if (!isAdminUser && trtDiscount > 0 && trtPrice > 0) {
-                      const pct = Math.round((trtDiscount / trtPrice) * 100);
-                      if (pct > maxSecDiscountPct) {
-                        setTrtError(
-                          `سقف تخفیف مجاز منشی ${toPersianDigits(maxSecDiscountPct)}٪ است (نیاز به تأیید مدیر).`
-                        );
-                        return;
-                      }
+                    if (inlineDiscExceeded) {
+                      setTrtError(
+                        `سقف تخفیف مجاز منشی ${toPersianDigits(maxSecDiscPct)}٪ است (نیاز به تأیید مدیر).`
+                      );
+                      return;
                     }
-                    const finalAmount = Math.max(0, trtPrice - trtDiscount);
-                    const safeIns = Math.min(finalAmount, Math.max(0, trtInsuranceShare));
+                    if (inlineDupTrt) {
+                      setTrtError('این درمان قبلاً روی همین دندان و تاریخ ثبت شده است.');
+                      return;
+                    }
+                    if (trtPaid > inlineMaxPayable) {
+                      setTrtError('مبلغ پرداختی نمی‌تواند بیشتر از سهم قابل پرداخت بیمار باشد.');
+                      return;
+                    }
+                    if (trtPaid > 0 && !trtPaymentMethod) {
+                      setTrtError('لطفاً روش پرداخت مبلغ دریافتی را انتخاب کنید.');
+                      return;
+                    }
+                    const finalAmount = inlineFinalAmount;
+                    const safeIns = inlineSafeIns;
                     const addedUnpaid =
                       trtStatus === 'planned' ? 0 : Math.max(0, finalAmount - safeIns - trtPaid);
                     const cov = evaluatePatientGuaranteeCoverage({
@@ -2872,10 +2985,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       toothPalmer: trtTooth,
                       serviceId: trtServiceId || 'srv-custom',
                       title: trtTitle.trim(),
-                      basePrice: Math.max(0, trtPrice - trtLabCost),
+                      basePrice: Math.max(0, trtPrice),
                       discount: Math.max(0, trtDiscount),
                       finalPrice: finalAmount,
                       paidAmount: trtPaid,
+                      paymentMethod: trtPaid > 0 && trtPaymentMethod ? trtPaymentMethod : undefined,
                       labCost: trtLabCost,
                       insuranceShare: safeIns > 0 ? safeIns : undefined,
                       insuranceClaimStatus: safeIns > 0 ? trtInsuranceClaimStatus : 'none',
@@ -2920,23 +3034,25 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     setShowAddTrt(false);
                     setEditingTrtId(undefined);
                     setTrtNotes('');
+                    setTrtPaymentMethod('');
                     setTrtConsumables([]);
                     setTrtShowConsumables(false);
                   }}
-                  className="w-full py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-black"
+                  className="w-full min-h-11 py-2.5 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-xs font-black transition"
                 >
                   {editingTrtId ? 'به‌روزرسانی درمان' : 'ذخیره درمان'}
                 </button>
               </div>
-            )}
+              );
+            })()}
 
             {/* Full-Mouth Pre-Treatment Visit & Examination Planner Launcher */}
-            <div className="rounded-[20px] bg-gradient-to-l from-sky-50 via-white to-violet-50/70 border border-sky-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="rounded-[20px] bg-gradient-to-l from-sky-50 via-white to-violet-50/70 dark:from-sky-950/50 dark:via-slate-900 dark:to-violet-950/40 border border-sky-200/80 dark:border-sky-800/50 px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-[11.5px] font-black text-slate-900 truncate">
+                <p className="text-[11.5px] font-black text-slate-900 dark:text-slate-100 truncate">
                   ویزیت و طرح درمان کلی (قبل از شروع درمان)
                 </p>
-                <p className="text-[10px] font-bold text-slate-500 truncate">
+                <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
                   {plannedTreatments.length > 0
                     ? `${toPersianDigits(plannedTreatments.length)} خدمت در طرح درمان ثبت شده است · پیشروی مرحله‌ای`
                     : 'معاینه کل دهان و ثبت کار هر دندان پیش از درمان واقعی'}
@@ -2945,7 +3061,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <button
                 type="button"
                 onClick={() => setVisitPlannerOpen(true)}
-                className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center gap-1 shrink-0 transition"
+                className="min-h-9 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center gap-1 shrink-0 transition"
               >
                 <ClipboardList className="w-3.5 h-3.5" />
                 <span>ویزیت کلی</span>
@@ -2954,13 +3070,13 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
             {/* Planned Treatment Proposals (Pre-Invoice — Separated from Active Debt) */}
             {plannedTreatments.length > 0 && (
-              <div className="rounded-[22px] bg-sky-50/80 border border-sky-200 p-3 space-y-2">
+              <div className="rounded-[22px] bg-sky-50/80 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-xs font-black text-sky-900">
+                    <h4 className="text-xs font-black text-sky-900 dark:text-sky-200">
                       طرح درمان پیشنهادی / پیش‌فاکتور ({toPersianDigits(plannedTreatments.length)})
                     </h4>
-                    <p className="text-[10.5px] font-bold text-sky-700">
+                    <p className="text-[10.5px] font-bold text-sky-700 dark:text-sky-300">
                       تا پیش از تأیید و شروع درمان، به بدهی فعال بیمار اضافه نمی‌شود.
                     </p>
                   </div>
@@ -2995,7 +3111,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         notes: 'این برگه صرفاً برآورد طرح درمان پیشنهادی است و پس از تأیید بیمار وارد مرحله اجرا می‌شود.',
                       })
                     }
-                    className="px-2.5 py-1.5 rounded-xl bg-sky-700 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+                    className="min-h-9 px-2.5 py-1.5 rounded-xl bg-sky-700 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
                   >
                     <Printer className="w-3.5 h-3.5" />
                     <span>چاپ پیش‌فاکتور</span>
@@ -3005,7 +3121,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 {plannedTreatments.map((t) => (
                   <div
                     key={t.id}
-                    className="rounded-2xl bg-white border border-sky-200/80 p-3 space-y-2"
+                    className="rounded-2xl bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800/50 p-3 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -3013,9 +3129,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           {t.toothPalmer && (
                             <PalmerBadge code={t.toothPalmer} accentHex="#0284C7" size="xs" />
                           )}
-                          <p className="text-xs font-black text-slate-900">{t.title}</p>
+                          <p className="text-xs font-black text-slate-900 dark:text-slate-100">{t.title}</p>
                         </div>
-                        <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                           {t.doctorName} · برآورد: {formatToman(t.finalPrice)}
                           {(t.insuranceShare || 0) > 0
                             ? ` (سهم بیمه: ${formatToman(t.insuranceShare || 0)})`
@@ -3039,7 +3155,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 'درمان وارد مرحله در حال انجام شد.'
                               );
                             }}
-                            className="px-2 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black flex items-center gap-1 transition"
+                            className="min-h-8 px-2 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black flex items-center gap-1 transition"
                           >
                             <Play className="w-3 h-3" />
                             <span>شروع</span>
@@ -3061,7 +3177,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 'درمان با موفقیت تکمیل شد.'
                               );
                             }}
-                            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1 transition"
+                            className="min-h-8 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1 transition"
                           >
                             <CheckCircle2 className="w-3 h-3" />
                             <span>انجام شد ✓</span>
@@ -3071,7 +3187,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           <button
                             type="button"
                             onClick={() => openInlineEditTrt(t)}
-                            className="w-7 h-7 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"
+                            className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                           </button>
@@ -3084,7 +3200,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             )}
 
             {activeTreatments.length === 0 && plannedTreatments.length === 0 ? (
-              <p className="text-center text-xs font-bold text-slate-500 py-8">درمانی ثبت نشده است</p>
+              <p className="text-center text-xs font-bold text-slate-500 dark:text-slate-400 py-8">درمانی ثبت نشده است</p>
             ) : (
               activeTreatments.map((t) => {
                 const insShare = Math.min(Math.max(0, t.finalPrice), Math.max(0, t.insuranceShare || 0));
@@ -3120,6 +3236,47 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     footerActions={
                       <div className="w-full flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
+                          {canEditExistingRecords && t.status === 'in_progress' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('success');
+                                void runDossierAction(
+                                  () => upsertTreatment({ ...t, status: 'completed' }),
+                                  'به‌روزرسانی وضعیت درمان انجام نشد.',
+                                  'درمان با موفقیت تکمیل شد.'
+                                );
+                              }}
+                              className="min-h-8 px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black flex items-center gap-1 transition"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>انجام شد ✓</span>
+                            </button>
+                          )}
+                          {canEditExistingRecords && (
+                            <RadioSelectField
+                              title="تغییر وضعیت درمان"
+                              value={t.status}
+                              accentHex="#8B5CF6"
+                              stackLevel={2}
+                              className="min-h-8 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10.5px] font-black text-slate-700 dark:text-slate-200"
+                              options={[
+                                { value: 'planned', label: 'طرح درمان' },
+                                { value: 'in_progress', label: 'در حال انجام' },
+                                { value: 'completed', label: 'تکمیل‌شده' },
+                              ]}
+                              onChange={(val) => {
+                                const nextSt = val as Treatment['status'];
+                                if (nextSt === t.status) return;
+                                triggerHaptic('selection');
+                                void runDossierAction(
+                                  () => upsertTreatment({ ...t, status: nextSt }),
+                                  'تغییر وضعیت درمان انجام نشد.',
+                                  'وضعیت درمان به‌روزرسانی شد.'
+                                );
+                              }}
+                            />
+                          )}
                           <button
                             type="button"
                             onClick={() => {
@@ -3130,9 +3287,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 protocolId: detectPostOpProtocol(t.title).id,
                               });
                             }}
-                            className="px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200/80 text-teal-700 text-[10.5px] font-black flex items-center gap-1 transition"
+                            className="min-h-8 px-2.5 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 border border-teal-200/80 dark:border-teal-800/60 text-teal-700 dark:text-teal-300 text-[10.5px] font-black flex items-center gap-1 transition"
                           >
-                            <HeartPulse className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                            <HeartPulse className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                             <span>مراقبت پس از درمان</span>
                           </button>
                           {insShare > 0 && (
@@ -3152,12 +3309,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                   'وضعیت پرونده بیمه به‌روزرسانی شد.'
                                 );
                               }}
-                              className={`px-2 py-1 rounded-xl text-[10px] font-black ${
+                              className={`min-h-8 px-2 py-1 rounded-xl text-[10px] font-black ${
                                 t.insuranceClaimStatus === 'settled'
-                                  ? 'bg-emerald-100 text-emerald-800'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
                                   : t.insuranceClaimStatus === 'submitted'
-                                  ? 'bg-sky-100 text-sky-800'
-                                  : 'bg-teal-100 text-teal-800'
+                                  ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-300'
+                                  : 'bg-teal-100 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
                               }`}
                             >
                               بیمه: {formatToman(insShare)} (
@@ -3175,7 +3332,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                             <button
                               type="button"
                               onClick={() => openInlineEditTrt(t)}
-                              className="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:text-violet-700 text-[10.5px] font-black flex items-center gap-1"
+                              className="min-h-8 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-violet-700 text-[10.5px] font-black flex items-center gap-1"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                               <span>ویرایش</span>
@@ -3191,7 +3348,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                   'درمان حذف شد.'
                                 )
                               }
-                              className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                              className="w-8 h-8 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-rose-600 flex items-center justify-center"
                               title="حذف (قفل رمز مدیر)"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -3202,7 +3359,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     }
                   >
                     {(t.labCost > 0 || t.notes) && (
-                      <div className="space-y-1 text-[11px] font-bold text-slate-600">
+                      <div className="space-y-1 text-[11px] font-bold text-slate-600 dark:text-slate-300">
                         {t.labCost > 0 && (
                           <p className="tabular-nums">هزینه لابراتوار: {formatToman(t.labCost)}</p>
                         )}
@@ -3256,9 +3413,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Wallet className="w-4.5 h-4.5 text-emerald-600" />
-                <span className="text-sm font-black text-slate-900">پرداخت‌ها</span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-black tabular-nums">
+                <Wallet className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-sm font-black text-slate-900 dark:text-slate-100">پرداخت‌ها</span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-xs font-black tabular-nums">
                   {toPersianDigits(pPayments.length)}
                 </span>
               </div>
@@ -3322,7 +3479,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       balanceAmount: remaining,
                     });
                   }}
-                  className="px-2.5 py-2 rounded-2xl bg-slate-900 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
+                  className="min-h-10 px-2.5 py-2 rounded-2xl bg-slate-900 dark:bg-slate-800 border border-transparent dark:border-slate-700 text-white text-[11px] font-black flex items-center gap-1 shadow-xs"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>فاکتور رسمی QR</span>
@@ -3330,7 +3487,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddPay((v) => !v)}
-                  className="w-9 h-9 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-sm"
+                  className="w-10 h-10 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-sm"
                   aria-label="پرداخت جدید"
                 >
                   <Plus className="w-4.5 h-4.5" />
@@ -3339,8 +3496,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             </div>
 
             {showAddPay && (
-              <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
-                <h4 className="text-xs font-black text-emerald-700">دریافت پرداخت</h4>
+              <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5 shadow-sm">
+                <h4 className="text-xs font-black text-emerald-700 dark:text-emerald-300">دریافت پرداخت</h4>
                 <TomanAmountInput
                   value={payAmount}
                   onChange={setPayAmount}
@@ -3350,7 +3507,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                       روش پرداخت <span className="text-rose-500 font-black">*</span>
                     </span>
                     <RadioSelectField
@@ -3369,7 +3526,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">درمان مرتبط</span>
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">درمان مرتبط</span>
                     <RadioSelectField
                       title="درمان مرتبط با پرداخت"
                       value={payTreatmentId}
@@ -3389,7 +3546,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         setPayTreatmentId(tid);
                         const linked = pTreatments.find((tr) => tr.id === tid);
                         if (linked) {
-                          const remTrt = Math.max(0, linked.finalPrice - linked.paidAmount);
+                          const remTrt = Math.max(0, linked.finalPrice - (linked.insuranceShare || 0) - linked.paidAmount);
                           if (payAmount <= 0 && remTrt > 0) setPayAmount(remTrt);
                           if (!payNotes.trim()) {
                             setPayNotes(
@@ -3405,7 +3562,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 {clinicBankAccounts.length > 0 && (
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">حساب / کارتخوان</span>
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">حساب / کارتخوان</span>
                     <RadioSelectField
                       title="حساب بانکی / کارتخوان"
                       value={payBankAccountId}
@@ -3440,15 +3597,20 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
                   placeholder="شرح پرداخت..."
-                  className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
+                  className="w-full rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-transparent dark:border-slate-700 px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
+                {payAmount > remaining && remaining >= 0 && (
+                  <div className="rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800/60 px-3 py-2 text-[11px] font-black text-sky-900 dark:text-sky-200">
+                    توجه: مازاد پرداخت ({formatToman(payAmount - remaining)}) در کیف پول بیمار بستانکار می‌شود.
+                  </div>
+                )}
                 {(payAmount <= 0 || !payMethod) && (
-                  <p className="text-[11px] font-bold text-slate-500 px-1">
-                    برای ثبت پرداخت تکمیل کنید:{' '}
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-black text-amber-900 dark:text-amber-200">
+                    الزامی برای ثبت پرداخت:{' '}
                     {[payAmount <= 0 ? 'مبلغ' : null, !payMethod ? 'روش پرداخت' : null]
                       .filter(Boolean)
-                      .join('، ')}
-                  </p>
+                      .join(' · ')}
+                  </div>
                 )}
                 <button
                   type="button"
@@ -3492,7 +3654,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       'پرداخت با موفقیت ثبت شد.'
                     );
                   }}
-                  className="w-full py-2.5 rounded-2xl bg-emerald-500 disabled:bg-slate-300 disabled:text-slate-500 text-white text-xs font-black"
+                  className="w-full min-h-11 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-xs font-black transition"
                 >
                   ثبت پرداخت
                 </button>
@@ -3576,16 +3738,16 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <CreditCard className="w-4.5 h-4.5 text-blue-600" />
-                <span className="text-sm font-black text-slate-900">اقساط</span>
-                <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-black tabular-nums">
+                <CreditCard className="w-4.5 h-4.5 text-blue-600 dark:text-blue-400" />
+                <span className="text-sm font-black text-slate-900 dark:text-slate-100">اقساط</span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-black tabular-nums">
                   {toPersianDigits(pInstallments.length)}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddInst((v) => !v)}
-                className="w-9 h-9 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-sm"
+                className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-sm"
                 aria-label="پلن اقساطی جدید"
               >
                 <Plus className="w-4.5 h-4.5" />
@@ -3596,8 +3758,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
               <div
                 className={`rounded-[20px] p-3 border text-xs space-y-1 ${
                   patientCoverage.isExceeded
-                    ? 'bg-rose-50 border-rose-200 text-rose-900'
-                    : 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-900 dark:text-rose-200'
+                    : 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-200 dark:border-indigo-800/60 text-indigo-950 dark:text-indigo-200'
                 }`}
               >
                 <div className="flex items-center justify-between font-black">
@@ -3611,7 +3773,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   <span>تعهد فعلی: {formatToman(patientCoverage.activeCommitment)}</span>
                 </div>
                 {patientCoverage.isExceeded && (
-                  <p className="text-[11px] font-black text-rose-700">
+                  <p className="text-[11px] font-black text-rose-700 dark:text-rose-300">
                     هشدار کسری ضمانت: مبلغ کار از سقف چک ضمانت بیشتر است ({formatToman(patientCoverage.shortfallGuarantee)} کسری چک ضمانت).
                   </p>
                 )}
@@ -3625,7 +3787,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             />
 
             {showAddInst && (
-              <div className="rounded-[22px] bg-white p-3.5 space-y-2.5 shadow-sm">
+              <div className="rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5 shadow-sm">
                 <ClinicalStepHeader
                   step={1}
                   title="مبلغ کل اقساط و تعداد ماه"
@@ -3645,10 +3807,10 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       key={m}
                       type="button"
                       onClick={() => setInstCount(m)}
-                      className={`px-3 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap transition ${
+                      className={`min-h-9 px-3 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap transition ${
                         instCount === m
                           ? 'bg-blue-600 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
                       }`}
                     >
                       {toPersianDigits(m)} ماهه
@@ -3657,15 +3819,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">مبلغ هر قسط</span>
-                    <div className="rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-black text-slate-700 tabular-nums">
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">مبلغ هر قسط</span>
+                    <div className="rounded-2xl bg-slate-100 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-black text-slate-700 dark:text-slate-200 tabular-nums">
                       {instTotal > 0 && instCount > 0
                         ? formatToman(Math.round(instTotal / instCount))
                         : 'محاسبه خودکار'}
                     </div>
                   </div>
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                       تعداد ماه <span className="text-rose-500 font-black">*</span>
                     </span>
                     <input
@@ -3677,7 +3839,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                         setInstCount(Math.max(1, Math.min(48, Number(d) || 1)));
                       }}
-                      className="w-full rounded-2xl bg-slate-100 px-3 py-2.5 text-xs font-black tabular-nums"
+                      className="w-full rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-transparent dark:border-slate-700 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums"
                     />
                   </div>
                 </div>
@@ -3695,7 +3857,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     required
                   />
                   <div>
-                    <span className="block text-[10.5px] font-bold text-slate-500 mb-1">یادآوری قبل سررسید</span>
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mb-1">یادآوری قبل سررسید</span>
                     <RadioSelectField
                       title="یادآوری قبل سررسید قسط"
                       value={String(instReminderDays)}
@@ -3715,15 +3877,21 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   value={instNotes}
                   onChange={(e) => setInstNotes(e.target.value)}
                   placeholder="یادداشت پلن اقساطی..."
-                  className="w-full rounded-2xl bg-slate-100 px-3.5 py-2.5 text-xs font-bold"
+                  className="w-full rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-transparent dark:border-slate-700 px-3.5 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
+                {instTotal <= 0 && (
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-black text-amber-900 dark:text-amber-200">
+                    الزامی: مبلغ کل اقساط (بیشتر از صفر)
+                  </div>
+                )}
                 {instError && (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800">
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200">
                     {instError}
                   </div>
                 )}
                 <button
                   type="button"
+                  disabled={instTotal <= 0}
                   onClick={async () => {
                     setInstError('');
                     if (instTotal <= 0) return;

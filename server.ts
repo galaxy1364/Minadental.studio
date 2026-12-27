@@ -4205,43 +4205,136 @@ export async function createClinicApiApp(): Promise<express.Express> {
       GIT_CONFIG_KEY_0: 'http.extraheader',
       GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basicAuth}`,
     };
-    let tmpDir: string | null = null;
+    let srcTmpDir: string | null = null;
+    let ghPagesTmpDir: string | null = null;
 
     try {
-      // 1. Ensure fresh build and release bundles (non-blocking async execution)
-      await execFileAsync('npm', ['run', 'build'], { cwd: __dirname });
+      // 1. Check live GitHub Pages build code so the pushed build is always strictly higher
+      let minBuildCode = 10680;
+      try {
+        const liveRes = await fetch(
+          `https://${cleanOwner}.github.io/${cleanRepo}/version.json?t=${Date.now()}`,
+          { signal: AbortSignal.timeout(4000) }
+        );
+        if (liveRes.ok) {
+          const liveJson = (await liveRes.json()) as { versionCode?: unknown };
+          const liveCode = Number(liveJson.versionCode);
+          if (Number.isFinite(liveCode) && liveCode >= minBuildCode) {
+            minBuildCode = liveCode + 1;
+          }
+        }
+      } catch {
+        // fallback to monotonic floor 10680
+      }
 
-      // 2. Push master and main branches asynchronously without exposing token in argv or remote URL
-      await execFileAsync('git', ['push', '--force', remoteUrl, 'master:master'], {
-        cwd: __dirname,
+      // 2. Ensure fresh build & release zip bundles using async execution
+      const buildEnv: NodeJS.ProcessEnv = {
+        ...process.env,
+        MIN_BUILD_CODE: String(minBuildCode),
+        BUILD_TIME: '',
+      };
+      await execFileAsync('npm', ['run', 'build'], { cwd: __dirname, env: buildEnv });
+      await execFileAsync('npm', ['run', 'package:release'], { cwd: __dirname, env: buildEnv });
+
+      let builtVersionCode = minBuildCode;
+      try {
+        const builtVersionRaw = await fs.promises.readFile(
+          path.resolve(__dirname, 'public/version.json'),
+          'utf-8'
+        );
+        const parsedBuilt = JSON.parse(builtVersionRaw) as { versionCode?: unknown };
+        if (typeof parsedBuilt.versionCode === 'number') {
+          builtVersionCode = parsedBuilt.versionCode;
+        }
+      } catch {
+        // keep fallback
+      }
+
+      // 3. Stage clean project files into a temporary git repo so push works even inside gitless AI Studio containers
+      srcTmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'minadental-src-'));
+      const ignoredTopDirs = new Set([
+        '.git',
+        'node_modules',
+        'dist',
+        'release-bundle',
+        '.aistudio',
+        '.minadental-runtime',
+        'evidence',
+        'MUTATION_EVIDENCE',
+        'playwright-report',
+        'test-results',
+        'dev-dist',
+        'android-keystore',
+        'ios-signing',
+        'coverage',
+        'build',
+      ]);
+      await fs.promises.cp(__dirname, srcTmpDir, {
+        recursive: true,
+        filter: (srcPath) => {
+          const rel = path.relative(__dirname, srcPath).split(path.sep).join('/');
+          if (!rel) return true;
+          const top = rel.split('/')[0];
+          if (ignoredTopDirs.has(top)) return false;
+          if (rel === 'public/assets/aistudio' || rel.startsWith('public/assets/aistudio/')) return false;
+          const base = path.basename(rel);
+          if (base.startsWith('.env') && base !== '.env.example') return false;
+          if (/\.(?:log|keystore|jks|p12|tar\.gz|trace\.zip|har|mp4)$/i.test(base)) return false;
+          if (base === 'coverage-final.json' || base === 'coverage-summary.json' || base === 'lcov.info') {
+            return false;
+          }
+          return true;
+        },
+      });
+      await execFileAsync('git', ['init', '-b', 'main'], { cwd: srcTmpDir });
+      await execFileAsync('git', ['config', 'user.name', 'MinaDental Bot'], { cwd: srcTmpDir });
+      await execFileAsync('git', ['config', 'user.email', 'bot@minadental.ir'], { cwd: srcTmpDir });
+      await execFileAsync('git', ['add', '-A'], { cwd: srcTmpDir });
+      await execFileAsync(
+        'git',
+        ['commit', '-m', `chore: sync MinaDental build ${builtVersionCode}`],
+        { cwd: srcTmpDir }
+      );
+      await execFileAsync('git', ['push', '--force', remoteUrl, 'main:main'], {
+        cwd: srcTmpDir,
         env: gitAuthEnv,
       });
-      await execFileAsync('git', ['push', '--force', remoteUrl, 'master:main'], {
-        cwd: __dirname,
+      await execFileAsync('git', ['push', '--force', remoteUrl, 'main:master'], {
+        cwd: srcTmpDir,
         env: gitAuthEnv,
       });
 
-      // 3. Publish compiled dist/ directly to gh-pages branch
+      // 4. Publish compiled dist/ directly to gh-pages branch with SPA 404 fallback & .nojekyll
       const distDir = path.resolve(__dirname, 'dist');
       if (fs.existsSync(distDir)) {
-        tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-pages-'));
-        fs.cpSync(distDir, tmpDir, { recursive: true });
-        await execFileAsync('git', ['init', '-b', 'gh-pages'], { cwd: tmpDir });
-        await execFileAsync('git', ['config', 'user.name', 'MinaDental Bot'], { cwd: tmpDir });
-        await execFileAsync('git', ['config', 'user.email', 'bot@minadental.ir'], { cwd: tmpDir });
-        await execFileAsync('git', ['add', '-A'], { cwd: tmpDir });
-        await execFileAsync('git', ['commit', '-m', 'deploy: MinaDental Live PWA update'], {
-          cwd: tmpDir,
+        ghPagesTmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'gh-pages-'));
+        await fs.promises.cp(distDir, ghPagesTmpDir, { recursive: true });
+        const idxPath = path.join(ghPagesTmpDir, 'index.html');
+        if (fs.existsSync(idxPath)) {
+          await fs.promises.copyFile(idxPath, path.join(ghPagesTmpDir, '404.html'));
+        }
+        await fs.promises.writeFile(path.join(ghPagesTmpDir, '.nojekyll'), '');
+        await execFileAsync('git', ['init', '-b', 'gh-pages'], { cwd: ghPagesTmpDir });
+        await execFileAsync('git', ['config', 'user.name', 'MinaDental Bot'], { cwd: ghPagesTmpDir });
+        await execFileAsync('git', ['config', 'user.email', 'bot@minadental.ir'], {
+          cwd: ghPagesTmpDir,
         });
+        await execFileAsync('git', ['add', '-A'], { cwd: ghPagesTmpDir });
+        await execFileAsync(
+          'git',
+          ['commit', '-m', `deploy: MinaDental Live PWA build ${builtVersionCode}`],
+          { cwd: ghPagesTmpDir }
+        );
         await execFileAsync('git', ['push', '--force', remoteUrl, 'gh-pages:gh-pages'], {
-          cwd: tmpDir,
+          cwd: ghPagesTmpDir,
           env: gitAuthEnv,
         });
       }
 
       res.json({
         ok: true,
-        message: 'کدهای بیلد جدید با موفقیت به شاخه‌های main و gh-pages مخزن گیت‌هاب شما ارسال شدند!',
+        versionCode: builtVersionCode,
+        message: `کدهای بیلد ${builtVersionCode} با موفقیت به شاخه‌های main و gh-pages گیت‌هاب ارسال شدند!`,
       });
     } catch (err: unknown) {
       const rawMsg = err instanceof Error ? err.message : String(err);
@@ -4252,8 +4345,11 @@ export async function createClinicApiApp(): Promise<express.Express> {
         .join('[REDACTED]');
       res.status(500).json({ error: `خطا در ارسال به گیت‌هاب: ${safeMsg}` });
     } finally {
-      if (tmpDir) {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
+      if (srcTmpDir) {
+        await fs.promises.rm(srcTmpDir, { recursive: true, force: true }).catch(() => undefined);
+      }
+      if (ghPagesTmpDir) {
+        await fs.promises.rm(ghPagesTmpDir, { recursive: true, force: true }).catch(() => undefined);
       }
     }
   });
@@ -5903,7 +5999,9 @@ async function startServer() {
     app.use((req, res, next) => {
       const p = req.path || '';
       const isImmutableDep = p.startsWith('/node_modules/.vite/deps/');
-      const isStaticAsset = /\.(?:png|jpg|jpeg|svg|ico|webp|woff2?|json|css\.map|js\.map)$/i.test(p);
+      const isStaticAsset =
+        !/\/(?:version\.json|manifest\.webmanifest)$/i.test(p) &&
+        /\.(?:png|jpg|jpeg|svg|ico|webp|woff2?|json|css\.map|js\.map)$/i.test(p);
       if (!isImmutableDep && !isStaticAsset) {
         const noStore = 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0';
         res.setHeader('Cache-Control', noStore);
