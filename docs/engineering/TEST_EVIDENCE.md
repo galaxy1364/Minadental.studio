@@ -58,7 +58,15 @@
 4. `npm run test:audit` → **`93 passed, 0 failed`** (پس از بازگردانی دقیق رشته‌های ثابت قرارداد ممیزی `MD-TC-FIN-REAL-02` در `handleSaveCustomReminder`).
 5. گیت‌ها: `gate:tz-seed`, `gate:code-quality` (`186` فایل، `0` خطا), `gate:workflow-lock` (`v4.0.0`, `19` جریان), `gate:ui-layout` (`98` TSX، `0` خطا), `gate:banned-patterns` (`25` تست، `0` خطا), `gate:seed-pii` (`0` یافته), `gate:triple-sync` (`v1.3.0 build 10700`, `2026-12-28T14:31:26.515Z`) → همگی **PASS**.
 
-## ۶. تست‌های اجرا نشده (`NOT_RUN`) یا مسدود (`BLOCKED`)
-- `NOT_RUN`: داشبورد کیفیت مهندسی (بخش ۱۶ V3 / `REQ-V3-013`)، ممیزی عمیق و تست رگرسیون `M11`/`M12`/`M16`، بسته کامل `reconcile.py` روی ۶۲۸ ردیف `registry.csv`، و تست کاربران واقعی مطب (`HUMAN_ACCEPTANCE`).
+## ۶. اجرای واقعی دور ۱۰ — V4 (`2026-12-28`, `TZ=Asia/Tehran`, `TEST_SEED=14050101`)
+1. `compile_applet` → **Build succeeded** (`minadental v1.3.0`, **`build 10699`**, `2026-12-28T19:47:20.219Z`).
+2. `lint_applet` (`tsc --noEmit`) → **Linting completed successfully** (`0` خطا).
+3. `npx tsx --test scripts/v4-trust-and-mutation.test.ts scripts/v4-timelines-and-secondary.test.ts scripts/v4-m05-m08-m13-m15.test.ts scripts/v4-m11-m12-m15-quality.test.ts scripts/outbox-guard.test.ts` → **`30/30 pass, 0 fail`**:
+   - شامل `V4-REQ-013` (خواندن واقعی `registry.csv` با `628` ردیف، رجیستری‌ها، `public/version.json` و قیدهای DB بدون جعل وضعیت سبز)، `V4-M11-001` (گارد CSRF روی کوکی و `x-forwarded-host` چندپروکسی)، `V4-M12-001` (خنثی‌سازی تزریق فرمول CSV و اعتبارسنجی `dateKey`)، `V4-M15-002` (پذیرش آنلاین `not_collected` بدون آلودگی `medicalAlerts` و نرمال‌سازی نام پزشک) و **`V4-L14-MUTATION-ROUND10` (`20/20` جهش کشته شده = `100%`)**.
+4. `npm run test:audit` → **`93 passed, 0 failed`**.
+5. گیت‌ها: `gate:tz-seed`, `gate:code-quality` (`187` فایل، `0` خطا), `gate:workflow-lock` (`v4.0.0`, `19` جریان), `gate:ui-layout` (`98` TSX، `0` خطا), `gate:banned-patterns` (`26` تست، `0` خطا), `gate:seed-pii` (`0` یافته), `gate:triple-sync` (`v1.3.0 build 10699`, `2026-12-28T19:47:20.219Z`) → همگی **PASS**.
+
+## ۷. تست‌های اجرا نشده (`NOT_RUN`) یا مسدود (`BLOCKED`)
+- `NOT_RUN`: ممیزی و تست یکپارچه `M16` روی چاپگر واقعی رسید/فاکتور، بسته کامل `reconcile.py` روی ۶۲۸ ردیف `registry.csv`، و تست کاربران واقعی مطب (`HUMAN_ACCEPTANCE`).
 - `BLOCKED`: دستگاه فیزیکی iPhone / **iOS 27** / Xcode 27 / TestFlight، `libwebkit2gtk` WebKit، Android واقعی، **Windows 10/11** Native، مرورگر تعاملی زنده، SMS زنده و PC-POS فیزیکی.
 

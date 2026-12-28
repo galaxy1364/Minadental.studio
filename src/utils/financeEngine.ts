@@ -1614,10 +1614,13 @@ export function downloadFinanceCsvExcel(
     if (typeof v === 'number' && Number.isFinite(v)) {
       return String(v);
     }
-    let text = String(v ?? '—');
-    if (/^[=+\-@\t\r]/.test(text)) {
-      text = `'${text}`;
-    }
+    const raw = String(v ?? '—');
+    const leadingNormalized = raw.replace(/^[\s\u200B-\u200F\u202A-\u202E\uFEFF]+/, '');
+    const startsWithDangerControl = /^[\t\r\n]/.test(raw);
+    const startsWithFormula =
+      /^[=@]/.test(leadingNormalized) ||
+      (/^[+-]/.test(leadingNormalized) && !/^[+-]?[0-9۰-۹٬,.\s]+$/.test(leadingNormalized));
+    const text = startsWithDangerControl || startsWithFormula ? `'${raw}` : raw;
     const s = toPersianDigits(text).replace(/"/g, '""');
     return `"${s}"`;
   };
