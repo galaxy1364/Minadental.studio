@@ -56,6 +56,11 @@ jobs:
             ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/$db"
             node --import tsx tests/clinical-postgres.mjs
           done
+      - name: Offline browser integration with isolated HTTP fixtures
+        if: success() || failure()
+        run: |
+          ./node_modules/.bin/playwright install chromium
+          node tests/clinical-browser.mjs
       - run: npm run typecheck
         if: success() || failure()
       - name: Domain regressions without production connections
