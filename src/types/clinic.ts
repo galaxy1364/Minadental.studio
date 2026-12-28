@@ -1182,6 +1182,9 @@ export interface ClinicBackup {
   summary: string;
   driveFileId?: string;
   payloadJson: string;
+  captureSource?: 'local_state' | 'server_full';
+  serverConfirmed?: boolean;
+  localVerified?: boolean;
 }
 
 export interface AutoBackupStatus {
