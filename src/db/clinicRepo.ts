@@ -1107,37 +1107,37 @@ export async function exportFullClinicSnapshotSql() {
     storageRows,
     auditChainRows,
     bkpMetaRows,
-  ] = await db.transaction(async (tx) => Promise.all([
-    tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
-    tx.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
-    tx
+  ] = await db.transaction(async (tx) => [
+    await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    await tx.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
+    await tx
       .select()
       .from(patients)
       .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt)))
       .orderBy(desc(patients.updatedAt), desc(patients.id)),
-    tx
+    await tx
       .select()
       .from(patients)
       .where(and(eq(patients.clinicId, CLINIC_ID), isNotNull(patients.archivedAt)))
       .orderBy(desc(patients.archivedAt), desc(patients.id)),
-    tx.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
-    tx.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
-    tx.select().from(labOrders).where(eq(labOrders.clinicId, CLINIC_ID)),
-    tx.select().from(implantCases).where(eq(implantCases.clinicId, CLINIC_ID)),
-    tx.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
-    tx.select().from(inventoryItems).where(eq(inventoryItems.clinicId, CLINIC_ID)),
-    tx.select().from(clinicMessages).where(eq(clinicMessages.clinicId, CLINIC_ID)),
-    tx.select().from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
-    tx.select().from(patientAttachments).where(eq(patientAttachments.clinicId, CLINIC_ID)),
-    tx.select().from(patientConsents).where(eq(patientConsents.clinicId, CLINIC_ID)),
-    tx.select().from(ledgerEntries).where(eq(ledgerEntries.clinicId, CLINIC_ID)).orderBy(asc(ledgerEntries.id)),
-    tx.select().from(taxInvoices).where(eq(taxInvoices.clinicId, CLINIC_ID)),
-    tx.select().from(patientIntakes).where(eq(patientIntakes.clinicId, CLINIC_ID)),
-    tx.select().from(smsOptOuts).where(eq(smsOptOuts.clinicId, CLINIC_ID)),
-    tx.select().from(dsarRequests).where(eq(dsarRequests.clinicId, CLINIC_ID)),
-    tx.select().from(storageObjects).where(eq(storageObjects.clinicId, CLINIC_ID)),
-    tx.select().from(auditHashChain).where(eq(auditHashChain.clinicId, CLINIC_ID)).orderBy(asc(auditHashChain.seq)),
-    tx
+    await tx.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
+    await tx.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    await tx.select().from(labOrders).where(eq(labOrders.clinicId, CLINIC_ID)),
+    await tx.select().from(implantCases).where(eq(implantCases.clinicId, CLINIC_ID)),
+    await tx.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+    await tx.select().from(inventoryItems).where(eq(inventoryItems.clinicId, CLINIC_ID)),
+    await tx.select().from(clinicMessages).where(eq(clinicMessages.clinicId, CLINIC_ID)),
+    await tx.select().from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
+    await tx.select().from(patientAttachments).where(eq(patientAttachments.clinicId, CLINIC_ID)),
+    await tx.select().from(patientConsents).where(eq(patientConsents.clinicId, CLINIC_ID)),
+    await tx.select().from(ledgerEntries).where(eq(ledgerEntries.clinicId, CLINIC_ID)).orderBy(asc(ledgerEntries.id)),
+    await tx.select().from(taxInvoices).where(eq(taxInvoices.clinicId, CLINIC_ID)),
+    await tx.select().from(patientIntakes).where(eq(patientIntakes.clinicId, CLINIC_ID)),
+    await tx.select().from(smsOptOuts).where(eq(smsOptOuts.clinicId, CLINIC_ID)),
+    await tx.select().from(dsarRequests).where(eq(dsarRequests.clinicId, CLINIC_ID)),
+    await tx.select().from(storageObjects).where(eq(storageObjects.clinicId, CLINIC_ID)),
+    await tx.select().from(auditHashChain).where(eq(auditHashChain.clinicId, CLINIC_ID)).orderBy(asc(auditHashChain.seq)),
+    await tx
       .select({
         id: clinicBackups.id,
         jalaliDateKey: clinicBackups.jalaliDateKey,
@@ -1145,7 +1145,7 @@ export async function exportFullClinicSnapshotSql() {
       })
       .from(clinicBackups)
       .where(eq(clinicBackups.clinicId, CLINIC_ID)),
-  ]), { isolationLevel: 'repeatable read', accessMode: 'read only' });
+  ] as const, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 
   const c = clinicRows[0];
   let rawPrefsObj: Record<string, unknown> | null = null;
@@ -3938,10 +3938,24 @@ export async function restoreSnapshotSql(params: {
       }
 
       // Append-only double-entry ledger entries (never UPDATE/DELETE existing immutable rows)
+      const restoredIds = new Set<number>();
+      const restoreBalances = new Map<string, bigint>();
+      if (payload.ledgerEntriesRaw?.length) {
+        // Keep ordinary INSERTs out until the explicit ids and serial sequence agree.
+        await tx.execute(sql`LOCK TABLE ledger_entries IN SHARE ROW EXCLUSIVE MODE`);
+      }
       for (const le of payload.ledgerEntriesRaw || []) {
-        if (!le?.transactionId || !le?.accountCode) continue;
+        if (typeof le?.transactionId !== 'string' || !le.transactionId.trim() || !le.accountCode ||
+            !/^\d+$/.test(String(le.debitRial)) || !/^\d+$/.test(String(le.creditRial)) ||
+            (le.entryType !== 'debit' && le.entryType !== 'credit') || typeof le.id !== 'number' ||
+            !Number.isSafeInteger(le.id) || le.id < 1 || le.id >= 2147483647 ||
+            restoredIds.has(le.id) || typeof le.occurredAt !== 'string' ||
+            !Number.isFinite(Date.parse(le.occurredAt))) {
+          throw new Error('INVALID_RESTORE_LEDGER_ROW');
+        }
+        restoredIds.add(le.id);
         const leValues = {
-          ...(typeof le.id === 'number' ? { id: le.id } : {}),
+          id: le.id,
           clinicId: CLINIC_ID,
           transactionId: String(le.transactionId),
           patientId: String(le.patientId || ''),
@@ -3952,12 +3966,39 @@ export async function restoreSnapshotSql(params: {
           creditRial: BigInt(String(le.creditRial || '0')),
           description: String(le.description || ''),
           actorUid: String(le.actorUid || actorUid),
-          occurredAt:
-            typeof le.occurredAt === 'string' && !Number.isNaN(Date.parse(le.occurredAt))
-              ? new Date(le.occurredAt)
-              : new Date(),
+          occurredAt: new Date(le.occurredAt),
         };
-        await tx.insert(ledgerEntries).values(leValues).onConflictDoNothing();
+        const { debitRial, creditRial, transactionId } = leValues;
+        if (le.entryType === 'debit' ? debitRial <= 0n || creditRial !== 0n
+          : creditRial <= 0n || debitRial !== 0n) {
+          throw new Error('INVALID_RESTORE_LEDGER_ROW');
+        }
+        restoreBalances.set(transactionId, (restoreBalances.get(transactionId) ?? 0n) + debitRial - creditRial);
+        const inserted = await tx.insert(ledgerEntries).values(leValues)
+          .onConflictDoNothing({target: ledgerEntries.id}).returning({id: ledgerEntries.id});
+        if (!inserted.length) {
+          const [existing] = await tx.select().from(ledgerEntries)
+            .where(and(eq(ledgerEntries.id, le.id), eq(ledgerEntries.clinicId, CLINIC_ID))).limit(1);
+          if (!existing || (Object.keys(leValues) as (keyof typeof leValues)[]).some(key =>
+            key === 'occurredAt' ? existing.occurredAt.getTime() !== leValues.occurredAt.getTime()
+              : existing[key] !== leValues[key])) {
+            throw new Error('RESTORE_LEDGER_CONFLICT');
+          }
+        }
+      }
+      for (const balance of restoreBalances.values()) {
+        if (balance !== 0n) throw new Error('UNBALANCED_RESTORE_LEDGER');
+      }
+      if (restoredIds.size) {
+        // Never rewind a sequence, including when rolled-back payments have consumed ids.
+        await tx.execute(sql`
+          WITH bounds AS (
+            SELECT pg_get_serial_sequence('ledger_entries','id')::regclass AS seq,
+                   max(id)::bigint AS highest FROM ledger_entries
+          )
+          SELECT setval(seq, highest, true) FROM bounds
+          WHERE highest > coalesce(pg_sequence_last_value(seq), 0)
+        `);
       }
 
       // Append-only audit hash chain links (never mutate existing immutable entries)
