@@ -778,8 +778,8 @@ export async function syncClinicRemindersToPushServer(
       .slice(0, 60)
       .map((n) => ({
         id: n.id,
-        title: n.title,
-        subtitle: n.subtitle,
+        title: 'یادآوری مطب',
+        subtitle: 'برای دیدن جزئیات، برنامه را باز کنید.',
         dueDateKey: n.dueDateKey,
         time: n.time,
         daysLeft: n.daysLeft,
