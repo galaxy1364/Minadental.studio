@@ -136,6 +136,7 @@ export function computeOutboxRetryDecision(
 }
 
 export interface SyncConflictItem {
+  ownerUid?: string | null;
   id: string;
   entityType: string;
   entityId: string;
@@ -855,38 +856,42 @@ export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<nu
   }
 }
 
-export async function idbReadOutbox(): Promise<OutboxMutation[]> {
+export async function idbReadOutbox(strict = false): Promise<OutboxMutation[]> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
-    const rawItems = await new Promise<unknown[]>((resolve) => {
+    const rawItems = await new Promise<unknown[]>((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readonly');
       const req = tx.objectStore(OUTBOX_STORE).getAll();
-      req.onsuccess = () => resolve((req.result as unknown[]) ?? []);
-      req.onerror = () => resolve([]);
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = tx.onerror = () => reject(new Error('QUEUE_READ_FAILED'));
     });
     const decrypted = await Promise.all(
       rawItems.map(async (raw) => {
         const item = await decryptLocalRecordAesGcm<OutboxMutation>(raw, key);
+        if (strict && (!item?.id || !item.method || !isEncryptedLocalEnvelope(raw) ||
+            (raw as {id?: string}).id !== item.id)) throw new Error('QUEUE_READ_FAILED');
         if (item && isEncryptedLocalEnvelope(raw)) item.queueVersion = raw.iv;
         return item;
       })
     );
     return decrypted.filter((x): x is OutboxMutation => Boolean(x));
   } catch {
+    if (strict) throw new Error('QUEUE_READ_FAILED');
     return [];
   }
 }
 
 // A delayed acknowledgment, retry or block must not mutate a newer offline edit.
 async function changeQueuedVersion(
-  item: OutboxMutation, replacement?: EncryptedLocalEnvelope
+  item: OutboxMutation, replacement?: EncryptedLocalEnvelope,
+  conflict?: EncryptedLocalEnvelope & {id: string}
 ): Promise<boolean> {
   if (!item.queueVersion) return false;
   try {
     const db = await openClinicDb();
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      const tx = db.transaction(conflict ? [OUTBOX_STORE, CONFLICTS_STORE] : OUTBOX_STORE, 'readwrite');
       const store = tx.objectStore(OUTBOX_STORE);
       let changed = false;
       tx.oncomplete = () => resolve(changed);
@@ -895,11 +900,21 @@ async function changeQueuedVersion(
       request.onsuccess = () => {
         const row = request.result;
         if (!isEncryptedLocalEnvelope(row) || row.iv !== item.queueVersion) return;
+        if (conflict) tx.objectStore(CONFLICTS_STORE).add(conflict);
         if (replacement) store.put({id: item.id, ...replacement});
         else store.delete(item.id);
         changed = true;
       };
     });
+  } catch {
+    return false;
+  }
+}
+
+export async function moveOutboxToConflict(item: OutboxMutation, conflict: SyncConflictItem): Promise<boolean> {
+  try {
+    const encrypted = await encryptLocalRecordAesGcm(conflict, await getOrCreateDeviceCryptoKey());
+    return await changeQueuedVersion(item, undefined, {id: conflict.id, ...encrypted});
   } catch {
     return false;
   }
@@ -1059,7 +1074,7 @@ export async function idbUpsertConflict(item: SyncConflictItem): Promise<void> {
     const enc = await encryptLocalRecordAesGcm(item, key);
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(CONFLICTS_STORE, 'readwrite');
-      tx.objectStore(CONFLICTS_STORE).put({ id: item.id, ...enc });
+      tx.objectStore(CONFLICTS_STORE).add({ id: item.id, ...enc });
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(new Error('CONFLICT_STORE_FAILED'));
     });
@@ -1090,17 +1105,13 @@ export async function idbReadConflicts(): Promise<SyncConflictItem[]> {
 }
 
 export async function idbRemoveConflict(id: string): Promise<void> {
-  try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(CONFLICTS_STORE, 'readwrite');
-      tx.objectStore(CONFLICTS_STORE).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // ignore
-  }
+  const db = await openClinicDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(CONFLICTS_STORE, 'readwrite');
+    tx.objectStore(CONFLICTS_STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(new Error('CONFLICT_REMOVE_FAILED'));
+  });
 }
 
 export async function idbReadPatientAttachmentsLocal(
