@@ -5,6 +5,7 @@ import {
   ImplantRadiographyKind,
 } from '../types/clinic';
 import { addDaysToJalaliKey, diffJalaliDays, toPersianDigits } from '../utils/jalali';
+import { isValidJalaliDateKeyPure } from './clinicRules';
 
 export interface RadiographyRequirementInfo {
   kind: ImplantRadiographyKind;
@@ -83,19 +84,20 @@ export function detectAppointmentRadiographyRequirement(
     `${apt.reason || ''} ${apt.sessionStep || ''} ${apt.notes || ''}`
   );
 
+  const aptNameNorm = normalizePersianClinicalText(apt.patientName || '');
   // Linked implant case milestones for same patient & date
-  const linkedHealingMatch = implants.some(
-    (im) =>
-      im.healingDateKey === apt.dateKey &&
-      ((apt.patientId && im.patientId === apt.patientId) ||
-        (apt.patientName && im.patientName.trim() === apt.patientName.trim()))
-  );
-  const linkedSurgeryMatch = implants.some(
-    (im) =>
-      im.surgeryDateKey === apt.dateKey &&
-      ((apt.patientId && im.patientId === apt.patientId) ||
-        (apt.patientName && im.patientName.trim() === apt.patientName.trim()))
-  );
+  const linkedHealingMatch = implants.some((im) => {
+    if (im.healingDateKey !== apt.dateKey) return false;
+    if (apt.patientId && im.patientId === apt.patientId) return true;
+    const imNameNorm = normalizePersianClinicalText(im.patientName || '');
+    return aptNameNorm.length >= 2 && imNameNorm === aptNameNorm;
+  });
+  const linkedSurgeryMatch = implants.some((im) => {
+    if (im.surgeryDateKey !== apt.dateKey) return false;
+    if (apt.patientId && im.patientId === apt.patientId) return true;
+    const imNameNorm = normalizePersianClinicalText(im.patientName || '');
+    return aptNameNorm.length >= 2 && imNameNorm === aptNameNorm;
+  });
 
   const hasExplicitOpg =
     /\bopg\b/.test(combined) ||
@@ -231,11 +233,12 @@ export function evaluateRadiographyReminderQueue(params: {
 
   for (const apt of appointments) {
     if (!ACTIVE_APPOINTMENT_STATUSES.has(apt.status)) continue;
+    if (!isValidJalaliDateKeyPure(apt.dateKey)) continue;
     const requirement = detectAppointmentRadiographyRequirement(apt, implants);
     if (!requirement) continue;
 
     const daysLeft = diffJalaliDays(todayKey, apt.dateKey);
-    if (daysLeft > 2 || daysLeft < -1) continue;
+    if (!Number.isFinite(daysLeft) || daysLeft > 2 || daysLeft < -1) continue;
 
     const { twoDaysBeforeKey, oneDayBeforeKey } = computeRadiographyReminderSchedule(apt.dateKey);
     const isConfirmed = isRadiographyConfirmedForAppointment(apt, radiographyChecks);

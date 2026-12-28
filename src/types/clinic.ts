@@ -554,6 +554,12 @@ export interface ToothEndoRecord {
   updatedAtKey?: string;
 }
 
+export type MedicalHistoryStatus =
+  | 'not_collected'
+  | 'confirmed_none'
+  | 'has_history'
+  | 'needs_doctor_review';
+
 export interface Patient {
   id: string;
   fileNumber: string;
@@ -570,6 +576,7 @@ export interface Patient {
   insurance?: string;
   insuranceDetail?: PatientInsuranceDetail;
   medicalAlerts: string;
+  medicalHistoryStatus?: MedicalHistoryStatus;
   medicalChecklist?: PatientMedicalChecklist;
   medications?: string;
   address?: string;

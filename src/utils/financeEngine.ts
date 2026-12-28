@@ -17,6 +17,7 @@ import {
   DoctorLabLedgerSummary,
   ImplantItemShareRow,
 } from './implantShareCalc';
+import { normalizePersianTextPure } from '../domain/clinicRules';
 import { getInstallmentRemainingAmount } from './guaranteeValidation';
 import { diffJalaliDays, formatPersianNumber, parseJalaliKey, toPersianDigits } from './jalali';
 
@@ -52,11 +53,12 @@ export function isImplantCoveredByTreatment(
   im: ImplantCase,
   treatments: Treatment[]
 ): boolean {
+  const imName = normalizePersianTextPure(im.patientName);
   return treatments.some(
     (t) =>
       (t.patientId === im.patientId ||
-        (Boolean(im.patientName?.trim()) &&
-          t.patientName.trim() === im.patientName.trim())) &&
+        (imName.length >= 2 &&
+          normalizePersianTextPure(t.patientName) === imName)) &&
       t.toothPalmer === im.toothPalmer &&
       (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
   );
@@ -71,15 +73,15 @@ export function getStandaloneActiveImplants(
   for (const t of treatments) {
     if (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp')) {
       if (t.patientId) byIdTooth.add(`${t.patientId}::${t.toothPalmer}`);
-      const nm = String(t.patientName || '').trim();
-      if (nm) byNameTooth.add(`${nm}::${t.toothPalmer}`);
+      const nm = normalizePersianTextPure(t.patientName);
+      if (nm.length >= 2) byNameTooth.add(`${nm}::${t.toothPalmer}`);
     }
   }
   return implants.filter((im) => {
     if (im.stage === 'planned') return false;
     if (im.patientId && byIdTooth.has(`${im.patientId}::${im.toothPalmer}`)) return false;
-    const nm = (im.patientName || '').trim();
-    if (nm && byNameTooth.has(`${nm}::${im.toothPalmer}`)) return false;
+    const nm = normalizePersianTextPure(im.patientName);
+    if (nm.length >= 2 && byNameTooth.has(`${nm}::${im.toothPalmer}`)) return false;
     return true;
   });
 }

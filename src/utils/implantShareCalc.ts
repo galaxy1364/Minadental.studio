@@ -9,6 +9,12 @@ import {
   StaffMember,
   Treatment,
 } from '../types/clinic';
+import { normalizePersianTextPure } from '../domain/clinicRules';
+
+function nonNegFinite(value: unknown): number {
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
 
 export interface ImplantItemDoctorAllocationShare {
   id: string;
@@ -154,7 +160,7 @@ export function ensureImplantSurgeryItems(im: ImplantCase): ImplantSurgeryItem[]
         stageTag: resolvedStage,
         stage: resolvedStage,
         // طبق دستور صریح مالک: فقط هزینه فیکسچر با مطب است؛ سایر ردیف‌ها هزینه فیکسچر ندارند
-        materialOwnerCost: isFixtureRow ? Math.max(0, Number(it.materialOwnerCost || 0)) : 0,
+        materialOwnerCost: isFixtureRow ? nonNegFinite(it.materialOwnerCost) : 0,
         brandOrDetail: it.brandOrDetail ?? it.brandOrSpec,
         brandOrSpec: it.brandOrSpec ?? it.brandOrDetail,
         quantity: it.quantity ?? 1,
@@ -428,8 +434,12 @@ const COLLAB_ROLE_LABELS: Record<ImplantCollaboratorRole, string> = {
 };
 
 function findStaffForDoctor(docName: string, safeStaff: StaffMember[]): StaffMember | undefined {
-  const trimmed = docName.trim();
-  return safeStaff.find((s) => s.name.trim() === trimmed || trimmed.includes(s.name.trim()));
+  const normDoc = normalizePersianTextPure(docName);
+  if (!normDoc) return undefined;
+  return safeStaff.find((s) => {
+    const normStaff = normalizePersianTextPure(s.name);
+    return normStaff.length > 0 && (normStaff === normDoc || normDoc.includes(normStaff));
+  });
 }
 
 function isOwnerStaffMember(member: StaffMember | undefined): boolean {
@@ -444,13 +454,13 @@ export function computeSingleImplantItemShare(
   const safeStaff = Array.isArray(staffList) ? staffList : [];
   const staffMember = findStaffForDoctor(docName, safeStaff);
 
-  const patientFee = Math.max(0, Number(item.patientFee || 0));
+  const patientFee = nonNegFinite(item.patientFee);
   // طبق دستور صریح مالک: «فقط فیکسچر با من یعنی مطب است»
   const isFixtureRow = item.category === 'fixture_surgery';
   const ownerFixtureOrMaterialCost = isFixtureRow
-    ? Math.max(0, Number(item.materialOwnerCost || 0))
+    ? nonNegFinite(item.materialOwnerCost)
     : 0;
-  const labCost = Math.max(0, Number(item.labCost || 0));
+  const labCost = nonNegFinite(item.labCost);
   // هزینه فیکسچر با مطب (مهدی امیری) است و از پایه کارکرد پزشک کسر نمی‌شود؛
   // فقط هزینه لابراتوار (در مرحله پروتز/روکش) مثل قبل از کارکرد کسر می‌گردد.
   const netAfterLab = Math.max(0, patientFee - labCost);
@@ -483,10 +493,10 @@ export function computeSingleImplantItemShare(
       let label = '';
 
       if (alloc.mode === 'fixed') {
-        requested = Math.max(0, Math.round(Number(alloc.fixedAmount || 0)));
+        requested = Math.round(nonNegFinite(alloc.fixedAmount));
         label = `دستمزد ثابت توافقی (${roleLabel})`;
       } else if (alloc.mode === 'percent') {
-        const pct = Math.min(100, Math.max(0, Number(alloc.percent || 0)));
+        const pct = Math.min(100, nonNegFinite(alloc.percent));
         requested = Math.round((netAfterLab * pct) / 100);
         label = `${pct}٪ خالص مرحله (${roleLabel})`;
       } else if (!isOwnerFormula) {
@@ -494,11 +504,11 @@ export function computeSingleImplantItemShare(
           requested = Math.round(netAfterLab / 2);
           label = `۵۰٪ خالص مرحله (${roleLabel})`;
         } else if (member?.shareModel === 'percent') {
-          const pct = Math.min(100, Math.max(0, member.sharePercent ?? 50));
+          const pct = Math.min(100, nonNegFinite(member.sharePercent ?? 50));
           requested = Math.round((netAfterLab * pct) / 100);
           label = `${pct}٪ قراردادی (${roleLabel})`;
         } else if (member?.shareModel === 'fixed') {
-          requested = Math.max(0, Math.round(Number(member.fixedSurgeryFee || 0)));
+          requested = Math.round(nonNegFinite(member.fixedSurgeryFee));
           label = `دستمزد ثابت قراردادی (${roleLabel})`;
         }
       }
@@ -610,7 +620,7 @@ export function computeSingleImplantItemShare(
   let rawShareWhenDone = 0;
   let formulaLabel = '';
 
-  if (typeof item.fixedDoctorFeeOverride === 'number' && item.fixedDoctorFeeOverride > 0) {
+  if (typeof item.fixedDoctorFeeOverride === 'number' && Number.isFinite(item.fixedDoctorFeeOverride) && item.fixedDoctorFeeOverride > 0) {
     rawShareWhenDone = Math.min(netAfterLab, item.fixedDoctorFeeOverride);
     formulaLabel = 'دستمزد دستی توافقی مرحله';
   } else if (isOwnerStaffMember(staffMember)) {
@@ -626,11 +636,11 @@ export function computeSingleImplantItemShare(
       ? '(تعرفه پروتز − هزینه لابراتوار) ÷ ۲'
       : '۵۰٪ کارکرد جراحی انجام‌شده';
   } else if (staffMember?.shareModel === 'percent') {
-    const pct = Math.min(100, Math.max(0, staffMember.sharePercent ?? 50));
+    const pct = Math.min(100, nonNegFinite(staffMember.sharePercent ?? 50));
     rawShareWhenDone = Math.round((netAfterLab * pct) / 100);
     formulaLabel = `${pct}٪ خالص کار انجام‌شده${isFixtureRow ? ' (فیکسچر با مطب)' : ''}`;
   } else if (staffMember?.shareModel === 'fixed') {
-    rawShareWhenDone = Math.min(netAfterLab, Math.max(0, staffMember.fixedSurgeryFee || 0));
+    rawShareWhenDone = Math.min(netAfterLab, nonNegFinite(staffMember.fixedSurgeryFee));
     formulaLabel = 'دستمزد ثابت جراحی پزشک';
   }
 
@@ -893,26 +903,31 @@ export function computePerDoctorLabLedger(
     ? optionalStaffList
     : (treatmentsOrStaff as StaffMember[]);
 
-  const doctorNames = new Set<string>();
+  const doctorCanonicalMap = new Map<string, string>();
+  const registerDoctorName = (raw?: string) => {
+    const trimmed = String(raw || '').trim();
+    const norm = normalizePersianTextPure(trimmed);
+    if (norm && !doctorCanonicalMap.has(norm)) {
+      doctorCanonicalMap.set(norm, trimmed);
+    }
+  };
   staffList
     .filter((s) => s.role === 'admin' || s.role === 'doctor')
-    .forEach((s) => doctorNames.add(s.name.trim()));
-  labOrders.forEach((l) => {
-    if (l.doctorName?.trim()) doctorNames.add(l.doctorName.trim());
-  });
+    .forEach((s) => registerDoctorName(s.name));
+  labOrders.forEach((l) => registerDoctorName(l.doctorName));
   implants.forEach((im) => {
     const prosthoDoc =
       im.stageDoctors?.impression ||
       im.stageDoctors?.lab ||
       im.stageDoctors?.delivered ||
       im.doctorName;
-    if (prosthoDoc?.trim()) doctorNames.add(prosthoDoc.trim());
+    registerDoctorName(prosthoDoc);
+    ensureImplantSurgeryItems(im).forEach((it) => registerDoctorName(it.doctorName));
   });
 
-  const calcDeductionSplit = (labCost: number, docName: string) => {
-    const member = staffList.find(
-      (s) => s.name.trim() === docName || docName.includes(s.name.trim())
-    );
+  const calcDeductionSplit = (rawLabCost: number, docName: string) => {
+    const labCost = nonNegFinite(rawLabCost);
+    const member = findStaffForDoctor(docName, staffList);
     if (!member || member.shareModel === 'owner_full' || member.role === 'admin') {
       return {
         model: 'owner_full' as ShareModel,
@@ -935,7 +950,7 @@ export function computePerDoctorLabLedger(
       };
     }
     if (member.shareModel === 'percent') {
-      const pct = Math.min(100, Math.max(0, member.sharePercent ?? 50));
+      const pct = Math.min(100, nonNegFinite(member.sharePercent ?? 50));
       const docPart = Math.round((labCost * pct) / 100);
       return {
         model: 'percent' as ShareModel,
@@ -966,7 +981,7 @@ export function computePerDoctorLabLedger(
 
   const summaries: DoctorLabLedgerSummary[] = [];
 
-  Array.from(doctorNames).forEach((docName) => {
+  doctorCanonicalMap.forEach((docName, normDocKey) => {
     const splitMeta = calcDeductionSplit(0, docName);
     const entries: DoctorLabLedgerEntry[] = [];
     const docOrders: LabOrder[] = [];
@@ -974,21 +989,25 @@ export function computePerDoctorLabLedger(
 
     // ۱. سفارش‌های مستقیم ماژول لابراتوار
     labOrders
-      .filter((l) => (l.doctorName || '').trim() === docName)
+      .filter((l) => normalizePersianTextPure(l.doctorName) === normDocKey)
       .forEach((l) => {
-        const split = calcDeductionSplit(l.cost, docName);
+        const orderCost = nonNegFinite(l.cost);
+        const split = calcDeductionSplit(orderCost, docName);
         const linkedTrt = treatments.find(
           (t) =>
             t.id === l.linkedTreatmentId ||
-            (t.patientId === l.patientId && t.toothPalmer === l.toothPalmer && t.labCost > 0)
+            (t.patientId === l.patientId &&
+              normalizePersianTextPure(t.toothPalmer) === normalizePersianTextPure(l.toothPalmer) &&
+              t.labCost > 0)
         );
         const patientCharge =
-          typeof l.patientCharge === 'number' && l.patientCharge > 0
+          typeof l.patientCharge === 'number' && Number.isFinite(l.patientCharge) && l.patientCharge > 0
             ? l.patientCharge
-            : linkedTrt?.finalPrice || 0;
+            : nonNegFinite(linkedTrt?.finalPrice);
 
         docOrders.push({
           ...l,
+          cost: orderCost,
           patientCharge: patientCharge || l.patientCharge,
         });
 
@@ -1001,7 +1020,7 @@ export function computePerDoctorLabLedger(
           workType: `${l.workType}${l.unitCount && l.unitCount > 1 ? ` (${l.unitCount} واحد)` : ''}`,
           dateKey: l.sendDateKey || l.dueDateKey,
           stageLabel: stageMap[l.stage] || l.stage,
-          labSettlementCost: l.cost,
+          labSettlementCost: orderCost,
           patientProstheticCharge: patientCharge,
           paymentStatus: l.paymentStatus === 'paid' ? 'paid' : 'unpaid',
           doctorDeductionImpact: split.docImpact,
@@ -1012,17 +1031,24 @@ export function computePerDoctorLabLedger(
     // ۲. هزینه لابراتوار روکش ایمپلنت‌هایی که هنوز سفارش مجزا در جدول labOrders ندارند
     implants.forEach((im) => {
       const items = ensureImplantSurgeryItems(im);
+      const imToothNorm = normalizePersianTextPure(im.toothPalmer);
       items
-        .filter((it) => (it.labCost || 0) > 0 && (it.doctorName || im.doctorName).trim() === docName)
+        .filter(
+          (it) =>
+            nonNegFinite(it.labCost) > 0 &&
+            normalizePersianTextPure(it.doctorName || im.doctorName) === normDocKey
+        )
         .forEach((it) => {
+          const itemLabCost = nonNegFinite(it.labCost);
           const alreadyInLabOrders = labOrders.some(
             (l) =>
+              String(l.stage || '').toLowerCase() !== 'cancelled' &&
               l.patientId === im.patientId &&
-              l.toothPalmer === im.toothPalmer &&
-              Math.abs(l.cost - (it.labCost || 0)) < 1000
+              normalizePersianTextPure(l.toothPalmer) === imToothNorm &&
+              Math.abs(nonNegFinite(l.cost) - itemLabCost) < 1000
           );
           if (alreadyInLabOrders) return;
-          const labCost = it.labCost || 0;
+          const labCost = itemLabCost;
           const isDone = it.done !== false;
           const split = calcDeductionSplit(isDone ? labCost : 0, docName);
 

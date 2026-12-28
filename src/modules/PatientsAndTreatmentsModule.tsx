@@ -42,7 +42,17 @@ import {
 import { ClinicalStepHeader, PatientMedicalAlertBanner } from '../components/ClinicalStepHeader';
 import { WorkflowProgressionRail } from '../components/WorkflowProgressionRail';
 import { DoctorLockField } from '../components/DoctorLockField';
-import { IRAN_MEDICAL_CHECKLIST_ITEMS } from '../utils/patientMedicalAlerts';
+import {
+  getPatientMedicalAlertsSummary,
+  IRAN_MEDICAL_CHECKLIST_ITEMS,
+  MEDICAL_HISTORY_STATUS_LABELS,
+} from '../utils/patientMedicalAlerts';
+import { OperationTrustBadge } from '../components/common/OperationTrustBadge';
+import {
+  mapWriteOutcomeToTrustState,
+  OperationTrustState,
+} from '../domain/operationTrust';
+import { findSimilarPatientCandidates } from '../domain/clinicRules';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { IOSWheelPickerModal } from '../components/IOSWheelPickerModal';
@@ -87,6 +97,7 @@ import { MODULE_THEMES } from '../theme/moduleThemes';
 import {
   ImplantStage,
   LabStage,
+  MedicalHistoryStatus,
   ModuleId,
   Patient,
   PatientInsuranceDetail,
@@ -327,11 +338,16 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [medications, setMedications] = useState('');
   const [address, setAddress] = useState('');
   const [medicalAlerts, setMedicalAlerts] = useState('');
+  const [medicalHistoryStatus, setMedicalHistoryStatus] =
+    useState<MedicalHistoryStatus>('not_collected');
   const [referralSource, setReferralSource] = useState('');
   const [referrerName, setReferrerName] = useState('');
   const [recallDateKey, setRecallDateKey] = useState('');
   const [recallMonths, setRecallMonths] = useState<number>(6);
   const [allowSharedFamilyPhone, setAllowSharedFamilyPhone] = useState(false);
+  const [allowSimilarNamePatient, setAllowSimilarNamePatient] = useState(false);
+  const [similarNameMatch, setSimilarNameMatch] = useState<Patient | null>(null);
+  const [patientTrustState, setPatientTrustState] = useState<OperationTrustState>('IDLE');
   const [familyHeadId, setFamilyHeadId] = useState<string | undefined>(undefined);
   const [familyHeadName, setFamilyHeadName] = useState<string | undefined>(undefined);
   const [familyRelation, setFamilyRelation] = useState('');
@@ -998,11 +1014,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setMedications('');
     setAddress('');
     setMedicalAlerts('');
+    setMedicalHistoryStatus('not_collected');
     setReferralSource('');
     setReferrerName('');
     setRecallDateKey('');
     setRecallMonths(6);
     setAllowSharedFamilyPhone(false);
+    setAllowSimilarNamePatient(false);
+    setSimilarNameMatch(null);
+    setPatientTrustState('IDLE');
     setFamilyHeadId(undefined);
     setFamilyHeadName(undefined);
     setFamilyRelation('');
@@ -1035,12 +1055,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setMedicalChecklist(p.medicalChecklist ?? {});
     setMedications(p.medications ?? '');
     setAddress(p.address ?? '');
-    setMedicalAlerts(p.medicalAlerts === 'ندارد' ? '' : p.medicalAlerts);
+    const medSummary = getPatientMedicalAlertsSummary(p);
+    setMedicalAlerts(medSummary.freeText);
+    setMedicalHistoryStatus(medSummary.medicalHistoryStatus);
     setReferralSource(p.referralSource ?? '');
     setReferrerName(p.referrerName ?? '');
     setRecallDateKey(p.recallDateKey ?? '');
     setRecallMonths(p.recallMonths ?? 6);
     setAllowSharedFamilyPhone(Boolean(p.familyHeadId));
+    setAllowSimilarNamePatient(false);
+    setSimilarNameMatch(null);
+    setPatientTrustState('IDLE');
     setFamilyHeadId(p.familyHeadId);
     setFamilyHeadName(p.familyHeadName);
     setFamilyRelation(p.familyRelation ?? '');
@@ -1057,6 +1082,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setPatientFormError('');
     setDuplicateExistingPatient(null);
     setSharedPhoneMatch(null);
+    setSimilarNameMatch(null);
+    setPatientTrustState('VALIDATING');
 
     const cleanName = fullName.trim();
     const cleanPhone = normalizeIranianMobile(phone);
@@ -1069,74 +1096,101 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     const cleanBirth = toEnglishDigits(birthYear.trim()).replace(/\D/g, '');
 
     if (!cleanName) {
+      setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError('نام و نام خانوادگی بیمار الزامی است.');
       return;
     }
     if (!isValidIranianMobile(cleanPhone)) {
+      setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError('شماره موبایل معتبر ۱۱ رقمی با شروع ۰۹ وارد کنید (مثلاً 09123456789).');
       return;
     }
     if (idType === 'iranian') {
       if (!isValidIranianNationalId(cleanNat)) {
+        setPatientTrustState('VALIDATION_ERROR');
         setPatientFormError('کد ملی واردشده نامعتبر است (باید ۱۰ رقم و دارای رقم کنترلی صحیح باشد).');
         return;
       }
     } else if (idType === 'foreign') {
       if (!isValidForeignId(cleanNat)) {
+        setPatientTrustState('VALIDATION_ERROR');
         setPatientFormError('کد فراگیر اتباع یا شماره گذرنامه معتبر (حداقل ۶ کاراکتر) وارد کنید.');
         return;
       }
     }
     if (!cleanFileNo) {
+      setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError('شماره پرونده بیمار الزامی است.');
       return;
     }
     if (!gender) {
+      setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError('انتخاب جنسیت بیمار (خانم / آقا) الزامی است.');
       return;
     }
     if (cleanBirth && calculateJalaliAge(cleanBirth) === null) {
+      setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError('سال تولد شمسی ۴ رقمی معتبر وارد کنید (مثلاً ۱۳۷۰).');
       return;
     }
 
-    const dupPhone = [...patients, ...archivedPatients].find(
-      (p) =>
-        p.id !== editingPatientId &&
-        toEnglishDigits(p.phone).replace(/\D/g, '') === cleanPhone
+    const candidates = findSimilarPatientCandidates(
+      {
+        editingId: editingPatientId,
+        fullName: cleanName,
+        phone: cleanPhone,
+        secondaryPhone: cleanSecondary,
+        nationalId: cleanNat,
+        fileNumber: cleanFileNo,
+      },
+      [...patients, ...archivedPatients]
     );
-    if (dupPhone && !allowSharedFamilyPhone) {
-      setSharedPhoneMatch(dupPhone);
-      setDuplicateExistingPatient(dupPhone);
+
+    const dupNatCandidate = candidates.find((c) => c.reasons.includes('exact_national_id'));
+    if (dupNatCandidate) {
+      const dupNat = dupNatCandidate.patient;
+      setDuplicateExistingPatient(dupNat);
+      setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError(
-        `این شماره موبایل قبلاً برای «${dupPhone.fullName}» (پرونده ${dupPhone.fileNumber}) ثبت شده است. اگر این بیمار فرزند یا عضو خانواده ایشان است، دکمه ثبت به‌عنوان عضو خانواده را بزنید.`
+        `بیماری با این کد ملی/شناسه قبلاً ثبت شده است: ${dupNat.fullName} (پرونده ${dupNat.fileNumber}).`
       );
       return;
     }
 
-    if (cleanNat) {
-      const dupNat = [...patients, ...archivedPatients].find(
-        (p) =>
-          p.id !== editingPatientId &&
-          toEnglishDigits(p.nationalId || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === cleanNat
-      );
-      if (dupNat) {
-        setDuplicateExistingPatient(dupNat);
-        setPatientFormError(
-          `بیماری با این کد ملی/شناسه قبلاً ثبت شده است: ${dupNat.fullName} (پرونده ${dupNat.fileNumber}).`
-        );
-        return;
-      }
-    }
-
-    const dupFile = [...patients, ...archivedPatients].find(
-      (p) =>
-        p.id !== editingPatientId &&
-        toEnglishDigits(p.fileNumber || '').trim().toUpperCase() === cleanFileNo
-    );
-    if (dupFile) {
+    const dupFileCandidate = candidates.find((c) => c.reasons.includes('exact_file_number'));
+    if (dupFileCandidate) {
+      const dupFile = dupFileCandidate.patient;
+      setDuplicateExistingPatient(dupFile);
+      setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError(
         `شماره پرونده «${cleanFileNo}» قبلاً برای «${dupFile.fullName}» ثبت شده است. شماره پرونده دیگری وارد کنید.`
+      );
+      return;
+    }
+
+    const dupPhoneCandidate = candidates.find(
+      (c) => c.reasons.includes('exact_phone') || c.reasons.includes('shared_secondary_phone')
+    );
+    const dupPhone = dupPhoneCandidate?.patient;
+    if (dupPhone && !allowSharedFamilyPhone) {
+      setSharedPhoneMatch(dupPhone);
+      setDuplicateExistingPatient(dupPhone);
+      setPatientTrustState('VALIDATION_ERROR');
+      setPatientFormError(
+        dupPhoneCandidate.reasons.includes('shared_secondary_phone')
+          ? `این شماره تماس به‌عنوان شماره همراه دوم یا اصلی برای «${dupPhone.fullName}» (پرونده ${dupPhone.fileNumber}) ثبت شده است. برای جلوگیری از تکراری شدن، پرونده موجود را باز کنید یا به‌عنوان عضو خانواده ثبت کنید.`
+          : `این شماره موبایل قبلاً برای «${dupPhone.fullName}» (پرونده ${dupPhone.fileNumber}) ثبت شده است. اگر این بیمار فرزند یا عضو خانواده ایشان است، دکمه ثبت به‌عنوان عضو خانواده را بزنید.`
+      );
+      return;
+    }
+
+    const similarCandidate = candidates.find((c) => c.reasons.includes('similar_name'));
+    if (similarCandidate && !allowSimilarNamePatient) {
+      setSimilarNameMatch(similarCandidate.patient);
+      setDuplicateExistingPatient(similarCandidate.patient);
+      setPatientTrustState('VALIDATION_ERROR');
+      setPatientFormError(
+        `پرونده مشابهی با نام «${similarCandidate.patient.fullName}» (پرونده ${similarCandidate.patient.fileNumber}) یافت شد. ادغام خودکار انجام نمی‌شود؛ یکی از گزینه‌های زیر را انتخاب کنید.`
       );
       return;
     }
@@ -1164,15 +1218,24 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     if (medicalChecklist.penicillinAllergy) checklistLabels.push('حساسیت پنی‌سیلین');
     if (medicalChecklist.asthmaOrEpilepsy) checklistLabels.push('آسم/صرع');
 
+    const hasAnyMedContent =
+      checklistLabels.length > 0 || Boolean(medicalAlerts.trim()) || Boolean(medications.trim());
+    const finalMedicalHistoryStatus: MedicalHistoryStatus = hasAnyMedContent
+      ? medicalHistoryStatus === 'needs_doctor_review'
+        ? 'needs_doctor_review'
+        : 'has_history'
+      : medicalHistoryStatus === 'confirmed_none' || medicalHistoryStatus === 'needs_doctor_review'
+      ? medicalHistoryStatus
+      : 'not_collected';
     const finalMedicalAlerts =
-      medicalAlerts.trim() ||
-      (checklistLabels.length > 0 ? checklistLabels.join('، ') : 'ندارد');
+      medicalAlerts.trim() || (checklistLabels.length > 0 ? checklistLabels.join('، ') : '');
 
     const prevPatient = editingPatientId
       ? patients.find((p) => p.id === editingPatientId)
       : undefined;
     patientSubmitLockRef.current = true;
     setIsSavingPatient(true);
+    setPatientTrustState('SUBMITTING');
     try {
       const saved = await upsertPatient({
         id: editingPatientId,
@@ -1197,6 +1260,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         medications: medications.trim() || undefined,
         address: address.trim() || undefined,
         medicalAlerts: finalMedicalAlerts,
+        medicalHistoryStatus: finalMedicalHistoryStatus,
         referralSource: referralSource || undefined,
         referrerName: referrerName.trim() || undefined,
         familyHeadId: allowSharedFamilyPhone ? familyHeadId || dupPhone?.id : undefined,
@@ -1232,6 +1296,11 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           }
         }
       }
+      setPatientTrustState(
+        typeof navigator !== 'undefined' && !navigator.onLine
+          ? mapWriteOutcomeToTrustState('offline_queued')
+          : 'LOCAL_COMMITTED'
+      );
       setPatientSheetOpen(false);
       setSelectedPatientId(saved.id);
       setLastSavedTrtHandoff(null);
@@ -1247,7 +1316,27 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           : `پرونده ${saved.fullName} (شماره ${toPersianDigits(saved.fileNumber)}) ذخیره شد.`
       );
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
+      if (err instanceof Error && err.message === 'CANCELLED') {
+        setPatientTrustState(mapWriteOutcomeToTrustState('cancelled'));
+        return;
+      }
+      if (err instanceof Error && err.message === 'CONFLICT_STALE_VERSION') {
+        setPatientTrustState(mapWriteOutcomeToTrustState('conflict'));
+        setPatientFormError(
+          'تعارض نسخه رخ داد — پرونده در دستگاه دیگری تغییر کرده است. ابتدا تعارض را بررسی کنید.'
+        );
+        setErrorFeedback('تعارض نسخه در ذخیره پرونده بیمار.');
+        return;
+      }
+      if (err instanceof Error && /timeout/i.test(err.message)) {
+        setPatientTrustState(mapWriteOutcomeToTrustState('timeout'));
+        setPatientFormError(
+          'پاسخ سرور دریافت نشد (نتیجه نامشخص). پیش از ثبت دوباره، فهرست بیماران را بررسی کنید.'
+        );
+        setErrorFeedback('نتیجه ذخیره پرونده نامشخص است — نیاز به بررسی.');
+        return;
+      }
+      setPatientTrustState('FAILED');
       setPatientFormError('ذخیره پرونده بیمار تکمیل نشد. لطفاً دوباره تلاش کنید.');
       setErrorFeedback('ذخیره پرونده بیمار تکمیل نشد.');
     } finally {
@@ -4441,6 +4530,43 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       );
                     })}
                   </div>
+                  <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                    <span className="block text-[11px] font-black text-slate-600 dark:text-slate-300">
+                      وضعیت دریافت سابقه پزشکی (تفکیک دقیق از «فاقد سابقه»)
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'not_collected', label: 'دریافت نشده' },
+                          { id: 'confirmed_none', label: 'فاقد سابقه (تأیید)' },
+                          { id: 'needs_doctor_review', label: 'بررسی پزشک' },
+                        ] as const
+                      ).map((opt) => {
+                        const isSelected = medicalHistoryStatus === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic('selection');
+                              setMedicalHistoryStatus(opt.id);
+                            }}
+                            className={`min-h-9 px-2 py-1 rounded-xl text-[11px] font-black border transition ${
+                              isSelected
+                                ? opt.id === 'confirmed_none'
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : opt.id === 'needs_doctor_review'
+                                  ? 'bg-rose-600 text-white border-rose-600'
+                                  : 'bg-amber-500 text-white border-amber-500'
+                                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
                 {/* iOS 27 Stacked Sub-Sheet Drill Rows */}
@@ -4450,9 +4576,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     value={
                       medBadgeCount > 0
                         ? `${toPersianDigits(medBadgeCount)} مورد`
-                        : 'ثبت نشده'
+                        : MEDICAL_HISTORY_STATUS_LABELS[medicalHistoryStatus]
                     }
-                    valueTone={medBadgeCount > 0 ? 'rose' : 'slate'}
+                    valueTone={
+                      medBadgeCount > 0 || medicalHistoryStatus === 'needs_doctor_review'
+                        ? 'rose'
+                        : medicalHistoryStatus === 'confirmed_none'
+                        ? 'emerald'
+                        : 'slate'
+                    }
                     icon={<Activity className="w-4 h-4" />}
                     iconBgClass="bg-rose-50 text-rose-600"
                     onClick={() => setPatientSubSheet('medical')}
@@ -4507,6 +4639,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   );
                 })()}
 
+                {patientTrustState !== 'IDLE' && (
+                  <OperationTrustBadge state={patientTrustState} />
+                )}
+
                 {patientFormError && (
                   <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-3 py-2.5 text-xs font-black text-rose-800 dark:text-rose-200 space-y-2">
                     <p>{patientFormError}</p>
@@ -4519,10 +4655,25 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                             setFamilyHeadId(sharedPhoneMatch.id);
                             setFamilyHeadName(sharedPhoneMatch.fullName);
                             setPatientFormError('');
+                            setPatientTrustState('EDITING');
                           }}
                           className="min-h-9 px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black"
                         >
                           ثبت عضو خانواده «{sharedPhoneMatch.fullName}»
+                        </button>
+                      )}
+                      {similarNameMatch && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAllowSimilarNamePatient(true);
+                            setSimilarNameMatch(null);
+                            setPatientFormError('');
+                            setPatientTrustState('EDITING');
+                          }}
+                          className="min-h-9 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[11px] font-black"
+                        >
+                          تأیید بیمار مستقل (غیرتکراری)
                         </button>
                       )}
                       {duplicateExistingPatient && (

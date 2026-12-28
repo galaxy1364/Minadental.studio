@@ -71,12 +71,30 @@ export const PatientMedicalAlertBanner: React.FC<PatientMedicalAlertBannerProps>
     .filter(Boolean)
     .join(' + ') || (patient.insurance && !patient.insurance.startsWith('آزاد') ? patient.insurance : '');
 
-  if (!summary.hasAny && !(showInsuranceBadge && insuranceText)) {
+  const needsIntakeNotice =
+    !summary.hasAny &&
+    (summary.medicalHistoryStatus === 'not_collected' ||
+      summary.medicalHistoryStatus === 'needs_doctor_review');
+
+  if (!summary.hasAny && !needsIntakeNotice && !(showInsuranceBadge && insuranceText)) {
     return null;
   }
 
   return (
     <div className="space-y-1.5">
+      {needsIntakeNotice && (
+        <div
+          role="status"
+          className="rounded-2xl border px-3 py-2 bg-amber-50/90 dark:bg-amber-500/15 border-amber-200 dark:border-amber-400/40 text-amber-900 dark:text-amber-200 flex items-center gap-2 text-[11px] font-black"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          <span>
+            {summary.medicalHistoryStatus === 'needs_doctor_review'
+              ? 'سابقه پزشکی بیمار نیاز به بررسی پزشک پیش از درمان دارد.'
+              : 'سابقه پزشکی هنوز دریافت نشده است — با «فاقد سابقه پزشکی» اشتباه گرفته نشود.'}
+          </span>
+        </div>
+      )}
       {summary.hasAny && (
         <div
           className={`rounded-2xl border px-3 py-2 space-y-1 ${

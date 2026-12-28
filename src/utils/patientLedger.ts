@@ -201,7 +201,8 @@ export function buildPatientRunningLedger(params: {
     if (
       f.subType === 'shift_close' ||
       f.subType === 'credit_usage' ||
-      f.subType === 'insurance_settlement'
+      f.subType === 'insurance_settlement' ||
+      f.subType === 'pos_transfer'
     ) {
       return;
     }

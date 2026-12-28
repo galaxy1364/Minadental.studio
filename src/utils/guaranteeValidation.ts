@@ -1,3 +1,4 @@
+import { normalizePersianTextPure } from '../domain/clinicRules';
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
 import { formatToman } from './jalali';
 
@@ -66,10 +67,10 @@ export function evaluatePatientGuaranteeCoverage(params: {
     implants = [],
     excludeTreatmentId,
   } = params;
-  const normName = patientName.trim();
+  const normName = normalizePersianTextPure(patientName);
   const matchPatient = (pid?: string, pname?: string) =>
     (Boolean(patientId) && pid === patientId) ||
-    (Boolean(normName) && typeof pname === 'string' && pname.trim() === normName);
+    (normName.length >= 2 && typeof pname === 'string' && normalizePersianTextPure(pname) === normName);
 
   const pFinancials = financials.filter((f) => matchPatient(f.patientId, f.patientName));
   const pAllTreatments = treatments.filter(
@@ -122,11 +123,22 @@ export function evaluatePatientGuaranteeCoverage(params: {
         f.subType !== 'credit_usage' &&
         f.subType !== 'shift_close' &&
         f.subType !== 'insurance_settlement' &&
+        f.subType !== 'adjustment_credit' &&
+        f.subType !== 'adjustment_debit' &&
+        f.subType !== 'refund' &&
+        f.subType !== 'pos_transfer' &&
         !linkedImplantFinIds.has(f.id)
     )
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const paidFromClearedChecks = pFinancials
-    .filter((f) => f.kind === 'check' && f.status === 'paid' && !linkedImplantFinIds.has(f.id))
+    .filter(
+      (f) =>
+        f.kind === 'check' &&
+        f.status === 'paid' &&
+        f.sayadiStatus !== 'bounced' &&
+        f.sayadiStatus !== 'replaced' &&
+        !linkedImplantFinIds.has(f.id)
+    )
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const refundedToPatient = pFinancials
     .filter((f) => f.subType === 'refund' && f.status === 'paid')

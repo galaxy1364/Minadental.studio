@@ -430,8 +430,9 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
             phone: cleanQuickPhone,
             nationalId: '',
             birthYear: '',
-            medicalAlerts: 'ندارد',
-            notes: 'ثبت سریع از پذیرش زنده داشبورد (نیاز به تکمیل کد ملی و جنسیت)',
+            medicalAlerts: '',
+            medicalHistoryStatus: 'not_collected',
+            notes: 'ثبت سریع از پذیرش زنده داشبورد (نیاز به تکمیل کد ملی، جنسیت و سابقه پزشکی)',
           },
           { skipConfirmation: true }
         );

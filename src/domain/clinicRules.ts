@@ -621,12 +621,19 @@ export function validateLabOrderDomainRules(input: DomainLabOrderCandidate): Lab
       message: 'نام بیمار و نوع کار لابراتوار الزامی است.',
     };
   }
-  const cost = Number(input.cost ?? 0);
-  if (!Number.isFinite(cost) || cost < 0) {
+  if (patientName.length > MAX_CLINICAL_TEXT_LENGTH || workType.length > MAX_CLINICAL_TEXT_LENGTH) {
     return {
       ok: false,
       code: 'INVALID_LAB_ORDER_DATA',
-      message: 'هزینه لابراتوار نمی‌تواند منفی یا نامعتبر باشد.',
+      message: 'طول نام بیمار یا نوع کار لابراتوار از حد مجاز بیشتر است.',
+    };
+  }
+  const cost = Number(input.cost ?? 0);
+  if (!Number.isFinite(cost) || !Number.isSafeInteger(cost) || cost < 0) {
+    return {
+      ok: false,
+      code: 'INVALID_LAB_ORDER_DATA',
+      message: 'هزینه لابراتوار باید عدد صحیح غیرمنفی (تومان) باشد.',
     };
   }
   for (const dt of [input.sendDateKey, input.dueDateKey, input.receivedDateKey]) {
@@ -637,6 +644,23 @@ export function validateLabOrderDomainRules(input: DomainLabOrderCandidate): Lab
         message: 'فرمت تاریخ شمسی در سفارش لابراتوار نامعتبر است.',
       };
     }
+  }
+  const sendNorm = input.sendDateKey ? normalizeJalaliDateKey(input.sendDateKey) : '';
+  const dueNorm = input.dueDateKey ? normalizeJalaliDateKey(input.dueDateKey) : '';
+  const recNorm = input.receivedDateKey ? normalizeJalaliDateKey(input.receivedDateKey) : '';
+  if (sendNorm && dueNorm && dueNorm < sendNorm) {
+    return {
+      ok: false,
+      code: 'INVALID_LAB_ORDER_DATA',
+      message: 'تاریخ تحویل مورد انتظار لابراتوار نمی‌تواند قبل از تاریخ ارسال باشد.',
+    };
+  }
+  if (sendNorm && recNorm && recNorm < sendNorm) {
+    return {
+      ok: false,
+      code: 'INVALID_LAB_ORDER_DATA',
+      message: 'تاریخ دریافت از لابراتوار نمی‌تواند قبل از تاریخ ارسال باشد.',
+    };
   }
   return { ok: true };
 }
@@ -657,14 +681,22 @@ export type PatientRuleResult =
  */
 export function validatePatientDomainRules(input: DomainPatientCandidate): PatientRuleResult {
   const fullName = String(input.fullName || '').trim();
-  if (fullName.length < 2) {
+  const lettersCount = (fullName.match(/\p{L}/gu) || []).length;
+  if (fullName.length < 2 || lettersCount < 2) {
     return {
       ok: false,
       code: 'INVALID_PATIENT_DATA',
       message: 'نام و نام خانوادگی بیمار الزامی است (حداقل ۲ حرف).',
     };
   }
-  const phoneDigits = toAsciiDigitsPure(String(input.phone || '')).replace(/[^\d]/g, '');
+  let phoneDigits = toAsciiDigitsPure(String(input.phone || '')).replace(/[^\d]/g, '');
+  if (phoneDigits.startsWith('0098') && phoneDigits.length === 14) {
+    phoneDigits = `0${phoneDigits.slice(4)}`;
+  } else if (phoneDigits.startsWith('98') && phoneDigits.length === 12) {
+    phoneDigits = `0${phoneDigits.slice(2)}`;
+  } else if (phoneDigits.startsWith('9') && phoneDigits.length === 10) {
+    phoneDigits = `0${phoneDigits}`;
+  }
   if (!/^09\d{9}$/.test(phoneDigits)) {
     return {
       ok: false,
@@ -672,7 +704,15 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
       message: 'شماره موبایل معتبر ۱۱ رقمی ایرانی (شروع با ۰۹) الزامی است.',
     };
   }
-  const natRaw = toAsciiDigitsPure(String(input.nationalId || '')).replace(/[^\d]/g, '');
+  const natAscii = toAsciiDigitsPure(String(input.nationalId || '')).trim();
+  if (natAscii.length > 0 && !/^[\d\s-]+$/.test(natAscii)) {
+    return {
+      ok: false,
+      code: 'INVALID_PATIENT_DATA',
+      message: 'کد ملی فقط باید شامل رقم باشد.',
+    };
+  }
+  const natRaw = natAscii.replace(/[\s-]/g, '');
   if (natRaw.length > 0 && !/^\d{10}$/.test(natRaw)) {
     return {
       ok: false,
@@ -837,3 +877,120 @@ export function normalizeIdempotencyKey(raw?: string | null): string | null {
   if (!/^[a-zA-Z0-9._:-]{8,128}$/.test(trimmed)) return null;
   return trimmed;
 }
+
+export interface SimilarPatientSearchInput {
+  editingId?: string;
+  fullName?: string;
+  phone?: string;
+  secondaryPhone?: string;
+  nationalId?: string;
+  fileNumber?: string;
+}
+
+export interface SimilarPatientRecordLike {
+  id: string;
+  fileNumber: string;
+  fullName: string;
+  phone: string;
+  secondaryPhone?: string;
+  nationalId?: string;
+  archivedAt?: string;
+}
+
+export type DuplicateMatchReason =
+  | 'exact_national_id'
+  | 'exact_file_number'
+  | 'exact_phone'
+  | 'shared_secondary_phone'
+  | 'similar_name';
+
+export interface SimilarPatientCandidate<T extends SimilarPatientRecordLike = SimilarPatientRecordLike> {
+  patient: T;
+  reasons: DuplicateMatchReason[];
+  score: number;
+  isHardDuplicate: boolean;
+}
+
+function normalizeIdTokenPure(raw?: string): string {
+  return toAsciiDigitsPure(String(raw || ''))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * Pure duplicate / similarity detector for Iranian clinic patient intake (V4 Section 3).
+ * Never auto-merges: returns ranked candidates with explicit match reasons so reception
+ * can choose "Open existing", "Register as family member", or "Confirm distinct patient".
+ */
+export function findSimilarPatientCandidates<T extends SimilarPatientRecordLike>(
+  input: SimilarPatientSearchInput,
+  pool: readonly T[]
+): SimilarPatientCandidate<T>[] {
+  const nameNorm = normalizePersianTextPure(input.fullName);
+  const nameTokens = nameNorm.split(' ').filter((tok) => tok.length >= 2);
+  const phoneSuffix = normalizeClinicPhoneSuffix(input.phone);
+  const secPhoneSuffix = normalizeClinicPhoneSuffix(input.secondaryPhone);
+  const natNorm = normalizeIdTokenPure(input.nationalId);
+  const fileNorm = toAsciiDigitsPure(String(input.fileNumber || '')).trim().toUpperCase();
+
+  const inputPhones = [phoneSuffix, secPhoneSuffix].filter((p) => p.length >= 9);
+  const matches: SimilarPatientCandidate<T>[] = [];
+
+  for (const p of pool) {
+    if (input.editingId && p.id === input.editingId) continue;
+    const reasons: DuplicateMatchReason[] = [];
+    let score = 0;
+    let isHardDuplicate = false;
+
+    const pNat = normalizeIdTokenPure(p.nationalId);
+    if (natNorm.length >= 6 && pNat && pNat === natNorm) {
+      reasons.push('exact_national_id');
+      score += 100;
+      isHardDuplicate = true;
+    }
+
+    const pFile = toAsciiDigitsPure(String(p.fileNumber || '')).trim().toUpperCase();
+    if (fileNorm && pFile && pFile === fileNorm) {
+      reasons.push('exact_file_number');
+      score += 95;
+      isHardDuplicate = true;
+    }
+
+    const pMainPhone = normalizeClinicPhoneSuffix(p.phone);
+    const pSecPhone = normalizeClinicPhoneSuffix(p.secondaryPhone);
+    if (phoneSuffix.length >= 9 && pMainPhone.length >= 9 && pMainPhone === phoneSuffix) {
+      reasons.push('exact_phone');
+      score += 80;
+    } else if (
+      inputPhones.length > 0 &&
+      ((pSecPhone.length >= 9 && inputPhones.includes(pSecPhone)) ||
+        (secPhoneSuffix.length >= 9 && pMainPhone.length >= 9 && pMainPhone === secPhoneSuffix))
+    ) {
+      reasons.push('shared_secondary_phone');
+      score += 65;
+    }
+
+    const pNameNorm = normalizePersianTextPure(p.fullName);
+    if (nameNorm.length >= 3 && pNameNorm.length >= 3) {
+      if (pNameNorm === nameNorm) {
+        reasons.push('similar_name');
+        score += 70;
+      } else if (nameTokens.length >= 2) {
+        const pTokens = pNameNorm.split(' ').filter((tok) => tok.length >= 2);
+        const overlap = nameTokens.filter((t) => pTokens.includes(t)).length;
+        const minLen = Math.min(nameTokens.length, pTokens.length);
+        if (minLen >= 2 && overlap >= 2 && overlap / minLen >= 0.66) {
+          reasons.push('similar_name');
+          score += 45;
+        }
+      }
+    }
+
+    if (reasons.length > 0) {
+      matches.push({ patient: p, reasons, score, isHardDuplicate });
+    }
+  }
+
+  return matches.sort((a, b) => b.score - a.score);
+}
+
