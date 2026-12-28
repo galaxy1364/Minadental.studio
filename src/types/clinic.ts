@@ -1031,6 +1031,8 @@ export interface FinancialItem {
   guarantorPhone?: string;
   installmentTotalCount?: number;
   installmentPaidCount?: number;
+  lastInstallmentReceiptId?: string;
+  receiptForInstallmentId?: string;
   installmentAmountEach?: number;
   installmentPlanId?: string;
   expenseCategory?: ClinicExpenseCategory;
