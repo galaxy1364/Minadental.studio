@@ -1,3 +1,4 @@
+import { applyCollection } from '../domain/collection';
 import { hasRestoreCollections } from '../domain/restoreShape';
 import React, {
   createContext,
@@ -424,7 +425,7 @@ interface ClinicContextValue {
   deleteImplant: (id: string) => Promise<void>;
   upsertFinancial: (
     f: Omit<FinancialItem, 'id'> & { id?: string },
-    options?: { skipConfirmation?: boolean }
+    options?: { skipConfirmation?: boolean; collect?: FinancialItem }
   ) => Promise<FinancialItem>;
   deleteFinancial: (id: string) => Promise<void>;
   upsertInventory: (
@@ -3255,8 +3256,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      // 2. Mirror to Firestore real-time listeners when Firestore DB is configured
-      if (HAS_FIRESTORE_DB) {
+      // Collection is a single relational operation. Never mirror just the receipt.
+      if (HAS_FIRESTORE_DB && !data.collectionRequest) {
         const rt = await loadFirestoreRuntime();
         if (rt) {
           const { db: firestoreDb, fs } = rt;
@@ -4258,13 +4259,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const upsertFinancial = useCallback(
     async (
       input: Omit<FinancialItem, 'id'> & { id?: string },
-      options?: { skipConfirmation?: boolean }
+      options?: { skipConfirmation?: boolean; collect?: FinancialItem }
     ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش سند مالی / چک / قسط')) {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       const existing = financials.find((f) => f.id === input.id);
+      const installment = options?.collect;
+      if (installment && (!isNew || !assertCanEditExisting('وصول قسط') || isFinanceMonthLocked(installment.dueDateKey))) {
+        throw new Error('FORBIDDEN_COLLECTION');
+      }
       const targetDate = input.dueDateKey || input.issueDateKey || getTodayJalaliKey();
       const existingDate = existing?.dueDateKey || existing?.issueDateKey;
       if (
@@ -4409,23 +4414,28 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
 
-      setFinancials((prev) =>
-        isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
-      );
-      const writeResult = await writeDocCloud(
-        'financials',
-        record.id,
-        record as unknown as Record<string, unknown>,
-        isNew
-      );
-      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
-        if (isNew) {
-          setFinancials((prev) => prev.filter((x) => x.id !== record.id));
-        } else if (existing) {
-          setFinancials((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
-        }
-        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+      const collectionRequest = installment && {
+        id: installment.id, paidCount: installment.installmentPaidCount ?? 0,
+        dueDateKey: installment.dueDateKey, amount: installment.amount,
+      };
+      const nextInstallment = installment && collectionRequest
+        ? applyCollection(installment, record, collectionRequest) : undefined;
+      if (installment) record.receiptForInstallmentId = installment.id;
+      const writeResult = await writeDocCloud('financials', record.id,
+        collectionRequest ? {...record, collectionRequest} : {...record}, isNew);
+      if (writeResult !== 'ok' && writeResult !== 'offline_queued') {
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' :
+          writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
+      if (nextInstallment && writeResult === 'offline_queued') {
+        showSecurityAlert('درخواست وصول در صف است. تا تأیید سرور دریافت را تکرار نکنید.');
+        throw new Error('COLLECTION_PENDING');
+      }
+      setFinancials(prev => {
+        const next = nextInstallment ? prev.map(x => x.id === nextInstallment.id ? nextInstallment : x) : prev;
+        return isNew ? [record, ...next.filter(x => x.id !== record.id)] :
+          next.map(x => x.id === record.id ? record : x);
+      });
       if (isNew) {
         recordSubmissionFingerprint(
           'financial',
