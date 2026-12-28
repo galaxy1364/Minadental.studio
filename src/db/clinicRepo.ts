@@ -1,3 +1,4 @@
+import { applyCollection, type CollectionRequest } from '../domain/collection.ts';
 import crypto from 'crypto';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db, pool } from './index.ts';
@@ -2172,6 +2173,37 @@ export async function upsertEntitySql(params: {
         if (!finValidation.ok) {
           throw new Error(`${finValidation.code}:${finValidation.message}`);
         }
+        const request = record.collectionRequest as CollectionRequest | undefined;
+        if (request) {
+          if (existingMeta || (secCfg.strictAdminOnlyEdit && !adminActor)) {
+            throw new Error(existingMeta ? 'CONFLICT_STALE_VERSION:receipt' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+          }
+          if (typeof request.id !== 'string' || !request.id || request.id === id) {
+            throw new Error('INVALID_FINANCIAL_DATA:شناسه قسط معتبر نیست.');
+          }
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:entity:${CLINIC_ID}:financial:${request.id}`}))`);
+          const [stored] = await tx.select().from(financialItems)
+            .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, request.id)))
+            .for('update');
+          if (!stored) throw new Error('INVALID_FINANCIAL_DATA:قسط یافت نشد.');
+          const current = unpackFinancialItem(stored as unknown as FinancialItem);
+          const [clinic] = await tx.select({prefs:clinics.reminderPrefsJson}).from(clinics)
+            .where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+          const locked = JSON.parse(clinic?.prefs || '{}')?.lockedFinanceMonths ?? [];
+          if (!Array.isArray(locked) || [current.dueDateKey, f.dueDateKey].some(d => locked.includes(d.slice(0,7)))) {
+            throw new Error('INVALID_FINANCIAL_DATA:دورهٔ مالی قفل است.');
+          }
+          const updated = applyCollection(current, f, request);
+          const transition = validateStateTransition('financial', current.status, updated.status, {allowAdminOverride:adminActor});
+          if (current.status !== updated.status && !transition.ok) throw new Error('INVALID_STATE_TRANSITION:installment');
+          f.receiptForInstallmentId = current.id;
+          await tx.update(financialItems).set({status:updated.status, notes:packFinancialNotesForSql(updated),
+            updatedAt:new Date()}).where(and(eq(financialItems.id,current.id),eq(financialItems.clinicId,CLINIC_ID)));
+          await tx.insert(auditLogs).values({clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',
+            entityType:'financial',entityId:current.id});
+          await appendAuditHashChainTx(tx, {actorUid,actorEmail,action:'UPSERT',entityType:'financial',
+            entityId:current.id,payload:{receiptId:f.id,paidCount:updated.installmentPaidCount}});
+        }
         const nextFinStatus = String(f.status || 'pending');
         const prevFin = await tx
           .select({
@@ -2256,6 +2288,10 @@ export async function upsertEntitySql(params: {
               notes: prevFin[0].notes,
             })
           : undefined;
+        if (prevUnpacked?.lastInstallmentReceiptId || prevUnpacked?.receiptForInstallmentId ||
+            f.lastInstallmentReceiptId || (!request && f.receiptForInstallmentId)) {
+          throw new Error('INVALID_FINANCIAL_DATA:سند وصول پیوندخورده به اصلاح حساب نیاز دارد.');
+        }
         const prevEff = prevFin[0]
           ? ledgerDeltaPairs(
               prevFin[0].kind,
@@ -7110,7 +7146,7 @@ export async function getDailyCashboxZReportSql(dateKey?: string): Promise<Daily
   }>(
     `SELECT
        COUNT(*)::BIGINT::TEXT AS cnt,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND (kind IN ('payment', 'check') OR (kind = 'installment' AND COALESCE(notes,'') NOT LIKE '%"lastInstallmentReceiptId":%')) THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
        COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'refund' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS refund_rial,
        COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'expense' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS expense_rial,
        COALESCE(SUM(CASE WHEN status IN ('pending', 'overdue') AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS pending_rial,
@@ -7612,7 +7648,7 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
          FROM financial_items f
-         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND f.kind IN ('payment', 'installment', 'check')
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND (f.kind IN ('payment', 'check') OR (f.kind = 'installment' AND COALESCE(f.notes,'') NOT LIKE '%"lastInstallmentReceiptId":%'))
        ), 0)::BIGINT::TEXT AS fin_paid,
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
