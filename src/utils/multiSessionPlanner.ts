@@ -369,7 +369,7 @@ export function buildMultiSessionPlan(input: MultiSessionPlanInput): PlannedSess
 
     const sameDayPatientApt = dayApts.find(
       (a) =>
-        (patientId && a.patientId === patientId) ||
+        patientId && a.patientId ? a.patientId === patientId :
         (normalizedName.length >= 2 && normalizePersianTextPure(a.patientName) === normalizedName) ||
         (normalizedPhone.length >= 9 && normalizePhoneDigits(a.patientPhone) === normalizedPhone)
     );
