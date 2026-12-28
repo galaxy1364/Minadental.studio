@@ -95,7 +95,8 @@ import {
   idbReadOutbox,
   idbRemoteWipeAll,
   idbRemoveConflict,
-  idbRemoveOutboxItem,
+  acknowledgeOutboxItem,
+  assertNoPendingRecoveryWork,
   idbReadSnapshot,
   idbUpdateOutboxItem,
   idbUpsertConflict,
@@ -217,6 +218,10 @@ const TwoStepConfirmModal = React.lazy(() =>
 
 const LEGACY_STORAGE_KEY = 'minadental_clinic_state_v1';
 const LEGACY_BACKUP_KEY = 'minadental_backups_v1';
+async function requireQueued(item: Parameters<typeof idbEnqueueOutbox>[0]) {
+  if (!await idbEnqueueOutbox(item)) throw new Error('STORAGE_FAILED');
+}
+
 const LIVE_WINDOW_LIMIT = 300;
 const FIRESTORE_BACKUP_CHAR_LIMIT = 680000;
 
@@ -1003,7 +1008,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const emitWriteNotice = useCallback(
     (
-      outcome: 'ok' | 'offline_queued' | 'conflict' | 'forbidden',
+      outcome: 'ok' | 'offline_queued' | 'conflict' | 'forbidden' | 'storage_failed',
       actionTitle: string,
       summaryText: string,
       kind: 'create' | 'update' | 'delete'
@@ -1223,7 +1228,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
     latestSnapshotRef.current = payload;
     const timer = window.setTimeout(() => {
-      void idbWriteSnapshot(payload).then(() => {
+      void idbWriteSnapshot(payload).then((stored) => {
+        if (!stored) {
+          showSecurityAlert('ذخیرهٔ نسخهٔ محلی تأیید نشد. فضای دستگاه و وضعیت صف را بررسی کنید.');
+          return;
+        }
         syncChannelRef.current?.postMessage({ type: 'idb_updated' });
         // Remove legacy plaintext localStorage snapshot once persisted in IndexedDB
         try {
@@ -1255,7 +1264,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     if (!idbHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      void idbWriteBackups(trimBackupsPreservingManual(backups, 25));
+      void idbWriteBackups(trimBackupsPreservingManual(backups, 25)).then(ok => {
+        if (!ok) showSecurityAlert('ذخیرهٔ فهرست پشتیبان روی دستگاه تأیید نشد.');
+      });
     }, 300);
     return () => window.clearTimeout(timer);
   }, [backups]);
@@ -2212,12 +2223,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const idemKey = item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`;
         try {
           if (item.method === 'UPSERT' && item.entityType) {
-            await upsertSqlEntity(
+            const ack = await upsertSqlEntity(
               item.entityType as Parameters<typeof upsertSqlEntity>[0],
               item.payload,
               idemKey,
               item.expectedUpdatedAt
             );
+            if (ack.ok !== true || !ack.revision) throw new Error('UNCONFIRMED_WRITE');
           } else if (item.method === 'CATALOGS') {
             await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0], idemKey);
           } else if (item.method === 'INVENTORY_OPS') {
@@ -2242,8 +2254,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             );
           } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
             await deleteSqlEntity(item.entityType, item.entityId, undefined, idemKey);
+          } else {
+            throw new Error('INVALID_OUTBOX_OPERATION');
           }
-          await idbRemoveOutboxItem(item.id);
+          if (!await acknowledgeOutboxItem(item)) {
+            showSecurityAlert('حذف نسخهٔ ارسال‌شده تأیید نشد. صف را بررسی کنید.');
+            break;
+          }
           flushedAny = true;
         } catch (err) {
           if (err instanceof SqlConflictError) {
@@ -2260,13 +2277,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             await idbUpsertConflict(conflictItem);
             const allConflicts = await idbReadConflicts();
             setSyncConflicts(allConflicts);
-            await idbRemoveOutboxItem(item.id);
+            if (!await acknowledgeOutboxItem(item)) break;
             flushedAny = true;
             showSecurityAlert('تعارض همگام‌سازی آفلاین ثبت شد — صندوق تعارض را بررسی کنید.');
           } else if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
             // Preserve the encrypted mutation for review instead of silently discarding offline work
             const blockReason = err instanceof SqlDeleteLockedError ? 'delete_locked' : 'forbidden';
-            await idbBlockOutboxItem(item, blockReason);
+            if (!await idbBlockOutboxItem(item, blockReason)) break;
             flushedAny = true;
             showSecurityAlert(`${err.message} (در صف آفلاین نگهداری شد و حذف نشد)`);
           } else {
@@ -2280,10 +2297,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               break;
             }
             if (decision.action === 'block_invalid') {
-              await idbBlockOutboxItem(
+              if (!await idbBlockOutboxItem(
                 { ...item, attempts: decision.nextAttempts, lastError: decision.reason },
                 'invalid'
-              );
+              )) break;
               flushedAny = true;
               showSecurityAlert(`یک عملیات آفلاین نامعتبر قرنطینه شد تا صف متوقف نشود: ${decision.reason}`);
               continue;
@@ -3135,7 +3152,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: string,
       data: Record<string, unknown>,
       isNew: boolean
-    ): Promise<'ok' | 'offline_queued' | 'conflict' | 'forbidden'> => {
+    ): Promise<'ok' | 'offline_queued' | 'conflict' | 'forbidden' | 'storage_failed'> => {
+      const storageFailure = () => {
+        setHasPendingCloudWrites(false);
+        showSecurityAlert('ثبت در صف دستگاه ناموفق بود. پیش از تکرار، وضعیت سرور را بررسی کنید.');
+        return 'storage_failed' as const;
+      };
       const sqlType = ENTITY_TYPE_MAP[colName];
       const capturedExpectedUpdatedAt = sqlType
         ? (typeof data.updatedAtIso === 'string' && data.updatedAtIso.trim()
@@ -3144,7 +3166,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : undefined;
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          await idbEnqueueOutbox({
+          if (!await idbEnqueueOutbox({
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -3152,7 +3174,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             expectedUpdatedAt: capturedExpectedUpdatedAt,
             payload: { ...data, id },
             createdAt: Date.now(),
-          });
+          })) return storageFailure();
           void refreshOutboxCount();
           return 'offline_queued';
         }
@@ -3165,7 +3187,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // 1. Write to Cloud SQL (authoritative relational sync across all clinic staff & platforms)
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          await idbEnqueueOutbox({
+          if (!await idbEnqueueOutbox({
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -3173,12 +3195,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             expectedUpdatedAt: capturedExpectedUpdatedAt,
             payload: { ...data, id },
             createdAt: Date.now(),
-          });
+          })) return storageFailure();
           void refreshOutboxCount();
           outcome = 'offline_queued';
         } else {
+          const operationKey = genId('upsert');
           try {
-            const rev = await upsertSqlEntity(sqlType, { ...data, id });
+            const rev = await upsertSqlEntity(sqlType, { ...data, id }, operationKey, capturedExpectedUpdatedAt);
+            if (rev.ok !== true || !rev.revision) throw new Error('UNCONFIRMED_WRITE');
             lastSqlRevisionRef.current = rev.revision;
             lastSqlSyncTimeRef.current = rev.serverTime;
           } catch (err) {
@@ -3205,15 +3229,16 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setHasPendingCloudWrites(false);
               return 'forbidden';
             }
-            await idbEnqueueOutbox({
+            if (!await idbEnqueueOutbox({
               id: `${sqlType}:${id}`,
-              method: 'UPSERT',
+              idempotencyKey: operationKey,
+            method: 'UPSERT',
               entityType: sqlType,
               entityId: id,
               expectedUpdatedAt: capturedExpectedUpdatedAt,
               payload: { ...data, id },
               createdAt: Date.now(),
-            });
+            })) return storageFailure();
             if (latestSnapshotRef.current) {
               void idbWriteSnapshot(latestSnapshotRef.current);
             }
@@ -3279,7 +3304,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const sqlType = ENTITY_TYPE_MAP[colName];
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          await idbEnqueueOutbox({
+          await requireQueued({
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -3295,7 +3320,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setHasPendingCloudWrites(true);
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          await idbEnqueueOutbox({
+          await requireQueued({
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -3319,7 +3344,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setHasPendingCloudWrites(false);
               return false;
             }
-            await idbEnqueueOutbox({
+            await requireQueued({
               id: `del:${sqlType}:${id}`,
               method: 'DELETE',
               entityType: sqlType,
@@ -3418,7 +3443,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTotalCloudPatients((c) => (typeof c === 'number' ? c + 1 : c));
       }
       const writeResult = await writeDocCloud('patients', record.id, record as unknown as Record<string, unknown>, isNew);
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setPatients((prev) => prev.filter((x) => x.id !== record.id));
           void idbRemovePatientLocalCache(record.id);
@@ -3429,7 +3454,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setPatients((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
           void idbUpsertPatientsLocalCache([existing]);
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       recordSmartWork({
         kind: 'patient',
@@ -3465,10 +3490,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           { label: 'شماره تماس', afterValue: toPersianDigits(target?.phone || '—') },
         ],
       });
-      if (createBackupRef.current) {
-        await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`).catch((err) => {
-          console.warn('[backup] pre-archive backup failed:', err instanceof Error ? err.message : String(err));
-        });
+      if (!createBackupRef.current) throw new Error('BACKUP_NOT_READY');
+      const checkpoint = await createBackupRef.current(`پشتیبان خودکار قبل از بایگانی پرونده ${target?.fullName || id}`);
+      if (!checkpoint.serverConfirmed || !checkpoint.localVerified) {
+        throw new Error('BACKUP_NOT_CONFIRMED');
       }
       if (target) {
         const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
@@ -3615,13 +3640,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setAppointments((prev) => prev.filter((x) => x.id !== record.id));
         } else if (existing) {
           setAppointments((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       recordSmartWork({
         kind: 'appointment',
@@ -3789,9 +3814,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           { paidAmount: effectiveRecord.paidAmount, notes: effectiveRecord.notes },
           false
         );
-        if (writeResult === 'conflict' || writeResult === 'forbidden') {
+        if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
           setTreatments((prev) => prev.map((x) => (x.id === effectiveRecord.id ? prevItem : x)));
-          throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+          throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
         }
         if (!options?.skipConfirmation) {
           emitWriteNotice(writeResult, trtTitle, trtSummary, 'update');
@@ -3807,13 +3832,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         effectiveRecord as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setTreatments((prev) => prev.filter((x) => x.id !== effectiveRecord.id));
         } else if (prevItem) {
           setTreatments((prev) => prev.map((x) => (x.id === effectiveRecord.id ? prevItem : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       recordSmartWork({
         kind: 'treatment',
@@ -4013,13 +4038,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setLabOrders((prev) => prev.filter((x) => x.id !== record.id));
         } else if (existing) {
           setLabOrders((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       recordSmartWork({
         kind: 'lab',
@@ -4171,13 +4196,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setImplants((prev) => prev.filter((x) => x.id !== record.id));
         } else if (existing) {
           setImplants((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       recordSmartWork({
         kind: 'implant',
@@ -4392,13 +4417,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setFinancials((prev) => prev.filter((x) => x.id !== record.id));
         } else if (existing) {
           setFinancials((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       if (isNew) {
         recordSubmissionFingerprint(
@@ -4581,13 +4606,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setInventory((prev) => prev.filter((x) => x.id !== record.id));
         } else if (existing) {
           setInventory((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, invTitle, invSummary, isNew ? 'create' : 'update');
@@ -4678,13 +4703,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setMessages((prev) => prev.filter((x) => x.id !== record.id));
         } else if (existing) {
           setMessages((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, msgTitle, msgSummary, isNew ? 'create' : 'update');
@@ -4798,13 +4823,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         record as unknown as Record<string, unknown>,
         isNew
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setStaff((prev) => prev.filter((x) => x.id !== record.id));
         } else if (existing) {
           setStaff((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
         }
-        throw new Error(writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+        throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
       emitWriteNotice(writeResult, staffTitle, staffSummary, isNew ? 'create' : 'update');
       if (HAS_FIRESTORE_DB && firebaseUser && firebaseUser.emailVerified) {
@@ -5005,7 +5030,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           !firebaseUser.emailVerified ||
           (typeof navigator !== 'undefined' && !navigator.onLine)
         ) {
-          await idbEnqueueOutbox({
+          await requireQueued({
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: catalogPayload,
@@ -5030,7 +5055,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
               throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
             }
-            await idbEnqueueOutbox({
+            await requireQueued({
               id: 'catalogs:main',
               method: 'CATALOGS',
               payload: catalogPayload,
@@ -5114,7 +5139,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return next;
       });
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await idbEnqueueOutbox({
+        await requireQueued({
           id: `invops:${Date.now().toString(36)}`,
           method: 'INVENTORY_OPS',
           payload: opsPatch,
@@ -5129,7 +5154,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await idbEnqueueOutbox({
+          await requireQueued({
             id: `invops:${Date.now().toString(36)}`,
             method: 'INVENTORY_OPS',
             payload: opsPatch,
@@ -5158,7 +5183,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const queueOfflineOutboxMutation = useCallback(
     async (item: OutboxMutation) => {
-      await idbEnqueueOutbox(item);
+      await requireQueued(item);
       await refreshOutboxCount();
     },
     [refreshOutboxCount]
@@ -5200,7 +5225,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
 
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await idbEnqueueOutbox({
+        await requireQueued({
           id: `extops:${Date.now().toString(36)}`,
           method: 'EXTENDED_OPS',
           payload: opsPatch,
@@ -5222,7 +5247,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .catch(() => {});
           return;
         }
-        await idbEnqueueOutbox({
+        await requireQueued({
           id: `extops:${Date.now().toString(36)}`,
           method: 'EXTENDED_OPS',
           payload: opsPatch,
@@ -5364,7 +5389,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         setInventory((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
         const writeResult = await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
-        if (writeResult === 'conflict' || writeResult === 'forbidden') {
+        if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
           failedStocktakeItems += 1;
           setInventory((prev) => prev.map((x) => (x.id === item.id ? item : x)));
           continue;
@@ -5674,7 +5699,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedItem as unknown as Record<string, unknown>,
         false
       );
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         setInventory((prev) => prev.map((x) => (x.id === existing.id ? existing : x)));
         throw new Error(writeResult === 'forbidden' ? 'FORBIDDEN_INVENTORY' : 'CONFLICT_INVENTORY');
       }
@@ -5803,7 +5828,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             unitName: 'انبار مرکزی',
           });
           const writeRes = await writeDocCloud('inventory', updated.id, updated as unknown as Record<string, unknown>, false);
-          if (writeRes === 'conflict' || writeRes === 'forbidden') {
+          if (writeRes === 'conflict' || writeRes === 'forbidden' || writeRes === 'storage_failed') {
             failedPoLines += 1;
             continue;
           }
@@ -5857,7 +5882,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             createdItem as unknown as Record<string, unknown>,
             true
           );
-          if (writeRes === 'conflict' || writeRes === 'forbidden') {
+          if (writeRes === 'conflict' || writeRes === 'forbidden' || writeRes === 'storage_failed') {
             failedPoLines += 1;
             continue;
           }
@@ -6014,7 +6039,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const failedIds = new Set<string>();
       for (const item of updatedMap.values()) {
         const writeRes = await writeDocCloud('inventory', item.id, item as unknown as Record<string, unknown>, false);
-        if (writeRes === 'conflict' || writeRes === 'forbidden') {
+        if (writeRes === 'conflict' || writeRes === 'forbidden' || writeRes === 'storage_failed') {
           failedIds.add(item.id);
         }
       }
@@ -6026,7 +6051,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextMovements = [...persistedMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
       setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await idbEnqueueOutbox({
+        await requireQueued({
           id: `invops:trt:${params.treatmentId}`,
           method: 'INVENTORY_OPS',
           payload: { inventoryMovements: nextMovements },
@@ -6040,7 +6065,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           lastSqlSyncTimeRef.current = rev.serverTime;
         } catch (err) {
           if (!(err instanceof SqlForbiddenError)) {
-            await idbEnqueueOutbox({
+            await requireQueued({
               id: `invops:trt:${params.treatmentId}`,
               method: 'INVENTORY_OPS',
               payload: { inventoryMovements: nextMovements },
@@ -6255,25 +6280,31 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const createBackup = useCallback(
     async (label = 'پشتیبان کامل مطب') => {
       const timeStr = getCurrentIranTehranTimeHHMM();
-      const { payloadJson, summaryOverride } = await fetchFullExportJsonWithFallback();
+      const { payloadJson, summaryOverride, source } = await fetchFullExportJsonWithFallback();
+      const snapshot = JSON.parse(payloadJson) as ClinicSnapshotPayload;
       const backup: ClinicBackup = {
         id: genId('bkp'),
         label,
         jalaliDateKey: getTodayJalaliKey(),
         jalaliTime: timeStr,
         createdBy: activeStaff.name,
-        summary:
-          summaryOverride ||
-          `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · ${financials.length} سند مالی`,
+        captureSource: source,
+        summary: source === 'local_state'
+          ? `نسخه محلی محدود · ${snapshot.patients.length} بیمار · برای بازیابی کل مطب معتبر نیست`
+          : summaryOverride || `${snapshot.patients.length} بیمار · ${snapshot.treatments.length} درمان · ${snapshot.financials.length} سند مالی`,
         payloadJson,
       };
-      setBackups((prev) => [backup, ...prev]);
-
-      if (firebaseUser && firebaseUser.emailVerified) {
+      const localStored = await idbWriteBackups(trimBackupsPreservingManual([backup, ...backups], 25));
+      const localVerified = localStored && !!(await idbReadBackups())?.some(
+        entry => entry.id === backup.id && entry.payloadJson === payloadJson
+      );
+      let serverConfirmed = false;
+      if (source === 'server_full' && firebaseUser?.emailVerified) {
         try {
-          await saveSqlBackup(backup);
+          const ack = await saveSqlBackup(backup);
+          serverConfirmed = ack.ok === true && !!ack.revision;
         } catch {
-          // local IndexedDB backup still saved
+          serverConfirmed = false;
         }
         if (HAS_FIRESTORE_DB) {
           try {
@@ -6305,10 +6336,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
       }
-      return backup;
+      const receipt = { ...backup, localVerified, serverConfirmed };
+      if (localVerified || serverConfirmed) setBackups(prev => [receipt, ...prev]);
+      return receipt;
     },
     [
       fetchFullExportJsonWithFallback,
+      backups,
       activeStaff.name,
       totalCloudPatients,
       patients.length,
@@ -6394,9 +6428,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Restore locally + SQL (with automatic pre-restore checkpoint!) + Firestore batch sync
   const restoreFromBackupPayload = useCallback(
     async (payload: ClinicSnapshotPayload) => {
-      if ((payload as unknown as { mode?: string }).mode === 'indexeddb_and_file_offload') {
-        return;
+      const required = ['patients','staff','services','labs','appointments','treatments','labOrders',
+        'implants','financials','inventory','messages','customReminders','archivedPatientsRaw',
+        'patientAttachmentsRaw','patientConsentsRaw','ledgerEntriesRaw','taxInvoicesRaw',
+        'patientIntakesRaw','smsOptOutsRaw','dsarRequestsRaw','storageObjectsRaw','auditHashChainRaw'] as const;
+      if (!payload || !payload.clinicName || !('reminderPrefs' in payload) ||
+          required.some(field => !Array.isArray(payload[field]))) {
+        throw new Error('نسخه ناقص است. برای بازیابی کل مطب، خروجی کامل سرور لازم است.');
       }
+      if (!firebaseUser?.emailVerified || !navigator.onLine) throw new Error('RESTORE_REQUIRES_SERVER');
       await requestTwoStepConfirmation({
         kind: 'update',
         moduleLabel: 'پشتیبان‌گیری و بازیابی مطب',
@@ -6409,7 +6449,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           { label: 'تعداد اسناد مالی', beforeValue: `${toPersianDigits(financials.length)} سند`, afterValue: `${toPersianDigits((payload.financials || []).length)} سند`, isChanged: true },
         ],
       });
+      await assertNoPendingRecoveryWork();
       const preRestoreBackup = await createBackup('پشتیبان خودکار قبل از بازیابی');
+      if (!preRestoreBackup.serverConfirmed || !preRestoreBackup.localVerified) {
+        throw new Error('BACKUP_NOT_CONFIRMED');
+      }
 
       const nextClinicName = payload.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال';
       const nextServices = payload.services || [];
@@ -6427,6 +6471,13 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextInventory = payload.inventory || [];
       const nextMessages = payload.messages || [];
 
+      await assertNoPendingRecoveryWork();
+      const rev = await restoreSqlSnapshot(
+        { ...payload, reminderPrefs: nextPrefs, customReminders: nextCustomReminders },
+        preRestoreBackup
+      );
+      if (rev.ok !== true || !rev.revision) throw new Error('RESTORE_NOT_CONFIRMED');
+      lastSqlRevisionRef.current = rev.revision;
       setClinicName(nextClinicName);
       setServices(nextServices);
       setLabs(nextLabs);
@@ -6443,7 +6494,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setInventory(nextInventory);
       setMessages(nextMessages);
 
-      await idbWriteSnapshot({
+      const localSaved = await idbWriteSnapshot({
         clinicName: nextClinicName,
         services: nextServices,
         labs: nextLabs,
@@ -6459,26 +6510,9 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         messages: nextMessages,
         customReminders: nextCustomReminders,
       });
-
-      if (firebaseUser && firebaseUser.emailVerified) {
-        try {
-          const rev = await restoreSqlSnapshot(
-            { ...payload, reminderPrefs: nextPrefs, customReminders: nextCustomReminders },
-            preRestoreBackup
-          );
-          lastSqlRevisionRef.current = rev.revision;
-        } catch (err) {
-          if (err instanceof SqlForbiddenError || err instanceof SqlConflictError) {
-            showSecurityAlert(err.message);
-            void fetchSqlBootstrap({})
-              .then((freshBoot) => applySqlBootstrap(freshBoot, []))
-              .catch((refreshErr) => {
-                console.warn('[restore] bootstrap resync after conflict failed:', refreshErr instanceof Error ? refreshErr.message : String(refreshErr));
-              });
-            throw err;
-          }
-          console.warn('SQL snapshot restore offline/deferred notice:', err instanceof Error ? err.message : err);
-        }
+      if (!localSaved) {
+        showSecurityAlert('سرور بازیابی شد، اما ذخیره روی دستگاه تأیید نشد. بازیابی را تکرار نکنید.');
+        throw new Error('RESTORED_SERVER_ONLY');
       }
 
       if (
@@ -6518,9 +6552,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 updatedAt: fs.serverTimestamp(),
               });
             });
-            await batch.commit().catch((err) => {
-              console.warn('[restore] firestore batch commit failed:', err instanceof Error ? err.message : String(err));
-            });
+            await batch.commit();
           }
         }
       }
@@ -6646,10 +6678,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const normName = (patientName || '').trim();
       const normPhone = (patientPhone || '').replace(/\s+/g, '');
 
-      const matchedPatient =
-        (patientId ? patientIndexes.byId.get(patientId) : undefined) ||
-        (normName ? patientIndexes.byName.get(normName) : undefined) ||
-        (normPhone ? patientIndexes.byPhone.get(normPhone) : undefined);
+      const matchedPatient = patientId ? patientIndexes.byId.get(patientId) : undefined;
 
       const resolvedId = patientId || matchedPatient?.id;
       const resolvedName = normName || matchedPatient?.fullName.trim() || '';
@@ -6832,7 +6861,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         !firebaseUser.emailVerified ||
         (typeof navigator !== 'undefined' && !navigator.onLine)
       ) {
-        await idbEnqueueOutbox({
+        await requireQueued({
           id: 'catalogs:main',
           method: 'CATALOGS',
           payload: { reminderPrefs: cleanPrefs },
@@ -6847,7 +6876,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await idbEnqueueOutbox({
+          await requireQueued({
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: { reminderPrefs: cleanPrefs },
@@ -6934,7 +6963,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
       }
       const writeResult = await writeDocCloud('reminders', record.id, record as unknown as Record<string, unknown>, isNew);
-      if (writeResult === 'conflict' || writeResult === 'forbidden') {
+      if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setCustomReminders((prev) => prev.filter((r) => r.id !== record.id));
           if (typeof totalCloudReminders === 'number') {
@@ -7048,7 +7077,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setTotalCloudReminders((c) => (typeof c === 'number' ? c + 1 : c));
       }
       const writeRes = await writeDocCloud('reminders', updated.id, updated as unknown as Record<string, unknown>, false);
-      if (writeRes === 'conflict' || writeRes === 'forbidden') {
+      if (writeRes === 'conflict' || writeRes === 'forbidden' || writeRes === 'storage_failed') {
         setCustomReminders((prev) =>
           prev
             .filter((r) => !spawned || r.id !== spawned.id)
@@ -7061,7 +7090,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (spawned) {
         const spawnRes = await writeDocCloud('reminders', spawned.id, spawned as unknown as Record<string, unknown>, true);
-        if (spawnRes === 'conflict' || spawnRes === 'forbidden') {
+        if (spawnRes === 'conflict' || spawnRes === 'forbidden' || spawnRes === 'storage_failed') {
           setCustomReminders((prev) => prev.filter((r) => r.id !== spawned!.id));
           if (typeof totalCloudReminders === 'number') {
             setTotalCloudReminders((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
@@ -7080,9 +7109,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const list: ClinicNotification[] = [];
 
     const findPatientPhone = (patientId?: string, patientName?: string): string => {
-      const found =
-        (patientId ? patientIndexes.byId.get(patientId) : undefined) ||
-        (patientName ? patientIndexes.byName.get(patientName.trim()) : undefined);
+      const found = patientId ? patientIndexes.byId.get(patientId) : undefined;
       return found?.phone || '';
     };
     const labPhoneByName = new Map<string, string>();
@@ -8001,9 +8028,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const daysLeft = diffJalaliDays(today, a.dateKey);
       if (daysLeft < 0 || daysLeft > 2) return;
-      const pat =
-        (a.patientId ? patientIndexes.byId.get(a.patientId) : undefined) ||
-        patientIndexes.byName.get(a.patientName.trim());
+      const pat = a.patientId ? patientIndexes.byId.get(a.patientId) : undefined;
       if (!pat) return;
       const missing: string[] = [];
       if (!pat.nationalId || pat.nationalId.replace(/\D/g, '').length < 8) {
