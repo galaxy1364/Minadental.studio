@@ -12,6 +12,16 @@ jobs:
       TZ: Asia/Tehran
       TEST_SEED: '2627885'
       MINADENTAL_NO_AUTO_START: '1'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: qa_only
+          POSTGRES_DB: md_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d md_qa"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,6 +30,8 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/clinical-integrity.mjs
+      - run: python3 tests/clinical-callbacks.py
+      - run: node tests/clinical-sqlite.mjs
       - name: Install without lifecycle scripts
         run: |
           if test -f package-lock.json; then
@@ -27,7 +39,24 @@ jobs:
           else
             npm install --ignore-scripts --no-audit --no-fund
           fi
+      - name: Test collection and restore in separate disposable databases
+        env:
+          MD_DISPOSABLE_QA: 'yes'
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: '5432'
+          SQL_USER: postgres
+          SQL_PASSWORD: qa_only
+          PGPASSWORD: qa_only
+        run: |
+          set -eu
+          createdb -h 127.0.0.1 -U postgres md_qa_restore
+          for db in md_qa md_qa_restore; do
+            export SQL_DB_NAME="$db"
+            ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/$db"
+            node --import tsx tests/clinical-postgres.mjs
+          done
       - run: npm run typecheck
+        if: success() || failure()
       - name: Domain regressions without production connections
         if: success() || failure()
         run: npm run test:audit
