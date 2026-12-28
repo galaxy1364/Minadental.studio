@@ -1,4 +1,4 @@
-import {
+import type {
   ClinicExpenseCategory,
   FinancialCheckStage,
   FinancialItem,
@@ -32,6 +32,8 @@ interface FinancialPackedMeta {
   guarantorPhone?: string;
   installmentTotalCount?: number;
   installmentPaidCount?: number;
+  lastInstallmentReceiptId?: string;
+  receiptForInstallmentId?: string;
   installmentAmountEach?: number;
   installmentPlanId?: string;
   expenseCategory?: ClinicExpenseCategory;
@@ -93,6 +95,8 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   if (typeof f.installmentAmountEach === 'number') {
     meta.installmentAmountEach = f.installmentAmountEach;
   }
+  if (f.lastInstallmentReceiptId) meta.lastInstallmentReceiptId = f.lastInstallmentReceiptId;
+  if (f.receiptForInstallmentId) meta.receiptForInstallmentId = f.receiptForInstallmentId;
   if (f.installmentPlanId) meta.installmentPlanId = f.installmentPlanId;
   if (f.expenseCategory) meta.expenseCategory = f.expenseCategory;
   if (f.isRecurringExpense) meta.isRecurringExpense = true;
@@ -166,6 +170,8 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     installmentTotalCount: row.installmentTotalCount ?? parsed.installmentTotalCount,
     installmentPaidCount: row.installmentPaidCount ?? parsed.installmentPaidCount,
     installmentAmountEach: row.installmentAmountEach ?? parsed.installmentAmountEach,
+    lastInstallmentReceiptId: row.lastInstallmentReceiptId ?? parsed.lastInstallmentReceiptId,
+    receiptForInstallmentId: row.receiptForInstallmentId ?? parsed.receiptForInstallmentId,
     installmentPlanId: row.installmentPlanId ?? parsed.installmentPlanId,
     expenseCategory: row.expenseCategory ?? parsed.expenseCategory,
     isRecurringExpense: row.isRecurringExpense ?? parsed.isRecurringExpense,
