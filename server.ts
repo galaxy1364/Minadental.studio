@@ -1340,7 +1340,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   });
 
-  app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
+  app.post(['/api/sql/entity', '/api/sql/collect-installment'], requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
 
@@ -1351,6 +1351,11 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
     const entityType = parsed.data.entityType as ClinicEntityType;
     const { record, expectedUpdatedAt } = parsed.data;
+    if (req.path === '/api/sql/collect-installment' &&
+        (entityType !== 'financial' || !record.collectionRequest)) {
+      res.status(400).json({error:'درخواست وصول قسط ناقص است.'});
+      return;
+    }
 
     // Cross-tenant IDOR guard: reject any body attempting to target another clinicId
     if (
