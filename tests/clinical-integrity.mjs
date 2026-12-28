@@ -107,3 +107,35 @@ test('without a stable second ID keep provisional phone guard',()=>{
     assert.equal(rules.isSamePatientIdentity(a,{patientId,patientPhone:'+989000000000'}),true);
   }
 });
+
+import {applyCollection,installmentStep} from '../src/domain/collection.ts';
+import {packFinancialNotesForSql,unpackFinancialItem} from '../src/utils/financialMeta.ts';
+const due={id:'due1',patientId:'p1',kind:'installment',toothPalmer:'UR 6',status:'pending',
+  dueDateKey:'1405-10-07',amount:8000000,installmentPlanId:'plan',installmentTotalCount:6};
+const payment={...due,id:'payment1',kind:'payment',status:'paid'};
+const request={id:due.id,amount:due.amount,paidCount:0,dueDateKey:due.dueDateKey};
+test('collection advances one row only, stale and wrong patient rejected',()=>{
+ const next=applyCollection(due,payment,request);
+ assert.equal(next.status,'paid');
+ assert.equal(due.status,'pending');
+ assert.throws(()=>applyCollection(next,payment,request));
+ for(const patch of [{patientId:'p2'},{toothPalmer:'UL 1'},{amount:0},{amount:5000000},{amount:11000000},{status:'pending'}]){
+  assert.throws(()=>applyCollection(due,{...payment,...patch},request));
+ }
+ assert.equal(unpackFinancialItem({notes:packFinancialNotesForSql(next)}).lastInstallmentReceiptId,payment.id);
+ assert.equal(unpackFinancialItem({notes:packFinancialNotesForSql({receiptForInstallmentId:due.id})}).receiptForInstallmentId,due.id);
+});
+test('legacy schedule carries integer remainder once and rejects repeated step',()=>{
+ let row={...due,installmentPlanId:undefined,amount:48000001,installmentAmountEach:8000000};
+ let total=0;
+ for(let n=0;n<6;n++){
+   const amount=installmentStep(row).amount;
+   const req={...request,amount:row.amount,paidCount:n};
+   const receipt={...payment,id:'step'+n,amount};
+   total+=amount;
+   row=applyCollection(row,receipt,req);
+   assert.throws(()=>applyCollection(row,receipt,req));
+ }
+ assert.equal(total,48000001);
+ assert.equal(row.status,'paid');
+});
