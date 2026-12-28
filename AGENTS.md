@@ -23,3 +23,6 @@
 
 برای ادامهٔ V6 [دستور مهندسی مادر نسخه ۶](./MASTER_ENGINEERING_DIRECTIVE_V6.md)، [تابلوی وظایف](./docs/engineering/V6_TASK_BOARD.md)، [مالکیت فایل‌ها](./docs/engineering/V6_FILE_OWNERSHIP.md)، [گزارش تحویل](./docs/engineering/V6_HANDOFF.md) و [موانع انتشار](./docs/engineering/V6_RELEASE_BLOCKERS.md) نیز بررسی شوند.
 
+برای ادامهٔ V7 [پروتکل نهایی سخت‌سازی نسخه ۷](./MASTER_ENGINEERING_DIRECTIVE_V7.md) نیز بررسی شود.
+
+
