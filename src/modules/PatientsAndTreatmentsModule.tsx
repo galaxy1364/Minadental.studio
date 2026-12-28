@@ -563,8 +563,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       }
       const matchedPat = patients.find(
         (p) =>
-          (payload.patientId && p.id === payload.patientId) ||
-          (payload.patientName && p.fullName.trim() === payload.patientName.trim())
+          Boolean(payload.patientId && p.id === payload.patientId)
       );
       if (matchedPat) {
         setSelectedPatientId(matchedPat.id);
@@ -661,13 +660,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     p: Patient,
     rec: { patientId?: string; patientName?: string; patientPhone?: string }
   ) => {
-    if (rec.patientId && rec.patientId === p.id) return true;
-    const pName = p.fullName.trim();
-    if (pName && rec.patientName && rec.patientName.trim() === pName) return true;
-    const pPhone = toEnglishDigits(p.phone || '').replace(/\D/g, '');
-    const rPhone = toEnglishDigits(rec.patientPhone || '').replace(/\D/g, '');
-    if (pPhone && rPhone && pPhone === rPhone) return true;
-    return false;
+    return Boolean(p.id && rec.patientId === p.id);
   };
 
   const activeWorkflowCount =
