@@ -5469,7 +5469,11 @@ export async function listRemindersPageSql(opts?: {
   const cDue = (opts?.cursorDueDateKey || '').trim();
   const cId = (opts?.cursorId || '').trim();
 
-  const filters = [eq(clinicReminders.clinicId, CLINIC_ID), eq(clinicReminders.done, doneFlag)];
+  const filters = [
+    eq(clinicReminders.clinicId, CLINIC_ID),
+    isNull(clinicReminders.archivedAt),
+    eq(clinicReminders.done, doneFlag),
+  ];
   if (category && category !== 'all') {
     filters.push(eq(clinicReminders.category, category));
   }
@@ -5522,7 +5526,7 @@ export async function searchRemindersSql(term: string, limit = 50): Promise<Cust
   const rows = await db
     .select()
     .from(clinicReminders)
-    .where(and(eq(clinicReminders.clinicId, CLINIC_ID), or(...matchClauses)))
+    .where(and(eq(clinicReminders.clinicId, CLINIC_ID), isNull(clinicReminders.archivedAt), or(...matchClauses)))
     .orderBy(asc(clinicReminders.done), asc(clinicReminders.dueDateKey))
     .limit(safeLimit);
   return rows.map(mapReminderRow);
@@ -5547,7 +5551,7 @@ export async function getRemindersSummarySql(todayJalaliKey: string): Promise<{
       total: sql<number>`count(*)::int`,
     })
     .from(clinicReminders)
-    .where(eq(clinicReminders.clinicId, CLINIC_ID))
+    .where(and(eq(clinicReminders.clinicId, CLINIC_ID), isNull(clinicReminders.archivedAt)))
     .groupBy(clinicReminders.done);
 
   let totalActive = 0;
@@ -5579,6 +5583,7 @@ export async function listDueActiveRemindersSql(maxDueDateKey: string, limit = 2
     .where(
       and(
         eq(clinicReminders.clinicId, CLINIC_ID),
+        isNull(clinicReminders.archivedAt),
         eq(clinicReminders.done, false),
         lte(clinicReminders.dueDateKey, maxDueDateKey)
       )
@@ -5836,7 +5841,7 @@ export async function getAppointmentsByDateSql(dateKey: string): Promise<Appoint
   const rows = await db
     .select()
     .from(appointments)
-    .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, dateKey)))
+    .where(and(eq(appointments.clinicId, CLINIC_ID), isNull(appointments.archivedAt), eq(appointments.dateKey, dateKey)))
     .orderBy(asc(appointments.time));
   return rows as unknown as Appointment[];
 }
@@ -5855,8 +5860,8 @@ export async function findFinancialDuplicatesSql(params: {
     .from(financialItems)
     .where(
       checks.length > 0
-        ? and(eq(financialItems.clinicId, CLINIC_ID), or(...checks))
-        : eq(financialItems.clinicId, CLINIC_ID)
+        ? and(eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt), or(...checks))
+        : and(eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt))
     )
     .orderBy(desc(financialItems.updatedAt))
     .limit(50);
@@ -5893,9 +5898,10 @@ export async function listTreatmentsPageSql(opts: {
   const whereClause = validCursor
     ? and(
         eq(treatments.clinicId, CLINIC_ID),
+        isNull(treatments.archivedAt),
         sql`(${treatments.updatedAt}, ${treatments.id}) < (${validCursor.tsText}::timestamp, ${validCursor.id})`
       )
-    : eq(treatments.clinicId, CLINIC_ID);
+    : and(eq(treatments.clinicId, CLINIC_ID), isNull(treatments.archivedAt));
 
   const rows = await db
     .select({
@@ -5939,7 +5945,7 @@ export async function searchTreatmentsSql(term: string, limit = 80): Promise<Tre
   const rows = await db
     .select()
     .from(treatments)
-    .where(and(eq(treatments.clinicId, CLINIC_ID), or(...matchClauses)))
+    .where(and(eq(treatments.clinicId, CLINIC_ID), isNull(treatments.archivedAt), or(...matchClauses)))
     .orderBy(desc(treatments.updatedAt))
     .limit(safeLimit);
   return rows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
@@ -5960,7 +5966,7 @@ export async function listFinancialsPageSql(opts: {
   const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
   const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
 
-  const conds = [eq(financialItems.clinicId, CLINIC_ID)];
+  const conds = [eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt)];
   if (opts.kind && opts.kind !== 'all') {
     conds.push(eq(financialItems.kind, opts.kind));
   }
@@ -6015,7 +6021,7 @@ export async function searchFinancialsSql(term: string, limit = 80): Promise<Fin
   const rows = await db
     .select()
     .from(financialItems)
-    .where(and(eq(financialItems.clinicId, CLINIC_ID), or(...matchClauses)))
+    .where(and(eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt), or(...matchClauses)))
     .orderBy(desc(financialItems.updatedAt))
     .limit(safeLimit);
   return rows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));

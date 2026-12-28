@@ -900,11 +900,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   setImpPatientSnapshot(snap);
                   const latest = id
                     ? treatments
-                        .filter(
-                          (t) =>
-                            t.patientId === id ||
-                            (snap && t.patientName.trim() === snap.fullName.trim())
-                        )
+                        .filter((t) => Boolean(t.patientId) && t.patientId === id)
                         .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0]
                     : undefined;
                   if (latest?.toothPalmer && !impTooth) setImpTooth(latest.toothPalmer);
