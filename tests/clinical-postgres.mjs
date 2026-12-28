@@ -1,12 +1,13 @@
-// Only on a disposable GitHub runner with a fresh PostgreSQL service.
+// Only on a disposable runner with a fresh PostgreSQL service.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const env=process.env;
-assert.equal(env.GITHUB_ACTIONS,'true');
+const local=env.MD_LOCAL_PG==='temporary';
+if(!local) assert.equal(env.GITHUB_ACTIONS,'true');
 assert.equal(env.MD_DISPOSABLE_QA,'yes');
 assert.equal(env.SQL_HOST,'127.0.0.1');
-assert.equal(env.SQL_PORT,'5432');
+assert.equal(env.SQL_PORT,local?'55447':'5432');
 assert.equal(env.SQL_USER,'postgres');
 assert.equal(env.SQL_PASSWORD,'qa_only');
 assert.ok(['md_qa','md_qa_restore'].includes(env.SQL_DB_NAME));
@@ -27,11 +28,23 @@ const state=async()=>({
 });
 try {
   assert.deepEqual(await rows('select current_database() as name'),[{name:env.SQL_DB_NAME}]);
+  assert.equal((await rows("select indexname from pg_indexes where schemaname='public' and indexname like '%_trgm_idx'")).length,7);
   assert.deepEqual(await rows('select clinic_id from clinics'),[]);
   assert.deepEqual(await state(),{items:[],ledger:[]});
   await pool.query("insert into clinics(clinic_id,clinic_name,owner_email) values($1,'QA','qa@example.invalid')",[CLINIC_ID]);
   if(env.SQL_DB_NAME==='md_qa'){
-    await save({...due});
+    const people=[1,2].map(n=>({id:'p'+n,fullName:'آزمون بیمار '+n,phone:'0900000000'+n,fileNumber:String(1050+n)}));
+    for(const record of people) await upsertEntitySql({...actor,entityType:'patient',record});
+    const book=(person,time)=>upsertEntitySql({...actor,entityType:'appointment',record:{
+      id:'apt-'+person.id,patientId:person.id,patientName:person.fullName,patientPhone:person.phone,
+      dateKey:due.dueDateKey,time,doctorName:'پزشک آزمون',unitName:'یونیت اول',durationMin:45,status:'scheduled'}});
+    const bookings=await Promise.allSettled(people.map(person=>book(person,'09:00')));
+    assert.equal(bookings.filter(x=>x.status==='fulfilled').length,1);
+    const loser=bookings.findIndex(x=>x.status==='rejected');
+    assert.match(String(bookings[loser].reason),/CONFLICT_(DOCTOR|UNIT)_OVERLAP/);
+    await book(people[loser],'09:45');
+    console.log('two patients, competing booking and adjacent booking passed');
+    await save({...due,patientName:people[0].fullName});
     const start=await state();
     assert.equal(start.items.length,1);
     assert.equal(start.items[0].status,'pending');
@@ -59,17 +72,63 @@ try {
     const expected=await state();
     const payload=await snapshot();
     assert.ok(hasRestoreCollections(payload));
+    assert.equal(payload.patients.length,2);
+    assert.equal(payload.appointments.length,2);
     writeFileSync(file,JSON.stringify({payload,expected}),{flag:'wx',mode:0o600});
   } else {
     const {payload,expected}=JSON.parse(readFileSync(file,'utf8'));
     const preRestoreBackup={id:'qa-checkpoint',label:'qa',jalaliDateKey:due.dueDateKey,
       jalaliTime:'09:00',summary:'QA',createdBy:'qa',payloadJson:JSON.stringify(await snapshot())};
+    const broken=structuredClone(payload);
+    broken.ledgerEntriesRaw.pop();
+    await assert.rejects(()=>restoreSnapshotSql({...actor,payload:broken,preRestoreBackup}),
+      err=>err.cause?.message==='UNBALANCED_RESTORE_LEDGER');
+    assert.deepEqual(await state(),{items:[],ledger:[]});
+    assert.equal((await snapshot()).patients.length,0);
+    console.log('unbalanced restore rolled back before import');
+    await restoreSnapshotSql({...actor,payload,preRestoreBackup});
+    const restored=await snapshot();
+    const links=data=>data.appointments.map(a=>[a.id,a.patientId,a.dateKey,a.time,a.durationMin,
+      data.patients.find(p=>p.id===a.patientId)?.fileNumber]).sort();
+    assert.deepEqual(links(restored),links(payload));
+    assert.equal(restored.patients.length,2);
+    console.log('patient and booking links restored');
+    assert.deepEqual(await state(),expected);
     await restoreSnapshotSql({...actor,payload,preRestoreBackup});
     assert.deepEqual(await state(),expected);
+    for (const mode of ['conflict','duplicate','invalid','amount']) {
+      const bad=structuredClone(payload);
+      bad.financials[0].amount=123;
+      const first=bad.ledgerEntriesRaw[0];
+      if(mode==='conflict') first.description='different';
+      if(mode==='duplicate') bad.ledgerEntriesRaw.push(first);
+      if(mode==='invalid') delete first.id;
+      if(mode==='amount') delete first.debitRial;
+      await assert.rejects(()=>restoreSnapshotSql({...actor,payload:bad,preRestoreBackup}),
+        err=>err.cause?.message===(mode==='conflict'?'RESTORE_LEDGER_CONFLICT':'INVALID_RESTORE_LEDGER_ROW'));
+      assert.deepEqual(await state(),expected);
+    }
+    console.log('repeat restore and rollback on ledger conflict, duplicate or missing ID passed');
     await save({...due,id:'i2',installmentPlanId:'plan2'});
     await save({...due,id:'r3',kind:'payment',status:'paid',installmentPlanId:undefined,
       collectionRequest:{id:'i2',paidCount:0,amount:due.amount,dueDateKey:due.dueDateKey}});
     assert.equal((await state()).ledger.length,4);
+    for(let n=0;n<20;n++){
+      const id='multi'+n;
+      await save({...due,id,installmentPlanId:id});
+      const collect=suffix=>save({...due,id:id+suffix,kind:'payment',status:'paid',installmentPlanId:undefined,
+        collectionRequest:{id,paidCount:0,amount:due.amount,dueDateKey:due.dueDateKey}});
+      const [race,view]=await Promise.all([Promise.allSettled([collect('a'),collect('b')]),snapshot()]);
+      assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+      const paid=view.financials.find(x=>x.id===id).status==='paid';
+      const matches=x=>x===id+'a'||x===id+'b';
+      assert.equal(view.financials.filter(x=>matches(x.id)).length,paid?1:0);
+      assert.equal(view.ledgerEntriesRaw.filter(x=>matches(x.financialItemId)).length,paid?2:0);
+    }
+    const final=await state();
+    assert.equal(final.ledger.length,44);
+    assert.equal(final.items.filter(x=>x.kind==='payment').length,22);
+    console.log('20 concurrent payment races with snapshots passed');
   }
   console.log('Passed',env.SQL_DB_NAME);
 } finally {await pool.end()}
