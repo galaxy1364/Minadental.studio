@@ -2,6 +2,9 @@
 
 > هنگام دریافت **«ادامه»** یا **«فاز بعد»**، ابتدا `AGENTS.md`، `MASTER_ENGINEERING_DIRECTIVE.md`، `MASTER_ENGINEERING_DIRECTIVE_V3.md` و سپس این فایل را بخوان.
 
+## شاخهٔ آزمایشی، ۲۰۲۶-۱۲-۲۸، دور دوم
+وضعیت انتشار RED است. [شواهد دور دوم](./QA-2627885.md) و BUG-QA-2627-D تا F را بخوانید. آزمون محلی SQLite موفق بود. ابتدا اجرای گردش PostgreSQL، مقایسهٔ دفتر و ثبت پس از بازیابی را بررسی کنید. آزمون مستقل دو دستگاه و تأیید انسانی باقی است. تغییری در دادهٔ مطب انجام نشد.
+
 ## آخرین نقطه توقف (2026-12-28 — دور ۳: ثبت V3 + تکمیل UI رمزنگاری Drive + سخت‌سازی OCC + ۲۰٬۰۰۰ ترکیب M01)
 - **تکمیل‌شده در این نوبت:**
   - ثبت دائمی `MASTER_ENGINEERING_DIRECTIVE_V3.md`، `AGENTS.md`، `docs/engineering/REQUIREMENTS_REGISTRY.md` و `docs/engineering/WORLD_STANDARDS_AUDIT.md` (بر پایه جست‌وجوی واقعی منابع Apple HIG، iOS 27 / Xcode 27، WCAG 2.2، Material Design 3، OWASP ASVS 5.0).
