@@ -1,0 +1,23 @@
+{
+  "appName": "مینادنتال",
+  "mood": "happy",
+  "iconUrl": "tooth-happy-192x192.png",
+  "badgeUrl": "tooth-badge-96x96.png",
+  "themeColorHex": "#10B981",
+  "headline": "برنامه کلینیک مرتب و آماده",
+  "subtitle": "همگام‌سازی خودکار وضعیت مطب",
+  "overdueCount": 0,
+  "overdueCountFa": "۰",
+  "inProgressCount": 0,
+  "inProgressCountFa": "۰",
+  "completedCount": 0,
+  "completedCountFa": "۰",
+  "todayAppointmentsCount": 0,
+  "todayAppointmentsCountFa": "۰",
+  "nextAppointmentText": "یونیت‌ها آماده پذیرش",
+  "openFinancialsCount": 0,
+  "openFinancialsTotalText": "۰ تومان",
+  "activeLabsCount": 0,
+  "activeImplantsCount": 0,
+  "progressPercent": 100
+}
