@@ -863,10 +863,24 @@ export function computeDoctorSharesReport(params: {
     }
   }
 
+  const explicitOwnerDocs = docs.filter((d) => d.shareModel === 'owner_full');
+  const equityOwnerDocs =
+    explicitOwnerDocs.length > 0
+      ? explicitOwnerDocs
+      : docs.filter(
+          (d) =>
+            d.role === 'admin' &&
+            d.shareModel !== 'net_half' &&
+            d.shareModel !== 'percent' &&
+            d.shareModel !== 'fixed'
+        );
+
   return docs.map((doc) => {
     const docNameTrim = doc.name.trim();
     const docNameNorm = normalizePersianTextPure(docNameTrim);
-    const isOwnerDoc = doc.shareModel === 'owner_full' || doc.role === 'admin';
+    const ownerIdx = equityOwnerDocs.findIndex((d) => d.id === doc.id);
+    const isOwnerDoc = ownerIdx >= 0;
+    const ownerCount = equityOwnerDocs.length;
 
     const byIdList = trtsByDocId.get(doc.id) ?? [];
     const byNameList = trtsByDocName.get(docNameNorm) ?? [];
@@ -942,7 +956,7 @@ export function computeDoctorSharesReport(params: {
     const trtNet = Math.max(0, Math.round(trtGross - trtLabTotal - materials - other));
 
     let trtDoctorShare = 0;
-    if (doc.shareModel === 'owner_full') {
+    if (doc.shareModel === 'owner_full' || (isOwnerDoc && !doc.shareModel)) {
       trtDoctorShare = trtNet;
     } else if (doc.shareModel === 'net_half') {
       trtDoctorShare = Math.round(trtNet / 2);
@@ -985,8 +999,15 @@ export function computeDoctorSharesReport(params: {
       }
     }
 
-    const ownerFixtureCostBorne = isOwnerDoc ? totalPeriodOwnerFixtureCostBorne : 0;
-    const ownerShareFromAssociateImplants = isOwnerDoc ? totalClinicUnallocatedRemainder : 0;
+    const splitOwnerAmount = (totalAmount: number): number => {
+      if (!isOwnerDoc || ownerCount <= 0 || totalAmount <= 0) return 0;
+      const base = Math.floor(totalAmount / ownerCount);
+      const rem = totalAmount - base * ownerCount;
+      return base + (ownerIdx < rem ? 1 : 0);
+    };
+
+    const ownerFixtureCostBorne = splitOwnerAmount(totalPeriodOwnerFixtureCostBorne);
+    const ownerShareFromAssociateImplants = splitOwnerAmount(totalClinicUnallocatedRemainder);
 
     const completedCount = completedTrts.length + performedCount;
     const inProgressCount = inProgressTrts.length + pendingCount;
@@ -1431,6 +1452,15 @@ export function computeClinicPnLReport(params: {
     arr.push(f);
   }
 
+  const hasExplicitOwnerFullInStaff = staff.some((s) => s.shareModel === 'owner_full');
+  const isEquityOwnerRow = (d: StaffMember): boolean => {
+    if (d.shareModel === 'owner_full') return true;
+    if (d.shareModel === 'net_half' || d.shareModel === 'percent' || d.shareModel === 'fixed') {
+      return false;
+    }
+    return !hasExplicitOwnerFullInStaff && d.role === 'admin';
+  };
+
   const associateDoctorShares = monthsToSum.reduce((total, m) => {
     const rows = computeDoctorSharesReport({
       staff,
@@ -1445,7 +1475,7 @@ export function computeClinicPnLReport(params: {
     return (
       total +
       rows
-        .filter((r) => r.doc.role !== 'admin' && r.doc.shareModel !== 'owner_full')
+        .filter((r) => !isEquityOwnerRow(r.doc))
         .reduce((s, r) => s + r.doctorShare, 0)
     );
   }, 0);
@@ -2057,8 +2087,18 @@ export function computeTreatmentProfitabilityReport(params: {
   const findDoctor = (name: string, id?: string): StaffMember | undefined =>
     (id ? staffById.get(id) : undefined) || staffByName.get(name.trim());
 
+  const hasOwnerFullStaff = staff.some((s) => s.shareModel === 'owner_full');
   const calcDoctorShare = (doc: StaffMember | undefined, revenue: number, labCost: number): number => {
-    if (!doc || doc.role === 'admin' || doc.shareModel === 'owner_full') return 0;
+    if (!doc || doc.shareModel === 'owner_full') return 0;
+    if (
+      !hasOwnerFullStaff &&
+      doc.role === 'admin' &&
+      doc.shareModel !== 'net_half' &&
+      doc.shareModel !== 'percent' &&
+      doc.shareModel !== 'fixed'
+    ) {
+      return 0;
+    }
     if (doc.shareModel === 'fixed') return Math.max(0, doc.fixedSurgeryFee || 0);
     if (doc.shareModel === 'percent') {
       return Math.round(Math.max(0, revenue - labCost) * ((doc.sharePercent || 0) / 100));

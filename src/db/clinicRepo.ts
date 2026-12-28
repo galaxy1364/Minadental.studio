@@ -795,6 +795,7 @@ export async function getClinicBootstrapSql(opts: {
               .where(
                 and(
                   eq(financialItems.clinicId, CLINIC_ID),
+                  isNull(financialItems.archivedAt),
                   inArray(financialItems.status, ['pending', 'bounced'])
                 )
               );
@@ -806,7 +807,7 @@ export async function getClinicBootstrapSql(opts: {
             const rows = await db
               .select({ count: sql<number>`count(*)::int` })
               .from(clinicReminders)
-              .where(eq(clinicReminders.clinicId, CLINIC_ID));
+              .where(and(eq(clinicReminders.clinicId, CLINIC_ID), isNull(clinicReminders.archivedAt)));
             return rows[0]?.count ?? 0;
           }),
       db
@@ -814,8 +815,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(appointments)
         .where(
           validSince
-            ? and(eq(appointments.clinicId, CLINIC_ID), gt(appointments.updatedAt, validSince))
-            : eq(appointments.clinicId, CLINIC_ID)
+            ? and(
+                eq(appointments.clinicId, CLINIC_ID),
+                isNull(appointments.archivedAt),
+                gt(appointments.updatedAt, validSince)
+              )
+            : and(eq(appointments.clinicId, CLINIC_ID), isNull(appointments.archivedAt))
         )
         .orderBy(desc(appointments.updatedAt))
         .limit(validSince ? 1000 : 3000),
@@ -824,8 +829,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(treatments)
         .where(
           validSince
-            ? and(eq(treatments.clinicId, CLINIC_ID), gt(treatments.updatedAt, validSince))
-            : eq(treatments.clinicId, CLINIC_ID)
+            ? and(
+                eq(treatments.clinicId, CLINIC_ID),
+                isNull(treatments.archivedAt),
+                gt(treatments.updatedAt, validSince)
+              )
+            : and(eq(treatments.clinicId, CLINIC_ID), isNull(treatments.archivedAt))
         )
         .orderBy(desc(treatments.updatedAt))
         .limit(validSince ? 1000 : 5000),
@@ -834,8 +843,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(labOrders)
         .where(
           validSince
-            ? and(eq(labOrders.clinicId, CLINIC_ID), gt(labOrders.updatedAt, validSince))
-            : eq(labOrders.clinicId, CLINIC_ID)
+            ? and(
+                eq(labOrders.clinicId, CLINIC_ID),
+                isNull(labOrders.archivedAt),
+                gt(labOrders.updatedAt, validSince)
+              )
+            : and(eq(labOrders.clinicId, CLINIC_ID), isNull(labOrders.archivedAt))
         )
         .orderBy(desc(labOrders.updatedAt))
         .limit(validSince ? 1000 : 3000),
@@ -844,8 +857,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(implantCases)
         .where(
           validSince
-            ? and(eq(implantCases.clinicId, CLINIC_ID), gt(implantCases.updatedAt, validSince))
-            : eq(implantCases.clinicId, CLINIC_ID)
+            ? and(
+                eq(implantCases.clinicId, CLINIC_ID),
+                isNull(implantCases.archivedAt),
+                gt(implantCases.updatedAt, validSince)
+              )
+            : and(eq(implantCases.clinicId, CLINIC_ID), isNull(implantCases.archivedAt))
         )
         .orderBy(desc(implantCases.updatedAt))
         .limit(validSince ? 1000 : 3000),
@@ -854,8 +871,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(financialItems)
         .where(
           validSince
-            ? and(eq(financialItems.clinicId, CLINIC_ID), gt(financialItems.updatedAt, validSince))
-            : eq(financialItems.clinicId, CLINIC_ID)
+            ? and(
+                eq(financialItems.clinicId, CLINIC_ID),
+                isNull(financialItems.archivedAt),
+                gt(financialItems.updatedAt, validSince)
+              )
+            : and(eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt))
         )
         .orderBy(desc(financialItems.updatedAt))
         .limit(validSince ? 1000 : 5000),
@@ -868,6 +889,7 @@ export async function getClinicBootstrapSql(opts: {
             .where(
               and(
                 eq(financialItems.clinicId, CLINIC_ID),
+                isNull(financialItems.archivedAt),
                 inArray(financialItems.status, ['pending', 'bounced'])
               )
             )
@@ -878,8 +900,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(inventoryItems)
         .where(
           validSince
-            ? and(eq(inventoryItems.clinicId, CLINIC_ID), gt(inventoryItems.updatedAt, validSince))
-            : eq(inventoryItems.clinicId, CLINIC_ID)
+            ? and(
+                eq(inventoryItems.clinicId, CLINIC_ID),
+                isNull(inventoryItems.archivedAt),
+                gt(inventoryItems.updatedAt, validSince)
+              )
+            : and(eq(inventoryItems.clinicId, CLINIC_ID), isNull(inventoryItems.archivedAt))
         )
         .orderBy(desc(inventoryItems.updatedAt))
         .limit(validSince ? 500 : 1500),
@@ -888,8 +914,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(clinicMessages)
         .where(
           validSince
-            ? and(eq(clinicMessages.clinicId, CLINIC_ID), gt(clinicMessages.updatedAt, validSince))
-            : eq(clinicMessages.clinicId, CLINIC_ID)
+            ? and(
+                eq(clinicMessages.clinicId, CLINIC_ID),
+                isNull(clinicMessages.archivedAt),
+                gt(clinicMessages.updatedAt, validSince)
+              )
+            : and(eq(clinicMessages.clinicId, CLINIC_ID), isNull(clinicMessages.archivedAt))
         )
         .orderBy(desc(clinicMessages.updatedAt))
         .limit(validSince ? 500 : 1000),
@@ -898,8 +928,12 @@ export async function getClinicBootstrapSql(opts: {
         .from(clinicReminders)
         .where(
           validSince
-            ? and(eq(clinicReminders.clinicId, CLINIC_ID), gt(clinicReminders.updatedAt, validSince))
-            : eq(clinicReminders.clinicId, CLINIC_ID)
+            ? and(
+                eq(clinicReminders.clinicId, CLINIC_ID),
+                isNull(clinicReminders.archivedAt),
+                gt(clinicReminders.updatedAt, validSince)
+              )
+            : and(eq(clinicReminders.clinicId, CLINIC_ID), isNull(clinicReminders.archivedAt))
         )
         .orderBy(asc(clinicReminders.done), asc(clinicReminders.dueDateKey), desc(clinicReminders.updatedAt))
         .limit(validSince ? 1000 : 1000),
@@ -919,7 +953,7 @@ export async function getClinicBootstrapSql(opts: {
             .where(
               and(
                 eq(auditLogs.clinicId, CLINIC_ID),
-                inArray(auditLogs.action, ['DELETE', 'ARCHIVE_PATIENT']),
+                inArray(auditLogs.action, ['DELETE', 'SOFT_DELETE', 'ARCHIVE_PATIENT']),
                 gt(auditLogs.createdAt, validSince)
               )
             )
@@ -1352,38 +1386,38 @@ export async function getPatientDossierSql(patientId: string) {
     db
       .select()
       .from(appointments)
-      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.patientId, cleanId)))
+      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.patientId, cleanId), isNull(appointments.archivedAt)))
       .orderBy(desc(appointments.dateKey), desc(appointments.updatedAt))
       .limit(200),
     db
       .select()
       .from(treatments)
-      .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId)))
+      .where(and(eq(treatments.clinicId, CLINIC_ID), eq(treatments.patientId, cleanId), isNull(treatments.archivedAt)))
       .orderBy(desc(treatments.dateKey), desc(treatments.updatedAt))
       .limit(300),
     db
       .select()
       .from(financialItems)
-      .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId)))
+      .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.patientId, cleanId), isNull(financialItems.archivedAt)))
       .orderBy(desc(financialItems.dueDateKey), desc(financialItems.updatedAt))
       .limit(300),
     db
       .select()
       .from(labOrders)
-      .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.patientId, cleanId)))
+      .where(and(eq(labOrders.clinicId, CLINIC_ID), eq(labOrders.patientId, cleanId), isNull(labOrders.archivedAt)))
       .orderBy(desc(labOrders.dueDateKey), desc(labOrders.updatedAt))
       .limit(150),
     db
       .select()
       .from(implantCases)
-      .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId)))
+      .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId), isNull(implantCases.archivedAt)))
       .orderBy(desc(implantCases.updatedAt))
       .limit(100),
     patRow.phone
       ? db
           .select()
           .from(clinicMessages)
-          .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone)))
+          .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone), isNull(clinicMessages.archivedAt)))
           .orderBy(desc(clinicMessages.updatedAt))
           .limit(100)
       : Promise.resolve([]),
@@ -1476,22 +1510,22 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
     db
       .select()
       .from(treatments)
-      .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.patientId, ids)))
+      .where(and(eq(treatments.clinicId, CLINIC_ID), inArray(treatments.patientId, ids), isNull(treatments.archivedAt)))
       .limit(300),
     db
       .select()
       .from(implantCases)
-      .where(and(eq(implantCases.clinicId, CLINIC_ID), inArray(implantCases.patientId, ids)))
+      .where(and(eq(implantCases.clinicId, CLINIC_ID), inArray(implantCases.patientId, ids), isNull(implantCases.archivedAt)))
       .limit(150),
     db
       .select()
       .from(financialItems)
-      .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.patientId, ids)))
+      .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.patientId, ids), isNull(financialItems.archivedAt)))
       .limit(400),
     db
       .select()
       .from(appointments)
-      .where(and(eq(appointments.clinicId, CLINIC_ID), inArray(appointments.patientId, ids)))
+      .where(and(eq(appointments.clinicId, CLINIC_ID), inArray(appointments.patientId, ids), isNull(appointments.archivedAt)))
       .orderBy(desc(appointments.dateKey), desc(appointments.time))
       .limit(30),
   ]);
@@ -1806,7 +1840,7 @@ export async function upsertEntitySql(params: {
         const prevApt = await tx
           .select({ status: appointments.status })
           .from(appointments)
-          .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, String(a.id))))
+          .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.id, String(a.id)), isNull(appointments.archivedAt)))
           .limit(1);
         const aptFsm = validateStateTransition('appointment', prevApt[0]?.status, statusVal, {
           allowAdminOverride: adminActor,
@@ -1840,7 +1874,7 @@ export async function upsertEntitySql(params: {
           const sameDayRows = await tx
             .select()
             .from(appointments)
-            .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, dateKey)));
+            .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, dateKey), isNull(appointments.archivedAt)));
           const ruleCheck = checkAppointmentDomainRules(
             {
               id: String(a.id),
@@ -1927,6 +1961,7 @@ export async function upsertEntitySql(params: {
               status: aptPayload.status,
               reminderDaysBefore: aptPayload.reminderDaysBefore,
               notes: aptPayload.notes,
+              archivedAt: null,
               updatedAt: aptPayload.updatedAt,
             },
           });
@@ -1997,16 +2032,17 @@ export async function upsertEntitySql(params: {
               status: trtPayload.status,
               priceLocked: trtPayload.priceLocked,
               notes: trtPayload.notes,
+              archivedAt: null,
               updatedAt: trtPayload.updatedAt,
             },
           });
 
         const prevEffectiveTrt =
-          existing && existing.status !== 'cancelled'
+          existing && !existing.archivedAt && existing.status !== 'cancelled' && existing.status !== 'planned'
             ? BigInt(Math.round(Number(existing.finalPrice || 0)))
             : 0n;
         const nextEffectiveTrt =
-          trtPayload.status !== 'cancelled'
+          trtPayload.status !== 'cancelled' && trtPayload.status !== 'planned'
             ? BigInt(Math.round(Number(trtPayload.finalPrice || 0)))
             : 0n;
         const trtDelta = nextEffectiveTrt - prevEffectiveTrt;

@@ -429,9 +429,13 @@ function runRealUserDataClinicalE2ETests() {
     'Bottom dock, curved tiles, and opened module headers must share unified ClinicModuleIcon and section theme colors'
   );
   assert.ok(
-    curvedTileSrc.includes('Exact RTL Layout: Title+Subtitle (Top-Right)') &&
-      curvedTileSrc.includes('Frameless Enlarged Module Icon'),
-    'CurvedModuleTile must render RTL Title+Subtitle top-right, counts top-left, and frameless icon bottom-right'
+    curvedTileSrc.includes('text-right') &&
+      curvedTileSrc.includes('theme.title') &&
+      curvedTileSrc.includes('theme.subtitle') &&
+      curvedTileSrc.includes('badgeCount') &&
+      curvedTileSrc.includes('tabular-nums') &&
+      curvedTileSrc.includes('{icon}'),
+    'CurvedModuleTile must render RTL title/subtitle, tabular badge count, and themed icon'
   );
   assert.ok(
     serverSource.includes('/api/sql/events') &&
