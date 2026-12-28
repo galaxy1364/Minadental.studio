@@ -1,3 +1,4 @@
+import { installmentStep } from '../domain/collection';
 import { resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
@@ -2013,11 +2014,6 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     installmentPayLockRef.current = true;
     try {
       if (f.installmentPlanId) {
-        await upsertFinancial({
-          ...f,
-          installmentPaidCount: 1,
-          status: 'paid',
-        });
         const createdPay = await upsertFinancial(
           {
             patientId: f.patientId,
@@ -2036,7 +2032,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             reminderDaysBefore: 0,
             notes: `وصول قسط سررسید ${formatJalaliDisplay(f.dueDateKey)} (${PAYMENT_METHOD_LABELS[payMethod]})`,
           },
-          { skipConfirmation: true }
+          { collect: f }
         );
         await syncClearedFinancialToImplant(f, f.amount, createdPay.id, createdPay.paymentMethod);
         setFeedback('درخواست ثبت قسط انجام شد. وضعیت همگام‌سازی سند را بررسی کنید.');
@@ -2045,19 +2041,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
       const totalCount = Math.max(1, f.installmentTotalCount ?? 1);
       const paidCount = Math.min(totalCount, f.installmentPaidCount ?? 0);
-      const remBefore = getInstallmentRemainingAmount(f);
-      const nextPaid = Math.min(totalCount, paidCount + 1);
-      const stepAmount = Math.min(
-        remBefore,
-        f.installmentAmountEach ?? Math.round(remBefore / Math.max(1, totalCount - paidCount))
-      );
-      const isCompleted = nextPaid >= totalCount || remBefore - stepAmount <= 0;
-      await upsertFinancial({
-        ...f,
-        installmentTotalCount: totalCount,
-        installmentPaidCount: nextPaid,
-        status: isCompleted ? 'paid' : 'pending',
-      });
+      const nextPaid = paidCount + 1;
+      const stepAmount = installmentStep(f).amount;
       const createdPay = await upsertFinancial(
         {
           patientId: f.patientId,
@@ -2076,12 +2061,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           reminderDaysBefore: 0,
           notes: `وصول قسط ${f.title} (${PAYMENT_METHOD_LABELS[payMethod]})`,
         },
-        { skipConfirmation: true }
+        { collect: f }
       );
       await syncClearedFinancialToImplant(f, stepAmount, createdPay.id, createdPay.paymentMethod);
       setFeedback('درخواست ثبت قسط انجام شد. وضعیت همگام‌سازی سند را بررسی کنید.');
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+      if (err instanceof Error && err.message === 'COLLECTION_PENDING') {
+        setErrorFeedback('درخواست در صف است. برای تأیید وصول منتظر همگام‌سازی بمانید.');
+      } else if (!(err instanceof Error && err.message === 'CANCELLED')) {
         setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
       }
     } finally {
