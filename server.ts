@@ -5237,8 +5237,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
         } else {
           for (const item of unsent) {
             const ok = await sendWebPushToDevice(device, {
-              title: `مینادنتال · ${item.title}`,
-              body: item.subtitle,
+              title: 'مینادنتال · یادآوری مطب',
+              body: 'برای دیدن جزئیات، برنامه را باز کنید.',
               tag: `minadental-srv-${item.id}`,
               url: `./?module=${item.targetModule || 'reminders'}`,
               mood: item.daysLeft < 0 || item.urgency === 'urgent' ? 'crying' : 'surprised',
