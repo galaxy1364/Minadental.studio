@@ -443,7 +443,12 @@ function findStaffForDoctor(docName: string, safeStaff: StaffMember[]): StaffMem
 }
 
 function isOwnerStaffMember(member: StaffMember | undefined): boolean {
-  return !member || member.shareModel === 'owner_full' || member.role === 'admin';
+  if (!member) return false;
+  if (member.shareModel === 'owner_full') return true;
+  if (member.shareModel === 'net_half' || member.shareModel === 'percent' || member.shareModel === 'fixed') {
+    return false;
+  }
+  return member.role === 'admin';
 }
 
 export function computeSingleImplantItemShare(
@@ -928,7 +933,7 @@ export function computePerDoctorLabLedger(
   const calcDeductionSplit = (rawLabCost: number, docName: string) => {
     const labCost = nonNegFinite(rawLabCost);
     const member = findStaffForDoctor(docName, staffList);
-    if (!member || member.shareModel === 'owner_full' || member.role === 'admin') {
+    if (isOwnerStaffMember(member)) {
       return {
         model: 'owner_full' as ShareModel,
         percent: 100,
