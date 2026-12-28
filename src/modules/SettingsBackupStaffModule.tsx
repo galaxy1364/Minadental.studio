@@ -2131,9 +2131,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   backupCreateLockRef.current = true;
                   setCreatingBackupBusy(true);
                   try {
-                    await createBackup(backupLabel.trim() || 'پشتیبان دستی مطب');
-                    triggerHaptic('success');
-                    setFeedback('پشتیبان در حافظه دستگاه و سرور ثبت شد.');
+                    const receipt = await createBackup(backupLabel.trim() || 'پشتیبان دستی مطب');
+                    if (receipt.serverConfirmed && receipt.localVerified) {
+                      triggerHaptic('success');
+                      setFeedback('نسخهٔ دستگاه بازخوانی شد و سرور ثبت پشتیبان را تأیید کرد.');
+                    } else {
+                      setErrorFeedback(receipt.localVerified
+                        ? 'فقط نسخهٔ محلی تأیید شد. ثبت پشتیبان کامل روی سرور تأیید نشد.'
+                        : receipt.serverConfirmed ? 'سرور ثبت را تأیید کرد. نسخهٔ دستگاه تأیید نشد.'
+                        : 'ذخیرهٔ پشتیبان روی دستگاه یا سرور تأیید نشد.');
+                    }
                   } catch (err) {
                     if (!(err instanceof Error && err.message === 'CANCELLED')) {
                       setErrorFeedback('ثبت پشتیبان فوری تکمیل نشد. لطفاً دوباره تلاش کنید.');
