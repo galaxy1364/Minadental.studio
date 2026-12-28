@@ -121,7 +121,8 @@ export function validatePublicBookingPayload(
       : 'معاینه و مشاوره';
   const notes = typeof raw.notes === 'string' ? raw.notes.trim().slice(0, 300) : undefined;
 
-  if (fullName.length < 3) {
+  const realNameLetters = (fullName.match(/\p{L}/gu) || []).length;
+  if (fullName.length < 3 || realNameLetters < 2) {
     return { ok: false, error: 'لطفاً نام و نام خانوادگی کامل را وارد کنید.' };
   }
   if (!phone || !isValidIranianMobile(phone)) {

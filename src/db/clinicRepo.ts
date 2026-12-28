@@ -58,6 +58,7 @@ import {
   checkAppointmentDomainRules,
   isSamePatientIdentity,
   isValidJalaliDateKeyPure,
+  normalizePersianTextPure,
   validateAppointmentMandatoryFields,
   validateFinancialDomainRules,
   validateImplantDomainRules,
@@ -6206,7 +6207,9 @@ export async function createPublicBookingSql(input: {
   const cleanDoctor = String(input.doctorName || '').trim().slice(0, 80);
   const cleanReason = String(input.reason || 'معاینه و مشاوره').trim().slice(0, 140);
 
-  if (cleanName.length < 3) throw new Error('BOOKING_INVALID_NAME');
+  if (cleanName.length < 3 || (cleanName.match(/\p{L}/gu) || []).length < 2) {
+    throw new Error('BOOKING_INVALID_NAME');
+  }
   if (!/^09\d{9}$/.test(cleanPhone)) throw new Error('BOOKING_INVALID_PHONE');
   const tMatch = /^(\d{2}):(\d{2})$/.exec(cleanTime);
   const tHh = tMatch ? Number(tMatch[1]) : -1;
@@ -6258,7 +6261,7 @@ export async function createPublicBookingSql(input: {
         secondaryPhone: '',
         nationalId: '',
         birthYear: '',
-        medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین (تکمیل شرح حال در مطب)',
+        medicalAlerts: '',
         notes: packPatientNotesForSql({
           id: patientId,
           fileNumber: String(nextNum),
@@ -6266,9 +6269,12 @@ export async function createPublicBookingSql(input: {
           phone: cleanPhone,
           nationalId: '',
           birthYear: '',
-          medicalAlerts: 'ثبت‌شده از رزرواسیون آنلاین',
+          medicalHistoryStatus: 'not_collected',
+          medicalAlerts: '',
           referralSource: 'رزرو آنلاین وب‌سایت',
-          notes: input.notes ? String(input.notes).slice(0, 240) : '',
+          notes: input.notes
+            ? `ثبت‌شده از رزرواسیون آنلاین (تکمیل شرح حال در مطب) — ${String(input.notes).slice(0, 200)}`
+            : 'ثبت‌شده از رزرواسیون آنلاین (تکمیل شرح حال در مطب)',
           createdByUid: 'public_booking',
         }),
         createdByUid: 'public_booking',
@@ -6300,7 +6306,10 @@ export async function createPublicBookingSql(input: {
       throw new Error('BOOKING_PATIENT_SAME_DAY');
     }
 
-    const existingSlotRows = sameDayAllRows.filter((a) => a.doctorName === cleanDoctor);
+    const cleanDoctorNorm = normalizePersianTextPure(cleanDoctor);
+    const existingSlotRows = sameDayAllRows.filter(
+      (a) => normalizePersianTextPure(a.doctorName) === cleanDoctorNorm
+    );
     const reqStartMin = timeStrToMinutes(cleanTime);
     const reqEndMin = reqStartMin + durationMin;
     const slotOverlap = existingSlotRows.some((a) => {

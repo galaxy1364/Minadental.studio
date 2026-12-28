@@ -4,6 +4,8 @@ import { GlassBottomSheet } from '../../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../../components/JalaliDatePicker';
 import { PersianTimeSelect } from '../../components/PersianTimeSelect';
 import { RadioSelectField } from '../../components/RadioListPickerModal';
+import { OperationTrustBadge } from '../../components/common/OperationTrustBadge';
+import type { OperationTrustState } from '../../domain/operationTrust';
 import type {
   Appointment,
   ClinicNotification,
@@ -40,6 +42,8 @@ interface ReminderActionSheetsProps {
   setRemAssignedStaffId: (val: string) => void;
   remCategoryLabels: Record<CustomReminder['category'], string>;
   onSaveCustomReminder: (e: React.FormEvent) => void;
+  remTrustState?: OperationTrustState;
+  remTrustDetail?: string;
 
   snoozeTarget: ClinicNotification | null;
   onCloseSnooze: () => void;
@@ -86,6 +90,8 @@ export const ReminderActionSheets: React.FC<ReminderActionSheetsProps> = ({
   setRemAssignedStaffId,
   remCategoryLabels,
   onSaveCustomReminder,
+  remTrustState,
+  remTrustDetail,
   snoozeTarget,
   onCloseSnooze,
   snoozeCustomDate,
@@ -144,6 +150,9 @@ export const ReminderActionSheets: React.FC<ReminderActionSheetsProps> = ({
         }
       >
         <form id="rem-entry-form" onSubmit={onSaveCustomReminder} className="space-y-3">
+          {remTrustState && remTrustState !== 'IDLE' && (
+            <OperationTrustBadge state={remTrustState} detail={remTrustDetail || undefined} />
+          )}
           {!remPatientId &&
             (() => {
               const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);

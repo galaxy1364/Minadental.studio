@@ -38,6 +38,7 @@ import {
   setCustomImplantBrandsCache,
   setImplantAdjunctOverridesCache,
 } from '../data/implantCatalog';
+import { partitionStandaloneImplants } from '../utils/implantDomain';
 import {
   mergeImplantAdjunctOverrides,
   mergePrescriptionHistories,
@@ -6683,25 +6684,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return Math.max(im.paidAmount || 0, sessionsPaid);
       };
 
-      // Avoid double-counting when both a treatment and an implant case exist for the same tooth,
-      // while preserving the full itemized implant ledger (e.g. surgery + bone graft + crown).
-      const matchedImplantByTreatmentId = new Map<string, ImplantCase>();
-      const matchedTreatmentIds = new Set<string>();
-      const unmatchedImplants: ImplantCase[] = [];
-      for (const im of rawImplants) {
-        const matchTrt = patientTreatments.find(
-          (t) =>
-            !matchedTreatmentIds.has(t.id) &&
-            t.toothPalmer === im.toothPalmer &&
-            (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
-        );
-        if (matchTrt) {
-          matchedImplantByTreatmentId.set(matchTrt.id, im);
-          matchedTreatmentIds.add(matchTrt.id);
-        } else {
-          unmatchedImplants.push(im);
-        }
-      }
+      // Canonical 1-to-1 matching strictly against active (non-planned) implant treatments
+      // with normalized Palmer keys — single source of truth shared with patientLedger & PatientDetailSheet.
+      const {
+        matchedImplantByTreatmentId,
+        standaloneImplants: unmatchedImplants,
+      } = partitionStandaloneImplants(rawImplants, patientTreatments);
 
       const plannedImplants = unmatchedImplants.filter((im) => im.stage === 'planned');
       const activeImplants = unmatchedImplants.filter((im) => im.stage !== 'planned');

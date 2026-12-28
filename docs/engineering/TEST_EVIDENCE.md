@@ -34,7 +34,31 @@
 4. اجرای ترکیبی کل ۸ سوئیت دامنه/اعتماد (`v4-trust-and-mutation` + `outbox-guard` + `m01..m18`) و `npm run test:audit` → **همگی PASS** (`test:audit`: **`93 passed, 0 failed`**).
 5. گیت‌ها (با `TZ=Asia/Tehran TEST_SEED=14050101`): `gate:tz-seed`, `gate:code-quality` (`185` فایل، `0` خطا), `gate:workflow-lock` (`v4.0.0`, `19` جریان), `gate:ui-layout` (`98` TSX، `0` خطا), `gate:banned-patterns` (`23` تست، `0` خطا), `gate:seed-pii` (`0` یافته), `gate:triple-sync` (`v1.3.0 build 10699`, `2026-12-28T11:43:21.700Z`) → همگی **PASS**.
 
-## ۳. تست‌های اجرا نشده (`NOT_RUN`) یا مسدود (`BLOCKED`)
-- `NOT_RUN`: داشبورد کیفیت مهندسی (بخش ۱۶ V3)، بسته کامل `reconcile.py` روی ۶۲۸ ردیف `registry.csv`، تعمیم `OperationTrustBadge` به ماژول‌های غیر از `M02`، و تست کاربران واقعی مطب (`HUMAN_ACCEPTANCE`).
+## ۳. اجرای واقعی دور ۷ — V4 (`2026-12-28`, `TZ=Asia/Tehran`, `TEST_SEED=14050101`)
+1. `compile_applet` → **Build succeeded** (`minadental v1.3.0`, **`build 10698`**, `2026-12-28T13:02:59.490Z`).
+2. `lint_applet` (`tsc --noEmit`) → **Linting completed successfully** (`0` خطا).
+3. `npx tsx --test scripts/v4-trust-and-mutation.test.ts scripts/outbox-guard.test.ts` → **`15/15 pass, 0 fail`**:
+   - شامل `V4-TRUST-004` (طبقه‌بندی خطا و وضعیت پس از ثبت محلی)، `V4-TRUST-005` (قرارداد سیم‌کشی `OperationTrustBadge` در تمام ۶ فرم `M01`–`M07`) و `V4-L14-MUTATION` (**`8/8` جهش کشته شده = `100%`**).
+4. `npm run test:audit` → **`93 passed, 0 failed`**.
+5. گیت‌ها: `gate:tz-seed`, `gate:code-quality` (`186` فایل، `0` خطا), `gate:workflow-lock` (`v4.0.0`, `19` جریان), `gate:ui-layout` (`98` TSX، `0` خطا), `gate:banned-patterns` (`23` تست، `0` خطا), `gate:seed-pii` (`0` یافته), `gate:triple-sync` (`v1.3.0 build 10698`, `2026-12-28T13:02:59.490Z`) → همگی **PASS**.
+
+## ۴. اجرای واقعی دور ۸ — V4 (`2026-12-28`, `TZ=Asia/Tehran`, `TEST_SEED=14050101`)
+1. `compile_applet` → **Build succeeded** (`minadental v1.3.0`, **`build 10700`**, `2026-12-28T13:20:34.206Z`).
+2. `lint_applet` (`tsc --noEmit`) → **Linting completed successfully** (`0` خطا).
+3. `npx tsx --test scripts/v4-trust-and-mutation.test.ts scripts/v4-timelines-and-secondary.test.ts scripts/outbox-guard.test.ts` → **`20/20 pass, 0 fail`**:
+   - شامل `V4-TIMELINE-001` (تطبیق ۱به‌۱ فقط با درمان‌های فعال و نرمال‌سازی پالمر)، `V4-TIMELINE-002` (تراز دفتر کل، مهار `Infinity`/`NaN`، حذف `pos_transfer`/`shift_close`/`bounced`/`replaced` و عدم دوباره‌شماری رسید متصل)، `V4-IMPLANT-001` (استقلال چندپرونده‌ای ایمپلنت و منع نشت هم‌نام)، `V4-TRUST-006` (سیم‌کشی `M09`/`M10`/`M14` و مصرف‌کنندگان واحد) و **`V4-L14-MUTATION` + `ROUND8` (`12/12` جهش کشته شده = `100%`)**.
+4. `npm run test:audit` → **`93 passed, 0 failed`**.
+5. گیت‌ها: `gate:tz-seed`, `gate:code-quality` (`186` فایل، `0` خطا), `gate:workflow-lock` (`v4.0.0`, `19` جریان), `gate:ui-layout` (`98` TSX، `0` خطا), `gate:banned-patterns` (`24` تست، `0` خطا), `gate:seed-pii` (`0` یافته), `gate:triple-sync` (`v1.3.0 build 10700`, `2026-12-28T13:20:34.206Z`) → همگی **PASS**.
+
+## ۵. اجرای واقعی دور ۹ — V4 (`2026-12-28`, `TZ=Asia/Tehran`, `TEST_SEED=14050101`)
+1. `compile_applet` → **Build succeeded** (`minadental v1.3.0`, **`build 10700`**, `2026-12-28T14:31:26.515Z`).
+2. `lint_applet` (`tsc --noEmit`) → **Linting completed successfully** (`0` خطا).
+3. `npx tsx --test scripts/v4-trust-and-mutation.test.ts scripts/v4-timelines-and-secondary.test.ts scripts/v4-m05-m08-m13-m15.test.ts scripts/outbox-guard.test.ts scripts/m04-m05-finance-checks-100k.test.ts scripts/m06-m07-implants-lab-20k.test.ts scripts/m08-m10-reminders-inventory-20k.test.ts` → **`39/39 pass, 0 fail`**:
+   - شامل `V4-M13-001` (نرمال‌سازی نام پزشک، `safeNonNegMoney` و کلید پالمر در `financeEngine.ts`)، `V4-M05-001` (جداسازی سخت‌گیرانه `patientId`، استفاده از `partitionStandaloneImplants` واحد و حذف دوباره‌شماری ایمپلنت در `guaranteeValidation.ts`)، `V4-M15-001` (رد نام عددی/علامتی در `validatePublicBookingPayload`)، `V4-TRUST-007` (سیم‌کشی `remTrust` در `M08`) و **`V4-L14-MUTATION-ROUND9` (`16/16` جهش کشته شده = `100%`)**.
+4. `npm run test:audit` → **`93 passed, 0 failed`** (پس از بازگردانی دقیق رشته‌های ثابت قرارداد ممیزی `MD-TC-FIN-REAL-02` در `handleSaveCustomReminder`).
+5. گیت‌ها: `gate:tz-seed`, `gate:code-quality` (`186` فایل، `0` خطا), `gate:workflow-lock` (`v4.0.0`, `19` جریان), `gate:ui-layout` (`98` TSX، `0` خطا), `gate:banned-patterns` (`25` تست، `0` خطا), `gate:seed-pii` (`0` یافته), `gate:triple-sync` (`v1.3.0 build 10700`, `2026-12-28T14:31:26.515Z`) → همگی **PASS**.
+
+## ۶. تست‌های اجرا نشده (`NOT_RUN`) یا مسدود (`BLOCKED`)
+- `NOT_RUN`: داشبورد کیفیت مهندسی (بخش ۱۶ V3 / `REQ-V3-013`)، ممیزی عمیق و تست رگرسیون `M11`/`M12`/`M16`، بسته کامل `reconcile.py` روی ۶۲۸ ردیف `registry.csv`، و تست کاربران واقعی مطب (`HUMAN_ACCEPTANCE`).
 - `BLOCKED`: دستگاه فیزیکی iPhone / **iOS 27** / Xcode 27 / TestFlight، `libwebkit2gtk` WebKit، Android واقعی، **Windows 10/11** Native، مرورگر تعاملی زنده، SMS زنده و PC-POS فیزیکی.
 

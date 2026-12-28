@@ -58,6 +58,8 @@ import {
 } from './finance/RemindersArchiveAndSettingsPanel';
 import { CheckLifecycleSheets } from './finance/CheckLifecycleSheets';
 import { ReminderActionSheets } from './finance/ReminderActionSheets';
+import { OperationTrustBadge } from '../components/common/OperationTrustBadge';
+import { useOperationTrust } from '../hooks/useOperationTrust';
 import { compressImageFile } from '../utils/imageCompress';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
@@ -336,6 +338,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [finIsOnAccount, setFinIsOnAccount] = useState(false);
   const [finRequireGuaranteeCheck, setFinRequireGuaranteeCheck] = useState(false);
   const [finFormError, setFinFormError] = useState('');
+  const finTrust = useOperationTrust('IDLE');
+  const remTrust = useOperationTrust('IDLE');
   const [finDueDate, setFinDueDate] = useState(addDaysToJalaliKey(today, 7));
   const [finBank, setFinBank] = useState('');
   const [finCheckNo, setFinCheckNo] = useState('');
@@ -1448,13 +1452,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     e.preventDefault();
     if (finSubmitLockRef.current) return;
     setFinFormError('');
+    finTrust.markValidating();
     const pat = patients.find((p) => p.id === finPatientId);
     if (finKind !== 'expense' && !pat) {
-      setFinFormError('انتخاب بیمار الزامی است.');
+      const msg = 'انتخاب بیمار الزامی است.';
+      finTrust.markValidationError(msg);
+      setFinFormError(msg);
       return;
     }
     if (finKind !== 'expense' && !finDoctorName.trim()) {
-      setFinFormError('انتخاب پزشک معالج الزامی است.');
+      const msg = 'انتخاب پزشک معالج الزامی است.';
+      finTrust.markValidationError(msg);
+      setFinFormError(msg);
       return;
     }
 
@@ -1865,6 +1874,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     }
     finSubmitLockRef.current = true;
     setIsSavingFin(true);
+    finTrust.markSubmitting();
     try {
       const saved = await upsertFinancial({
         patientId: finKind === 'expense' ? '' : pat?.id ?? '',
@@ -1935,6 +1945,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         setFinModalOpen(false);
         setFeedback(`${FIN_KIND_LABELS[finKind]} ثبت شد.`);
       }
+      finTrust.markCommitted(false);
       if (finColorTag !== 'none') {
         setRecordColorTag(saved.id, finColorTag);
       }
@@ -1946,8 +1957,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setFinReceiptPhoto('');
       setFinColorTag('none');
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
-      setFinFormError('ثبت سند مالی تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      const mapped = finTrust.markError(err, 'ثبت سند مالی تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      if (mapped.state === 'CANCELLED') return;
+      setFinFormError(mapped.message);
     } finally {
       finSubmitLockRef.current = false;
       setIsSavingFin(false);
@@ -2595,16 +2607,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const handleSaveCustomReminder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (remSubmitLockRef.current) return;
+    remTrust.markValidating();
     if (!remTitle.trim() || !remCategory || !remPriority) {
+      remTrust.markValidationError('لطفاً عنوان، بخش و اولویت یادآوری را انتخاب کنید.');
       setErrorFeedback('لطفاً عنوان، بخش و اولویت یادآوری را انتخاب کنید.');
       return;
     }
     const remFpKey = `${remTitle.trim()}|${remPatientId || 'clinic'}|${remDateKey}|${remTime}`;
     if (isDuplicateSubmission('reminder', remFpKey, 90_000)) {
+      remTrust.markValidationError('این یادآوری همین لحظه ثبت شده است.');
       setErrorFeedback('این یادآوری همین لحظه ثبت شده است.');
       return;
     }
     remSubmitLockRef.current = true;
+    remTrust.markSubmitting();
     try {
       const pat = patients.find((p) => p.id === remPatientId);
       const assigned = staff.find((s) => s.id === remAssignedStaffId);
@@ -2623,6 +2639,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         done: false,
       });
       recordSubmissionFingerprint('reminder', remFpKey);
+      remTrust.markCommitted(false, 'یادآوری جدید ثبت شد.');
       setRemTitle('');
       setRemDesc('');
       setRemPatientId('');
@@ -2633,7 +2650,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setRemModalOpen(false);
       setFeedback('یادآوری جدید ثبت شد.');
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+      if (err instanceof Error && err.message === 'CANCELLED') {
+        remTrust.markError(err);
+      } else {
+        remTrust.markError(err, 'ثبت یادآوری تکمیل نشد. لطفاً دوباره تلاش کنید.');
         setErrorFeedback('ثبت یادآوری تکمیل نشد. لطفاً دوباره تلاش کنید.');
       }
     } finally {
@@ -5562,6 +5582,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             )}
           </div>
 
+          {finTrust.state !== 'IDLE' && (
+            <OperationTrustBadge state={finTrust.state} detail={finTrust.detail || undefined} />
+          )}
           {finFormError && (
             <div
               role="alert"
@@ -5813,6 +5836,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         setRemAssignedStaffId={setRemAssignedStaffId}
         remCategoryLabels={REM_CATEGORY_LABELS}
         onSaveCustomReminder={handleSaveCustomReminder}
+        remTrustState={remTrust.state}
+        remTrustDetail={remTrust.detail}
         snoozeTarget={snoozeTarget}
         onCloseSnooze={() => setSnoozeTarget(null)}
         snoozeCustomDate={snoozeCustomDate}

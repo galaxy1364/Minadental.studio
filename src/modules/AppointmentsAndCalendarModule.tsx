@@ -52,6 +52,8 @@ import {
 } from '../utils/formSafeguards';
 import { ClockTimePickerModal, formatPersianTime12 } from '../components/ClockTimePickerModal';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
+import { OperationTrustBadge } from '../components/common/OperationTrustBadge';
+import { useOperationTrust } from '../hooks/useOperationTrust';
 import {
   buildMultiSessionPlan,
   CLINICAL_MULTI_SESSION_PROTOCOLS,
@@ -512,6 +514,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   const [bookingSheetOpen, setBookingSheetOpen] = useState<boolean>(Boolean(prefillAppointment));
   const [bookingFormError, setBookingFormError] = useState('');
   const [isSavingBooking, setIsSavingBooking] = useState(false);
+  const bookingTrust = useOperationTrust('IDLE');
   const [cancelReasonModal, setCancelReasonModal] = useState<{
     apt: Appointment;
     status: 'cancelled' | 'no_show';
@@ -1567,8 +1570,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     e.preventDefault();
     if (bookingSubmitLockRef.current) return;
     setBookingFormError('');
+    bookingTrust.markValidating();
     if (bookingMissingFields.length > 0) {
       const msg = `الزامی: ${bookingMissingFields.join(' · ')}`;
+      bookingTrust.markValidationError(msg);
       setBookingFormError(msg);
       setErrorFeedback(msg);
       return;
@@ -1576,6 +1581,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     const finalStatus = aptStatus as Appointment['status'];
     if (aptDateKey < todayKey) {
       const msg = 'ثبت نوبت در تاریخ گذشته تقویم ممنوع است.';
+      bookingTrust.markValidationError(msg);
       setBookingFormError(msg);
       setErrorFeedback(msg);
       return;
@@ -1591,6 +1597,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     if (finalStatus !== 'waitlist') {
       if (activeHolidayConflict.isClosed && !allowHolidayOverride) {
         const msg = `تاریخ ${formatJalaliDisplay(aptDateKey)} تعطیل است.`;
+        bookingTrust.markValidationError(msg);
         setBookingFormError(msg);
         setErrorFeedback(msg);
         return;
@@ -1618,6 +1625,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     }
 
     bookingSubmitLockRef.current = true;
+    bookingTrust.markSubmitting();
     setIsSavingBooking(true);
     try {
       const sessionsToBook =
@@ -1884,6 +1892,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           ? `نوبت ${finalFullName} ثبت شد — هشدار: مانده بدهی پرداخت‌نشده ${formatToman(remainingUnpaidDebt)}`
           : `نوبت ${finalFullName} (${toPersianDigits(finalTime)})${extraParts.length ? ` · ${extraParts.join(' · ')}` : ''} ثبت شد.`
       );
+      bookingTrust.markCommitted(false);
       setRibbonDateKey(aptDateKey);
       resetBookingForm();
       setBookingFormError('');
@@ -1909,10 +1918,10 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         }, 90);
       }
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
-      const msg = 'عملیات ثبت نوبت تکمیل نشد.';
-      setBookingFormError(msg);
-      setErrorFeedback(msg);
+      const mapped = bookingTrust.markError(err, 'عملیات ثبت نوبت تکمیل نشد.');
+      if (mapped.state === 'CANCELLED') return;
+      setBookingFormError(mapped.message);
+      setErrorFeedback(mapped.message);
     } finally {
       bookingSubmitLockRef.current = false;
       setIsSavingBooking(false);
@@ -3831,6 +3840,9 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         }
       >
         <form id="new-appointment-sheet-form" onSubmit={handleBookAppointment} className="space-y-3">
+          {bookingTrust.state !== 'IDLE' && (
+            <OperationTrustBadge state={bookingTrust.state} detail={bookingTrust.detail || undefined} />
+          )}
           {bookingFormError && (
             <div
               role="alert"

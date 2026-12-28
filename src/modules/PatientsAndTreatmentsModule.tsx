@@ -48,6 +48,7 @@ import {
   MEDICAL_HISTORY_STATUS_LABELS,
 } from '../utils/patientMedicalAlerts';
 import { OperationTrustBadge } from '../components/common/OperationTrustBadge';
+import { useOperationTrust } from '../hooks/useOperationTrust';
 import {
   mapWriteOutcomeToTrustState,
   OperationTrustState,
@@ -362,6 +363,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   const [trtFormError, setTrtFormError] = useState('');
   const [isSavingPatient, setIsSavingPatient] = useState(false);
   const [isSavingTreatment, setIsSavingTreatment] = useState(false);
+  const trtTrust = useOperationTrust('IDLE');
 
   // Treatment Form State (Frosted Sheet — starts unselected to prevent accidental submission)
   const doctors = staff.filter((s) => s.role === 'admin' || s.role === 'doctor');
@@ -1541,7 +1543,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     e.preventDefault();
     if (treatmentSubmitLockRef.current) return;
     setTrtFormError('');
+    trtTrust.markValidating();
     const failTrt = (msg: string) => {
+      trtTrust.markValidationError(msg);
       setTrtFormError(msg);
       setErrorFeedback(msg);
     };
@@ -1666,6 +1670,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
 
     treatmentSubmitLockRef.current = true;
     setIsSavingTreatment(true);
+    trtTrust.markSubmitting();
     try {
       const savedTrt = await upsertTreatment({
         id: editingTreatmentId,
@@ -1841,6 +1846,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         remainingAmount: trtRemainingNow,
         labCost: trtLabCost,
       });
+      trtTrust.markCommitted(false);
       setTreatmentSheetOpen(false);
       setTrtConsumables([]);
       setTrtSurfaces([]);
@@ -1865,8 +1871,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         });
       }
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
-      failTrt('ذخیره درمان تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      const mapped = trtTrust.markError(err, 'ذخیره درمان تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      if (mapped.state === 'CANCELLED') return;
+      setTrtFormError(mapped.message);
+      setErrorFeedback(mapped.message);
     } finally {
       treatmentSubmitLockRef.current = false;
       setIsSavingTreatment(false);
@@ -5094,6 +5102,9 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         }
       >
         <form id="treatment-entry-form" onSubmit={handleSaveTreatment} className="space-y-3">
+          {trtTrust.state !== 'IDLE' && (
+            <OperationTrustBadge state={trtTrust.state} detail={trtTrust.detail || undefined} />
+          )}
           {trtFormError && (
             <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 px-3 py-2.5 text-xs font-bold text-rose-700 dark:text-rose-200">
               {trtFormError}

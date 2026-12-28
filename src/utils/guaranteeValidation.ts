@@ -1,5 +1,6 @@
 import { normalizePersianTextPure } from '../domain/clinicRules';
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
+import { partitionStandaloneImplants } from './implantDomain';
 import { formatToman } from './jalali';
 
 export const GUARANTEE_MULTIPLIER = 1.2;
@@ -68,53 +69,70 @@ export function evaluatePatientGuaranteeCoverage(params: {
     excludeTreatmentId,
   } = params;
   const normName = normalizePersianTextPure(patientName);
-  const matchPatient = (pid?: string, pname?: string) =>
-    (Boolean(patientId) && pid === patientId) ||
-    (normName.length >= 2 && typeof pname === 'string' && normalizePersianTextPure(pname) === normName);
+  const matchPatient = (pid?: string, pname?: string) => {
+    // Strict patientId isolation when pid is present: never leak another patient sharing the same name
+    if (pid) return Boolean(patientId) && pid === patientId;
+    return normName.length >= 2 && typeof pname === 'string' && normalizePersianTextPure(pname) === normName;
+  };
+  const safeAmt = (v: number | undefined | null) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  };
 
   const pFinancials = financials.filter((f) => matchPatient(f.patientId, f.patientName));
   const pAllTreatments = treatments.filter(
     (t) => t.id !== excludeTreatmentId && matchPatient(t.patientId, t.patientName)
   );
   const pTreatments = pAllTreatments.filter((t) => t.status !== 'planned');
-  const pStandaloneImplants = implants.filter(
-    (im) =>
-      im.stage !== 'planned' &&
-      matchPatient(im.patientId, im.patientName) &&
-      !pAllTreatments.some(
-        (t) =>
-          t.toothPalmer === im.toothPalmer &&
-          (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
-      )
+  const pAllImplants = implants.filter((im) => matchPatient(im.patientId, im.patientName));
+
+  // Canonical 1-to-1 active-treatment matching (normalized Palmer keys)
+  const { matchedImplantByTreatmentId, standaloneImplants } = partitionStandaloneImplants(
+    pAllImplants,
+    pAllTreatments
   );
+  const pStandaloneImplants = standaloneImplants.filter((im) => im.stage !== 'planned');
 
   const heldGuarantees = pFinancials.filter(
     (f) => f.kind === 'guarantee_check' && f.status === 'pending' && f.sayadiStatus !== 'replaced'
   );
-  const heldGuaranteeTotal = heldGuarantees.reduce((s, f) => s + Math.max(0, f.amount), 0);
+  const heldGuaranteeTotal = heldGuarantees.reduce((s, f) => s + safeAmt(f.amount), 0);
   const maxCoveredPrincipal = maxWorkCeilingForGuarantee(heldGuaranteeTotal);
 
-  const totalImplantPrice = pStandaloneImplants.reduce((s, im) => {
-    const itemsSum = (im.surgeryItems || []).reduce((acc, it) => acc + (it.patientFee || 0), 0);
-    return s + Math.max(itemsSum, Math.max(0, im.totalCost || 0));
-  }, 0);
+  const getImplantFee = (im: ImplantCase) => {
+    const itemsSum = (im.surgeryItems || []).reduce((acc, it) => acc + safeAmt(it.patientFee), 0);
+    return Math.max(itemsSum, safeAmt(im.totalCost));
+  };
+  const getImplantPaid = (im: ImplantCase) => {
+    const sessionSum = (im.sessionPayments || []).reduce((acc, sp) => acc + safeAmt(sp.amount), 0);
+    return Math.max(safeAmt(im.paidAmount), sessionSum);
+  };
+
+  // Collect linked implant financial IDs across ALL patient implants (matched + standalone)
   const linkedImplantFinIds = new Set<string>();
-  const paidFromImplants = pStandaloneImplants.reduce((s, im) => {
-    const sessionSum = (im.sessionPayments || []).reduce((acc, sp) => {
+  for (const im of pAllImplants) {
+    for (const sp of im.sessionPayments || []) {
       if (sp.linkedFinancialId) linkedImplantFinIds.add(sp.linkedFinancialId);
-      return acc + (sp.amount || 0);
-    }, 0);
-    return s + Math.max(im.paidAmount || 0, sessionSum);
-  }, 0);
+    }
+  }
+
+  const totalImplantPrice = pStandaloneImplants.reduce((s, im) => s + getImplantFee(im), 0);
+  const paidFromImplants = pStandaloneImplants.reduce((s, im) => s + getImplantPaid(im), 0);
 
   const totalTreatmentPrice =
     pTreatments.reduce((s, t) => {
-      const gross = Math.max(0, t.finalPrice);
-      const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-      return s + Math.max(0, gross - ins);
+      const gross = safeAmt(t.finalPrice);
+      const ins = Math.min(gross, safeAmt(t.insuranceShare));
+      const baseNet = Math.max(0, gross - ins);
+      const linkedImp = matchedImplantByTreatmentId.get(t.id);
+      return s + (linkedImp ? Math.max(baseNet, getImplantFee(linkedImp)) : baseNet);
     }, 0) + totalImplantPrice;
   const paidFromTreatments =
-    pTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0) + paidFromImplants;
+    pTreatments.reduce((s, t) => {
+      const basePaid = safeAmt(t.paidAmount);
+      const linkedImp = matchedImplantByTreatmentId.get(t.id);
+      return s + (linkedImp ? Math.max(basePaid, getImplantPaid(linkedImp)) : basePaid);
+    }, 0) + paidFromImplants;
   const paidFromReceipts = pFinancials
     .filter(
       (f) =>

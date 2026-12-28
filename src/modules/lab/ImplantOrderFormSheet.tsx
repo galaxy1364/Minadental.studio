@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { OperationTrustBadge } from '../../components/common/OperationTrustBadge';
+import type { OperationTrustState } from '../../domain/operationTrust';
 import {
   Calendar,
   Check,
@@ -261,6 +263,8 @@ export interface ImplantOrderFormSheetProps {
   customBrands?: CustomImplantBrand[];
   onSaveCustomBrand?: (brand: CustomImplantBrand) => Promise<void> | void;
   onDeleteCustomBrand?: (brandId: string) => Promise<void> | void;
+  trustState?: OperationTrustState;
+  trustDetail?: string;
 }
 
 export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
@@ -393,6 +397,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   customBrands = [],
   onSaveCustomBrand,
   onDeleteCustomBrand,
+  trustState = 'IDLE',
+  trustDetail,
 }) => {
   const [customAdjunctFee, setCustomAdjunctFee] = useState<number>(0);
   const [adjunctFilter, setAdjunctFilter] = useState('');
@@ -758,6 +764,10 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               );
             })}
           </div>
+
+          {trustState !== 'IDLE' && (
+            <OperationTrustBadge state={trustState} detail={trustDetail || undefined} />
+          )}
 
           {/* Compact Draft Restored Bar */}
           {impDraftRestored && !editingImplantId && (

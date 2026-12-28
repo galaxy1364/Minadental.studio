@@ -38,6 +38,7 @@ import QRCode from 'qrcode';
 import { ImplantStage3DIcon } from '../components/Clinical3DIcons';
 import { ClinicalStepHeader } from '../components/ClinicalStepHeader';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
+import { useOperationTrust } from '../hooks/useOperationTrust';
 import { CallerBookPrefill } from '../components/IncomingCallModal';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
 import { RadioSelectField } from '../components/RadioListPickerModal';
@@ -143,6 +144,7 @@ import {
 } from '../utils/implantShareCalc';
 import {
   getDefaultCrownLabCostFromCatalog,
+  matchesFinancialToImplantCase,
   resolveEffectiveSaveStage,
   validateImplantDraft,
 } from '../utils/implantDomain';
@@ -1107,6 +1109,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const barcodeCheckoutLockRef = useRef(false);
   const [labFormError, setLabFormError] = useState('');
   const [isSavingLabOrder, setIsSavingLabOrder] = useState(false);
+  const labTrust = useOperationTrust('IDLE');
+  const impTrust = useOperationTrust('IDLE');
 
   const applyClinicalContextToLabForm = (patientId: string) => {
     const p =
@@ -2452,17 +2456,20 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       !labDoctor.trim()
     ) {
       const msg = 'لطفاً تمام موارد الزامی (بیمار، لابراتوار، نوع کار، جنس، دندان و پزشک) را تکمیل کنید.';
+      labTrust.markValidationError(msg);
       setLabFormError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (labCourierPhone.trim() && !isValidLandlineOrMobile(labCourierPhone)) {
       const msg = 'شماره تماس پیک معتبر نیست (موبایل یا تلفن ثابت معتبر با پیش‌شماره وارد کنید).';
+      labTrust.markValidationError(msg);
       setLabFormError(msg);
       setErrorFeedback(msg);
       return;
     }
     setLabFormError('');
+    labTrust.reset();
     triggerHaptic('selection');
     setOrderVerifyCheck1(false);
     setOrderVerifyCheck2(false);
@@ -2473,26 +2480,31 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   const handleFinalSaveLabOrder = async () => {
     if (!orderVerifyCheck1 || !orderVerifyCheck2 || labOrderSaveLockRef.current) return;
     setLabFormError('');
+    labTrust.markValidating();
     if (!Number.isFinite(labCost) || labCost < 0) {
       const msg = 'هزینه لابراتوار نمی‌تواند منفی یا نامعتبر باشد.';
+      labTrust.markValidationError(msg);
       setLabFormError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (labCourierPhone.trim() && !isValidLandlineOrMobile(labCourierPhone)) {
       const msg = 'شماره تماس پیک معتبر نیست (موبایل یا تلفن ثابت معتبر با پیش‌شماره وارد کنید).';
+      labTrust.markValidationError(msg);
       setLabFormError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (!isValidJalaliDateOrder(sendDate, dueDate)) {
       const msg = 'تاریخ تحویل لابراتوار نمی‌تواند قبل از تاریخ ارسال باشد.';
+      labTrust.markValidationError(msg);
       setLabFormError(msg);
       setErrorFeedback(msg);
       return;
     }
     labOrderSaveLockRef.current = true;
     setIsSavingLabOrder(true);
+    labTrust.markSubmitting();
     try {
       const p =
         patients.find((x) => x.id === labPatientId) ??
@@ -2616,6 +2628,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         dateKey: sendDate || today,
       });
 
+      labTrust.markCommitted(false);
       triggerHaptic('success');
       setLabSheetOpen(false);
       setEditingLabOrderId(undefined);
@@ -2630,10 +2643,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           syncWarning
       );
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        const msg = 'ثبت سفارش لابراتوار تکمیل نشد. لطفاً دوباره تلاش کنید.';
-        setLabFormError(msg);
-        setErrorFeedback(msg);
+      const mapped = labTrust.markError(err, 'ثبت سفارش لابراتوار تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      if (mapped.state !== 'CANCELLED') {
+        setLabFormError(mapped.message);
+        setErrorFeedback(mapped.message);
       }
     } finally {
       labOrderSaveLockRef.current = false;
@@ -3596,8 +3609,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         warrantyStatus: impWarrantyStatus,
       });
       if (!validation.valid) {
+        const msg = `برای جلوگیری از ثبت اشتباه، تکمیل این موارد اجباری است: ${validation.missingLabels.join('، ')}`;
+        impTrust.markValidationError(msg);
         setImplantSubSheet('pricing');
-        setErrorFeedback(`برای جلوگیری از ثبت اشتباه، تکمیل این موارد اجباری است: ${validation.missingLabels.join('، ')}`);
+        setErrorFeedback(msg);
         return;
       }
     }
@@ -3615,6 +3630,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     let matchedInvId = prevCase?.linkedInventoryId;
     let savedMainImplant: ImplantCase;
     implantSaveLockRef.current = true;
+    impTrust.markSubmitting();
     try {
       savedMainImplant = await upsertImplant({
       id: editingImplantId,
@@ -3775,6 +3791,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       if (!editingImplantId) {
         clearWorkflowDraft(IMPLANT_DRAFT_STORAGE_KEY);
       }
+      impTrust.markCommitted(false);
       setImpDraftRestored(false);
       setImplantSheetOpen(false);
       setEditingImplantId(undefined);
@@ -3787,8 +3804,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           : `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با خط روند و هزینه فیکسچر مالک ثبت شد.`
       );
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
-      setErrorFeedback('ذخیره پرونده ایمپلنت تکمیل نشد.');
+      const mapped = impTrust.markError(err, 'ذخیره پرونده ایمپلنت تکمیل نشد.');
+      if (mapped.state === 'CANCELLED') return;
+      setErrorFeedback(mapped.message);
     } finally {
       implantSaveLockRef.current = false;
     }
@@ -4803,15 +4821,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             const focusedRow = scheduleRows[focusedStageIdx] ?? scheduleRows[idx] ?? scheduleRows[0];
             const focusedIsDone = focusedStageIdx < idx;
             const focusedIsCurrent = focusedStageIdx === idx;
+            const samePatientImplantCount = implants.filter(
+              (other) => other.patientId === im.patientId
+            ).length;
             const caseChecksAndInst = financials.filter(
               (f) =>
-                f.patientId === im.patientId &&
                 (f.kind === 'check' ||
                   f.kind === 'installment' ||
                   f.kind === 'guarantee_check') &&
-                (!f.toothPalmer ||
-                  f.toothPalmer === im.toothPalmer ||
-                  f.title.includes('ایمپلنت'))
+                matchesFinancialToImplantCase(f, im, samePatientImplantCount)
             );
             const financeCount = (im.sessionPayments?.length || 0) + caseChecksAndInst.length;
 
@@ -6199,6 +6217,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         onFinalSave={handleFinalSaveLabOrder}
         formError={labFormError}
         isSaving={isSavingLabOrder}
+        trustState={labTrust.state}
+        trustDetail={labTrust.detail}
       />
 
       {/* ==================== TWO-STEP STAGE TRANSITION VERIFICATION SHEET ==================== */}
@@ -6347,6 +6367,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         impBridgeSpan={impBridgeSpan}
         setImpBridgeSpan={setImpBridgeSpan}
         onSave={handleSaveImplant}
+        trustState={impTrust.state}
+        trustDetail={impTrust.detail}
         onResetDraft={handleResetImplantDraft}
         onToggleImplantTooth={handleToggleImplantTooth}
         onSelectBrandPreset={handleSelectImplantBrandPreset}

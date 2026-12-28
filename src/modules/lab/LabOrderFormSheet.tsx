@@ -1,4 +1,6 @@
 import React from 'react';
+import { OperationTrustBadge } from '../../components/common/OperationTrustBadge';
+import type { OperationTrustState } from '../../domain/operationTrust';
 import {
   ArrowRight,
   CheckCircle2,
@@ -151,6 +153,8 @@ export interface LabOrderFormSheetProps {
   onFinalSave: () => Promise<void>;
   formError?: string;
   isSaving?: boolean;
+  trustState?: OperationTrustState;
+  trustDetail?: string;
 }
 
 export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
@@ -241,6 +245,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
   onFinalSave,
   formError,
   isSaving = false,
+  trustState = 'IDLE',
+  trustDetail,
 }) => {
   const currentStageLabel =
     LAB_STEPS.find((st) => st.id === labInitialStage)?.shortLabel || 'ارسال';
@@ -342,6 +348,9 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
           )
         }
       >
+        {trustState !== 'IDLE' && (
+          <OperationTrustBadge state={trustState} detail={trustDetail || undefined} className="mb-2.5" />
+        )}
         {formError && (
           <div className="mb-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 px-3 py-2.5 text-xs font-bold text-rose-700 dark:text-rose-200">
             {formError}
