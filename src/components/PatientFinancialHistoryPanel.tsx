@@ -169,9 +169,9 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
       </div>
 
       {ledger.chronological.length === 0 ? (
-        <div className="rounded-[20px] bg-white border border-slate-100 p-6 text-center space-y-1">
-          <FileSpreadsheet className="w-6 h-6 mx-auto text-slate-300" />
-          <p className="text-xs font-black text-slate-600">
+        <div className="rounded-[20px] bg-white dark:bg-slate-900/95 border border-slate-100 dark:border-white/10 p-6 text-center space-y-1">
+          <FileSpreadsheet className="w-6 h-6 mx-auto text-slate-300 dark:text-slate-600" />
+          <p className="text-xs font-black text-slate-600 dark:text-slate-300">
             هنوز گردش درمان یا پرداختی در تاریخچه مالی ثبت نشده است
           </p>
         </div>
@@ -180,10 +180,10 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
           {dailyGroups.map((day) => (
             <div
               key={day.dateKey}
-              className="rounded-[22px] bg-white border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
+              className="rounded-[22px] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
             >
               {/* Daily header bar: Date + Teeth worked on that day */}
-              <div className="px-3.5 py-2.5 bg-slate-50/90 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+              <div className="px-3.5 py-2.5 bg-slate-50/90 dark:bg-white/5 border-b border-slate-100 dark:border-white/10 flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-teal-600 text-white text-[11px] font-black tabular-nums">
                     <Calendar className="w-3 h-3" />
@@ -197,7 +197,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                     </div>
                   )}
                 </div>
-                <span className="text-[11px] font-black text-slate-500">
+                <span className="text-[11px] font-black text-slate-500 dark:text-slate-400">
                   {toPersianDigits(day.entries.length)} ردیف در این روز
                 </span>
               </div>
@@ -229,10 +229,10 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                   <span
                     className={`font-black ${
                       day.endOfDayBalance > 0
-                        ? 'text-rose-700'
+                        ? 'text-rose-700 dark:text-rose-300'
                         : day.endOfDayBalance < 0
-                        ? 'text-sky-700'
-                        : 'text-emerald-700'
+                        ? 'text-sky-700 dark:text-sky-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
                     }`}
                   >
                     {day.endOfDayBalance > 0
@@ -245,7 +245,7 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
               </div>
 
               {/* Individual works & payments on this date */}
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-slate-100 dark:divide-white/10">
                 {day.entries.map((row) => (
                   <div
                     key={row.id}
@@ -256,10 +256,10 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                         <span
                           className={`px-1.5 py-0.5 rounded-lg text-[11px] font-black shrink-0 ${
                             row.kind === 'treatment'
-                              ? 'bg-violet-100 text-violet-700'
+                              ? 'bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300'
                               : row.kind === 'check_cleared'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-700'
+                              ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                              : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                           }`}
                         >
                           {row.kind === 'treatment'
@@ -271,31 +271,31 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                         {row.toothPalmer && (
                           <PalmerBadge code={row.toothPalmer} accentHex="#7C3AED" size="xs" />
                         )}
-                        <p className="text-xs font-black text-slate-900">{row.title}</p>
+                        <p className="text-xs font-black text-slate-900 dark:text-slate-100">{row.title}</p>
                       </div>
-                      <p className="text-[11px] font-bold text-slate-500">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                         {row.doctorName}
                         {row.notes ? ` · ${row.notes}` : ''}
                       </p>
                     </div>
                     <div className="text-left shrink-0 tabular-nums space-y-0.5">
                       {row.debit > 0 && (
-                        <p className="text-[11px] font-black text-slate-800">
+                        <p className="text-[11px] font-black text-slate-800 dark:text-slate-200">
                           +{formatToman(row.debit)}
                         </p>
                       )}
                       {row.credit > 0 && (
-                        <p className="text-[11px] font-black text-emerald-700">
+                        <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-400">
                           −{formatToman(row.credit)} پرداخت
                         </p>
                       )}
                       <p
                         className={`text-[11px] font-extrabold ${
                           row.runningBalance > 0
-                            ? 'text-rose-600'
+                            ? 'text-rose-600 dark:text-rose-400'
                             : row.runningBalance < 0
-                            ? 'text-sky-600'
-                            : 'text-emerald-600'
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
                         }`}
                       >
                         مانده:{' '}
@@ -314,11 +314,11 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
         </div>
       ) : (
         /* Scrollable full tabular view */
-        <div className="rounded-[20px] bg-white border border-slate-200/80 overflow-hidden shadow-xs">
+        <div className="rounded-[20px] bg-white dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-right border-collapse text-[11px] tabular-nums min-w-[540px]">
               <thead>
-                <tr className="bg-slate-100/90 text-slate-700 font-black border-b border-slate-200">
+                <tr className="bg-slate-100/90 dark:bg-white/10 text-slate-700 dark:text-slate-200 font-black border-b border-slate-200 dark:border-white/10">
                   <th className="py-2.5 px-2.5">تاریخ</th>
                   <th className="py-2.5 px-2">دندان</th>
                   <th className="py-2.5 px-2.5">شرح کار / پرداخت و پزشک</th>
@@ -327,39 +327,39 @@ export const PatientFinancialHistoryDetail: React.FC<PatientFinancialHistoryDeta
                   <th className="py-2.5 px-2.5 text-left">مانده آن روز</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-slate-100 dark:divide-white/10">
                 {orderedRows.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/70">
-                    <td className="py-2 px-2.5 font-extrabold text-slate-700 whitespace-nowrap">
+                  <tr key={row.id} className="hover:bg-slate-50/70 dark:hover:bg-white/5">
+                    <td className="py-2 px-2.5 font-extrabold text-slate-700 dark:text-slate-300 whitespace-nowrap">
                       {formatJalaliDisplay(row.dateKey)}
                     </td>
                     <td className="py-2 px-2 whitespace-nowrap">
                       {row.toothPalmer ? (
                         <PalmerBadge code={row.toothPalmer} accentHex="#0F766E" size="xs" />
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-slate-400 dark:text-slate-500">—</span>
                       )}
                     </td>
                     <td className="py-2 px-2.5">
-                      <p className="font-black text-slate-900">{row.title}</p>
-                      <p className="text-[11px] font-bold text-slate-500">
+                      <p className="font-black text-slate-900 dark:text-slate-100">{row.title}</p>
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                         {row.doctorName}
                         {row.notes ? ` · ${row.notes}` : ''}
                       </p>
                     </td>
-                    <td className="py-2 px-2 text-left font-black text-slate-800 whitespace-nowrap">
+                    <td className="py-2 px-2 text-left font-black text-slate-800 dark:text-slate-200 whitespace-nowrap">
                       {row.debit > 0 ? formatToman(row.debit) : '—'}
                     </td>
-                    <td className="py-2 px-2 text-left font-black text-emerald-700 whitespace-nowrap">
+                    <td className="py-2 px-2 text-left font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                       {row.credit > 0 ? formatToman(row.credit) : '—'}
                     </td>
                     <td
                       className={`py-2 px-2.5 text-left font-black whitespace-nowrap ${
                         row.runningBalance > 0
-                          ? 'text-rose-700'
+                          ? 'text-rose-700 dark:text-rose-400'
                           : row.runningBalance < 0
-                          ? 'text-sky-700'
-                          : 'text-emerald-700'
+                          ? 'text-sky-700 dark:text-sky-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
                       }`}
                     >
                       {row.runningBalance > 0
@@ -559,29 +559,29 @@ export const PatientFinancialHistoryDirectory: React.FC<
   return (
     <div className="space-y-3" dir="rtl">
       {/* Header card with search & status pills */}
-      <div className="rounded-[24px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
+      <div className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5 shadow-[0_3px_14px_rgba(15,23,42,0.04)]">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-black text-slate-900">
+            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
               تاریخچه و کاردکس کامل مالی هر بیمار
             </h3>
-            <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
               تاریخ مراجعه، شماره دندان، نوع کار انجام‌شده، پرداختی همان روز و مانده حساب در همان تاریخ
             </p>
           </div>
-          <span className="px-2.5 py-1 rounded-xl bg-teal-50 text-teal-800 text-[11px] font-black tabular-nums shrink-0">
+          <span className="px-2.5 py-1 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 text-[11px] font-black tabular-nums shrink-0">
             {toPersianDigits(filtered.length)} پرونده
           </span>
         </div>
 
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={localQuery}
             onChange={(e) => setLocalQuery(e.target.value)}
             placeholder="جستجو با نام بیمار، پرونده، موبایل، شماره دندان یا نام درمان..."
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 focus:bg-white pr-9 pl-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-teal-500 transition"
+            className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 focus:bg-white dark:focus:bg-slate-900 pr-9 pl-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-teal-500 transition"
           />
         </div>
 
@@ -599,10 +599,10 @@ export const PatientFinancialHistoryDirectory: React.FC<
                 triggerHaptic('selection');
                 setStatusFilter(tab.id);
               }}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 transition tabular-nums ${
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 transition tabular-nums ${
                 statusFilter === tab.id
                   ? 'bg-teal-700 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  : 'bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/15'
               }`}
             >
               {tab.label} ({toPersianDigits(tab.count)})
@@ -613,8 +613,8 @@ export const PatientFinancialHistoryDirectory: React.FC<
 
       {/* Patient expandable cards */}
       {filtered.length === 0 ? (
-        <div className="rounded-[22px] bg-white border border-slate-100 p-8 text-center">
-          <p className="text-xs font-black text-slate-500">
+        <div className="rounded-[22px] bg-white dark:bg-slate-900/95 border border-slate-100 dark:border-white/10 p-8 text-center">
+          <p className="text-xs font-black text-slate-500 dark:text-slate-400">
             بیماری با این مشخصات در تاریخچه مالی یافت نشد
           </p>
         </div>
@@ -625,7 +625,7 @@ export const PatientFinancialHistoryDirectory: React.FC<
             return (
               <div
                 key={patient.id}
-                className="rounded-[22px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
+                className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 shadow-[0_3px_14px_rgba(15,23,42,0.04)] overflow-hidden"
               >
                 <button
                   type="button"
@@ -633,23 +633,23 @@ export const PatientFinancialHistoryDirectory: React.FC<
                     triggerHaptic('selection');
                     setExpandedPatientId(isOpen ? null : patient.id);
                   }}
-                  className="w-full p-3.5 text-right hover:bg-slate-50/70 transition"
+                  className="w-full p-3.5 text-right hover:bg-slate-50/70 dark:hover:bg-white/5 transition"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
                         <User className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="text-xs sm:text-sm font-black text-slate-900 truncate">
+                          <p className="text-xs sm:text-sm font-black text-slate-900 dark:text-slate-100 truncate">
                             {patient.fullName}
                           </p>
-                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-black tabular-nums">
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-300 text-[11px] font-black tabular-nums">
                             پرونده {toPersianDigits(patient.fileNumber)}
                           </span>
                         </div>
-                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                           <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
                             {toPersianDigits(patient.phone)}
                           </span>
@@ -671,10 +671,10 @@ export const PatientFinancialHistoryDirectory: React.FC<
                       <span
                         className={`px-2.5 py-1 rounded-xl text-[11px] font-black tabular-nums ${
                           ledger.finalBalance > 0
-                            ? 'bg-rose-50 text-rose-700'
+                            ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
                             : ledger.finalBalance < 0
-                            ? 'bg-sky-50 text-sky-700'
-                            : 'bg-emerald-50 text-emerald-700'
+                            ? 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300'
+                            : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                         }`}
                       >
                         {ledger.finalBalance > 0
@@ -684,26 +684,26 @@ export const PatientFinancialHistoryDirectory: React.FC<
                           : 'تسویه'}
                       </span>
                       {isOpen ? (
-                        <ChevronUp className="w-4 h-4 text-slate-400" />
+                        <ChevronUp className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400" />
+                        <ChevronDown className="w-4 h-4 text-slate-400 dark:text-slate-500" />
                       )}
                     </div>
                   </div>
 
                   {/* Quick mini summary row */}
-                  <div className="grid grid-cols-3 gap-1.5 mt-2.5 pt-2.5 border-t border-slate-100 text-[11px] tabular-nums">
-                    <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                      <span className="block text-[11px] text-slate-400 font-bold">کل کارکرد</span>
-                      <span className="font-black text-slate-800">{formatToman(ledger.totalCharges)}</span>
+                  <div className="grid grid-cols-3 gap-1.5 mt-2.5 pt-2.5 border-t border-slate-100 dark:border-white/10 text-[11px] tabular-nums">
+                    <div className="rounded-xl bg-slate-50 dark:bg-white/5 px-2 py-1.5">
+                      <span className="block text-[11px] text-slate-400 dark:text-slate-400 font-bold">کل کارکرد</span>
+                      <span className="font-black text-slate-800 dark:text-slate-100">{formatToman(ledger.totalCharges)}</span>
                     </div>
-                    <div className="rounded-xl bg-emerald-50/70 px-2 py-1.5">
-                      <span className="block text-[11px] text-emerald-700 font-bold">کل پرداختی</span>
-                      <span className="font-black text-emerald-700">{formatToman(ledger.totalPayments)}</span>
+                    <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 px-2 py-1.5">
+                      <span className="block text-[11px] text-emerald-700 dark:text-emerald-300 font-bold">کل پرداختی</span>
+                      <span className="font-black text-emerald-700 dark:text-emerald-300">{formatToman(ledger.totalPayments)}</span>
                     </div>
-                    <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                      <span className="block text-[11px] text-slate-400 font-bold">تعداد ردیف</span>
-                      <span className="font-black text-slate-800">
+                    <div className="rounded-xl bg-slate-50 dark:bg-white/5 px-2 py-1.5">
+                      <span className="block text-[11px] text-slate-400 dark:text-slate-400 font-bold">تعداد ردیف</span>
+                      <span className="font-black text-slate-800 dark:text-slate-100">
                         {toPersianDigits(ledger.chronological.length)} مورد
                       </span>
                     </div>
@@ -711,7 +711,7 @@ export const PatientFinancialHistoryDirectory: React.FC<
                 </button>
 
                 {isOpen && (
-                  <div className="p-3.5 pt-0 border-t border-slate-100 bg-slate-50/40">
+                  <div className="p-3.5 pt-0 border-t border-slate-100 dark:border-white/10 bg-slate-50/40 dark:bg-white/[0.02]">
                     <div className="pt-3">
                       <PatientFinancialHistoryDetail
                         ledger={ledger}

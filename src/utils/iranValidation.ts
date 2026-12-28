@@ -52,8 +52,21 @@ export function normalizeIranianMobile(raw: string): string {
 /**
  * Validates Iranian 11-digit mobile number starting with 09.
  */
-export function isValidIranianMobile(raw: string): boolean {
+export function isValidIranMobile(raw: string): boolean {
   return /^09\d{9}$/.test(normalizeIranianMobile(raw));
+}
+
+export const isValidIranianMobile = isValidIranMobile;
+
+/**
+ * Validates Iranian landline or mobile phone number.
+ */
+export function isValidLandlineOrMobile(raw: string): boolean {
+  const clean = toAsciiDigits(String(raw ?? '')).replace(/\D/g, '');
+  if (/^09\d{9}$/.test(clean)) return true;
+  if (/^0[1-8]\d{8,9}$/.test(clean)) return true;
+  if (/^\d{8,11}$/.test(clean)) return true;
+  return false;
 }
 
 /**

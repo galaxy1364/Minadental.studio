@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
@@ -451,14 +452,14 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
 
       {/* Per-POS Terminal Breakdown */}
       {summary.terminals.length > 0 && (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-black text-slate-900">موجودی به تفکیک هر دستگاه پوز</h3>
+            <h3 className="text-xs font-black text-slate-900 dark:text-slate-100">موجودی به تفکیک هر دستگاه پوز</h3>
             {accountFilterId !== 'all' && (
               <button
                 type="button"
                 onClick={() => setAccountFilterId('all')}
-                className="text-[11px] font-black text-blue-600 hover:underline"
+                className="text-[11px] font-black text-blue-600 dark:text-blue-400 hover:underline"
               >
                 نمایش همه دستگاه‌ها
               </button>
@@ -472,8 +473,8 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   key={term.accountId}
                   className={`rounded-2xl border p-3 space-y-2 transition ${
                     selected
-                      ? 'border-blue-500 bg-blue-50/70 shadow-xs'
-                      : 'border-slate-200/80 bg-slate-50/70'
+                      ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/35 shadow-xs'
+                      : 'border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/5'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -486,19 +487,19 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                       }
                       className="text-right min-w-0 flex-1"
                     >
-                      <span className="text-xs font-black text-slate-900 block truncate">
+                      <span className="text-xs font-black text-slate-900 dark:text-slate-100 block truncate">
                         {term.label}
                       </span>
-                      <span className="text-[10.5px] font-bold text-slate-500 block tabular-nums">
+                      <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 block tabular-nums">
                         {term.bankName}
                         {term.terminalId ? ` · پایانه ${toPersianDigits(term.terminalId)}` : ''}
                       </span>
                     </button>
                     <div className="text-left tabular-nums shrink-0">
-                      <span className="text-[10px] font-bold text-slate-400 block">مانده در پوز</span>
+                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block">مانده در پوز</span>
                       <strong
                         className={`text-xs font-black ${
-                          term.remainingBalance >= 0 ? 'text-blue-700' : 'text-rose-600'
+                          term.remainingBalance >= 0 ? 'text-blue-700 dark:text-blue-300' : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
                         {shortToman(term.remainingBalance)}
@@ -506,9 +507,9 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[10.5px] font-bold tabular-nums pt-1 border-t border-slate-200/70">
-                    <span className="text-emerald-700">ورودی: {shortToman(term.totalInflow)}</span>
-                    <span className="text-indigo-700">
+                  <div className="flex items-center justify-between text-[10.5px] font-bold tabular-nums pt-1 border-t border-slate-200/70 dark:border-white/10">
+                    <span className="text-emerald-700 dark:text-emerald-400">ورودی: {shortToman(term.totalInflow)}</span>
+                    <span className="text-indigo-700 dark:text-indigo-300">
                       جابجاشده: {shortToman(term.totalTransferredOut)}
                     </span>
                   </div>
@@ -517,7 +518,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                     <button
                       type="button"
                       onClick={() => openTransferModal(term.accountId)}
-                      className="w-full min-h-[38px] py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition"
+                      className="w-full min-h-[40px] py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition"
                     >
                       <ArrowLeftRight className="w-3.5 h-3.5" />
                       <span>ثبت جابجایی از این پوز</span>
@@ -532,17 +533,17 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
 
       {/* Summary Grouped by Destination Account (حساب‌های مقصد خودم) */}
       {summary.destinations.length > 0 && (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
                 <Landmark className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-xs font-black text-slate-900">
+                <h3 className="text-xs font-black text-slate-900 dark:text-slate-100">
                   جمع مبالغ جابجاشده به حساب‌های مقصد
                 </h3>
-                <span className="text-[10.5px] font-bold text-slate-500">
+                <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
                   برای فیلتر ریز تراکنش‌های هر حساب روی آن بزنید
                 </span>
               </div>
@@ -551,7 +552,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
               <button
                 type="button"
                 onClick={() => setDestinationFilter('all')}
-                className="text-[11px] font-black text-indigo-600 hover:underline whitespace-nowrap"
+                className="text-[11px] font-black text-indigo-600 dark:text-indigo-300 hover:underline whitespace-nowrap"
               >
                 همه مقصدها
               </button>
@@ -566,8 +567,8 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   key={dest.destinationAccount}
                   className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 transition ${
                     active
-                      ? 'border-indigo-500 bg-indigo-50/80'
-                      : 'border-slate-200/70 bg-slate-50/70'
+                      ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/40'
+                      : 'border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/5'
                   }`}
                 >
                   <button
@@ -579,23 +580,23 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                     }
                     className="min-w-0 flex-1 text-right"
                   >
-                    <span className="text-xs font-black text-slate-900 block truncate">
+                    <span className="text-xs font-black text-slate-900 dark:text-slate-100 block truncate">
                       {dest.destinationAccount}
                     </span>
-                    <span className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+                    <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                       {toPersianDigits(dest.transferCount)} بار انتقال · آخرین:{' '}
                       {formatJalaliDisplay(dest.lastDateKey)}
                     </span>
                   </button>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-xs font-black text-indigo-700 tabular-nums">
+                    <span className="text-xs font-black text-indigo-700 dark:text-indigo-300 tabular-nums">
                       {shortToman(dest.totalTransferred)}
                     </span>
                     {canManageFinance && (
                       <button
                         type="button"
                         onClick={() => openTransferModal(undefined, dest.destinationAccount)}
-                        className="min-h-[34px] px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[38px] px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap"
                       >
                         <Plus className="w-3 h-3" />
                         <span>انتقال جدید</span>
@@ -610,12 +611,12 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
       )}
 
       {/* Filter Controls for Chronological Dated Ledger */}
-      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+      <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-black text-slate-900">
+          <h3 className="text-xs font-black text-slate-900 dark:text-slate-100">
             ریز دقیق تراکنش‌ها و جابجایی‌ها با تاریخ
           </h3>
-          <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
             {toPersianDigits(filteredEntries.length)} ردیف
           </span>
         </div>
@@ -631,7 +632,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
               { value: 'month', label: 'فیلتر ماهانه شمسی' },
               { value: 'day', label: 'فیلتر روز مشخص' },
             ]}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black text-slate-900"
+            className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
           />
           <RadioSelectField
             title="نوع گردش پوز"
@@ -646,7 +647,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
               { value: 'in', label: 'فقط ورودی کارتخوان' },
               { value: 'expense_out', label: 'فقط پرداخت از پوز' },
             ]}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black text-slate-900"
+            className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
           />
         </div>
 
@@ -654,20 +655,20 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
           <JalaliDatePicker value={filterDateKey} onChange={setFilterDateKey} />
         )}
         {periodMode === 'month' && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5">
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3 py-1.5">
             <button
               type="button"
               onClick={() => shiftFilterMonth(-1)}
-              className="w-8 h-8 rounded-lg bg-white border border-slate-200 text-slate-700 flex items-center justify-center"
+              className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 flex items-center justify-center"
               aria-label="ماه قبل"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
-            <span className="text-xs font-black text-slate-900 tabular-nums">{monthLabel}</span>
+            <span className="text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums">{monthLabel}</span>
             <button
               type="button"
               onClick={() => shiftFilterMonth(1)}
-              className="w-8 h-8 rounded-lg bg-white border border-slate-200 text-slate-700 flex items-center justify-center"
+              className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 flex items-center justify-center"
               aria-label="ماه بعد"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -676,15 +677,15 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
         )}
 
         {periodMode !== 'all' && (
-          <div className="rounded-xl bg-blue-50/80 border border-blue-200/70 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
-            <span className="text-emerald-700">
+          <div className="rounded-xl bg-blue-50/80 dark:bg-blue-950/35 border border-blue-200/70 dark:border-blue-800/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
+            <span className="text-emerald-700 dark:text-emerald-400">
               ورودی دوره: +{shortToman(summary.periodPosInflow)}
             </span>
-            <span className="text-indigo-700">
+            <span className="text-indigo-700 dark:text-indigo-300">
               جابجایی دوره: −{shortToman(summary.periodTransferredOut)}
             </span>
             {summary.periodDirectExpenses > 0 && (
-              <span className="text-rose-700">
+              <span className="text-rose-700 dark:text-rose-400">
                 پرداخت از پوز: −{shortToman(summary.periodDirectExpenses)}
               </span>
             )}
@@ -697,15 +698,15 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
         items={filteredEntries}
         pageSize={30}
         emptyState={
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center space-y-2.5">
-            <p className="text-xs font-black text-slate-700">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-6 text-center space-y-2.5">
+            <p className="text-xs font-black text-slate-700 dark:text-slate-200">
               تراکنشی در این فیلتر یافت نشد.
             </p>
             {canManageFinance && (
               <button
                 type="button"
                 onClick={() => openTransferModal()}
-                className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-black inline-flex items-center gap-1.5"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-black inline-flex items-center gap-1.5"
               >
                 <ArrowLeftRight className="w-3.5 h-3.5" />
                 <span>ثبت اولین جابجایی از پوز</span>
@@ -721,12 +722,12 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
           return (
             <div
               key={entry.id}
-              className={`rounded-[20px] bg-white/95 border p-3.5 space-y-2 shadow-[0_2px_8px_rgba(15,23,42,0.03)] ${
+              className={`rounded-[20px] bg-white/95 dark:bg-[#111927]/95 border p-3.5 space-y-2 shadow-[0_2px_8px_rgba(15,23,42,0.03)] ${
                 isTransfer
-                  ? 'border-indigo-200/90'
+                  ? 'border-indigo-200/90 dark:border-indigo-800/60'
                   : isIn
-                  ? 'border-emerald-200/80'
-                  : 'border-amber-200/80'
+                  ? 'border-emerald-200/80 dark:border-emerald-800/50'
+                  : 'border-amber-200/80 dark:border-amber-800/50'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -734,10 +735,10 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   <div
                     className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
                       isIn
-                        ? 'bg-emerald-50 text-emerald-700'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                         : isTransfer
-                        ? 'bg-indigo-50 text-indigo-700'
-                        : 'bg-amber-50 text-amber-700'
+                        ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                        : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                     }`}
                   >
                     {isIn ? (
@@ -753,10 +754,10 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                       <span
                         className={`text-[10px] font-black px-2 py-0.5 rounded-lg ${
                           isIn
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
                             : isTransfer
-                            ? 'bg-indigo-100 text-indigo-800'
-                            : 'bg-amber-100 text-amber-800'
+                            ? 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-300'
+                            : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
                         }`}
                       >
                         {isIn
@@ -765,23 +766,23 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                           ? 'جابجایی به حساب خودم'
                           : 'پرداخت از پوز'}
                       </span>
-                      <span className="text-[11px] font-black text-slate-600 tabular-nums">
+                      <span className="text-[11px] font-black text-slate-600 dark:text-slate-300 tabular-nums">
                         {formatJalaliDisplay(entry.dateKey)}
                         {entry.time ? ` · ساعت ${toPersianDigits(entry.time)}` : ''}
                       </span>
                     </div>
-                    <h4 className="text-xs font-black text-slate-900 mt-1 break-words">
+                    <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 mt-1 break-words">
                       {isTransfer
                         ? `انتقال به: ${entry.destinationAccount || entry.partyName}`
                         : entry.title}
                     </h4>
-                    <p className="text-[11px] font-bold text-slate-500 mt-0.5 break-words">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 break-words">
                       پوز: {entry.posAccountLabel}
                       {!isTransfer && entry.partyName ? ` · ${entry.partyName}` : ''}
                       {entry.refCode ? ` · پیگیری: ${toPersianDigits(entry.refCode)}` : ''}
                     </p>
                     {entry.notes && (
-                      <p className="text-[10.5px] font-bold text-slate-400 mt-0.5 break-words">
+                      <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 break-words">
                         {entry.notes}
                       </p>
                     )}
@@ -792,27 +793,27 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   <span
                     className={`text-sm font-black block dir-ltr ${
                       isIn
-                        ? 'text-emerald-700'
+                        ? 'text-emerald-700 dark:text-emerald-400'
                         : isTransfer
-                        ? 'text-indigo-700'
-                        : 'text-rose-700'
+                        ? 'text-indigo-700 dark:text-indigo-300'
+                        : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
                     {isIn ? '+' : '−'}
                     {formatPersianNumber(entry.amount)} ت
                   </span>
-                  <span className="text-[10px] font-bold text-slate-500 block mt-0.5">
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mt-0.5">
                     مانده پوز: {shortToman(entry.runningBalance)}
                   </span>
                 </div>
               </div>
 
               {isAdminUser && srcFin && (
-                <div className="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-100">
+                <div className="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-100 dark:border-white/10">
                   <button
                     type="button"
                     onClick={() => setAdminEditTarget({ type: 'financial', record: srcFin })}
-                    className="min-h-[36px] px-2.5 rounded-lg bg-indigo-50 text-indigo-700 text-[10.5px] font-black flex items-center gap-1"
+                    className="min-h-[38px] px-3 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-black flex items-center gap-1"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>ویرایش مدیر</span>
@@ -820,7 +821,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleDeletePosFinancial(srcFin.id)}
-                    className="min-h-[36px] px-2.5 rounded-lg bg-rose-50 text-rose-600 text-[10.5px] font-black flex items-center gap-1"
+                    className="min-h-[38px] px-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 text-[10.5px] font-black flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>حذف</span>
@@ -848,15 +849,21 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
         footer={
           <div className="space-y-1.5 w-full">
             {(transferAmount <= 0 || !destAccount.trim()) && (
-              <p className="text-[11px] font-bold text-slate-500 text-center">
-                حساب مقصد و مبلغ جابجایی را وارد کنید.
-              </p>
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-1.5 text-[11px] font-black text-amber-800 dark:text-amber-300 text-center">
+                برای ثبت تکمیل کنید:{' '}
+                {[
+                  !destAccount.trim() ? 'حساب یا کارت مقصد' : null,
+                  transferAmount <= 0 ? 'مبلغ جابجایی' : null,
+                ]
+                  .filter(Boolean)
+                  .join('، ')}
+              </div>
             )}
             <button
               type="submit"
               form="pos-transfer-form"
               disabled={savingTransfer || transferAmount <= 0 || !destAccount.trim()}
-              className="w-full min-h-[44px] py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 text-white text-sm font-black shadow-md"
             >
               {savingTransfer ? 'در حال ثبت...' : 'ثبت جابجایی و کسر از مانده پوز'}
             </button>
@@ -885,14 +892,14 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                 value: t.accountId,
                 label: `${t.label} (مانده: ${shortToman(t.remainingBalance)})`,
               }))}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-slate-900"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
             />
           ) : (
-            <div className="rounded-2xl bg-blue-50 border border-blue-200 p-3 flex items-center justify-between text-xs tabular-nums">
-              <span className="font-bold text-blue-900">
+            <div className="rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 p-3 flex items-center justify-between text-xs tabular-nums">
+              <span className="font-bold text-blue-900 dark:text-blue-200">
                 {selectedSourceTerminal?.label || 'کارتخوان اصلی مطب'}
               </span>
-              <strong className="font-black text-blue-700">
+              <strong className="font-black text-blue-700 dark:text-blue-300">
                 موجودی: {formatToman(selectedSourceTerminal?.remainingBalance || 0)}
               </strong>
             </div>
@@ -902,7 +909,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
             <button
               type="button"
               onClick={() => setTransferAmount(selectedSourceTerminal.remainingBalance)}
-              className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-xs font-black flex items-center justify-between tabular-nums"
+              className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 border border-sky-200 dark:border-sky-800/60 text-sky-800 dark:text-sky-200 text-xs font-black flex items-center justify-between tabular-nums"
             >
               <span>انتقال کل موجودی فعلی پوز</span>
               <span>{formatToman(selectedSourceTerminal.remainingBalance)}</span>
@@ -916,7 +923,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
           />
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
               نام حساب یا شماره کارت مقصد <span className="text-rose-500 font-black">*</span>
             </label>
             <input
@@ -925,7 +932,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
               value={destAccount}
               onChange={(e) => setDestAccount(e.target.value)}
               placeholder="مثال: حساب شخصی ملت ****۴۸۱۲"
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
             />
             {summary.knownDestinations.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mt-2">
@@ -934,10 +941,10 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                     key={known}
                     type="button"
                     onClick={() => setDestAccount(known)}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-xl text-[11px] font-black border transition ${
+                    className={`min-h-[38px] px-2.5 py-1 rounded-xl text-[11px] font-black border transition ${
                       destAccount.trim() === known
                         ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        : 'bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/10 hover:bg-slate-100'
                     }`}
                   >
                     {known}
@@ -948,14 +955,22 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
               مبلغ جابجایی (تومان) <span className="text-rose-500 font-black">*</span>
             </label>
             <TomanAmountInput
               value={transferAmount}
               onChange={setTransferAmount}
-              inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              inputClassName="rounded-2xl py-2.5 text-sm bg-white dark:bg-white/5 text-slate-900 dark:text-slate-100"
             />
+            {selectedSourceTerminal && transferAmount > Math.max(0, selectedSourceTerminal.remainingBalance) && (
+              <div className="mt-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-black text-amber-800 dark:text-amber-300 flex items-center gap-1.5 tabular-nums">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  هشدار: مبلغ جابجایی بیشتر از مانده فعلی این پوز ({shortToman(selectedSourceTerminal.remainingBalance)}) است و مانده منفی می‌شود.
+                </span>
+              </div>
+            )}
           </div>
 
           <ClinicalStepHeader
@@ -966,17 +981,17 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ انتقال</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تاریخ انتقال</label>
               <JalaliDatePicker value={transferDateKey} onChange={setTransferDateKey} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">ساعت انتقال</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">ساعت انتقال</label>
               <PersianTimeSelect value={transferTime} onChange={setTransferTime} />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
               شماره پیگیری / ارجاع بانکی (اختیاری)
             </label>
             <input
@@ -984,18 +999,18 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
               value={transferRef}
               onChange={(e) => setTransferRef(e.target.value)}
               placeholder="کد پیگیری کارت‌به‌کارت / ساتنا / پایا..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">توضیحات (اختیاری)</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">توضیحات (اختیاری)</label>
             <input
               type="text"
               value={transferNotes}
               onChange={(e) => setTransferNotes(e.target.value)}
               placeholder="مثلاً: تسویه روزانه پوز به حساب شخصی..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold text-slate-900"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
         </form>

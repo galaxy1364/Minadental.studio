@@ -57,6 +57,8 @@ export const CheckLifecycleSheets: React.FC<CheckLifecycleSheetsProps> = ({
   shortToman,
 }) => {
   const hasUnpaidLab = labOrders.some((l) => l.paymentStatus !== 'paid');
+  const cleanSayadi = normalizeSayadiId(sayadiEditId);
+  const isSayadiInvalid = cleanSayadi.length > 0 && !isValidSayadiIdFormat(cleanSayadi);
 
   return (
     <>
@@ -74,25 +76,33 @@ export const CheckLifecycleSheets: React.FC<CheckLifecycleSheetsProps> = ({
         accentHex="#0284C7"
         icon={<QrCode className="w-5 h-5" />}
         footer={
-          <div className="flex items-center gap-2">
-            <button
-              type="submit"
-              form="fin-sayadi-form"
-              className="flex-1 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-black shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
-            >
-              ذخیره وضعیت صیاد
-            </button>
-            {sayadiTargetCheck &&
-              (sayadiTargetCheck.status === 'pending' ||
-                sayadiTargetCheck.status === 'bounced') && (
-                <button
-                  type="button"
-                  onClick={() => onOpenReplaceCheck(sayadiTargetCheck)}
-                  className="px-4 py-3 rounded-2xl bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-xs font-black whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-                >
-                  جایگزینی چک
-                </button>
-              )}
+          <div className="space-y-1.5 w-full">
+            {isSayadiInvalid && (
+              <p className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-black text-amber-800 dark:text-amber-300 text-center">
+                الزامی: شناسه صیادی در صورت ورود باید دقیقاً ۱۶ رقم معتبر باشد ({toPersianDigits(cleanSayadi.length)}/۱۶).
+              </p>
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                form="fin-sayadi-form"
+                disabled={isSayadiInvalid}
+                className="flex-1 min-h-[44px] py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 transition"
+              >
+                ذخیره وضعیت صیاد
+              </button>
+              {sayadiTargetCheck &&
+                (sayadiTargetCheck.status === 'pending' ||
+                  sayadiTargetCheck.status === 'bounced') && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenReplaceCheck(sayadiTargetCheck)}
+                    className="min-h-[44px] px-4 py-3 rounded-2xl bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-xs font-black whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                  >
+                    جایگزینی چک
+                  </button>
+                )}
+            </div>
           </div>
         }
       >
@@ -128,22 +138,22 @@ export const CheckLifecycleSheets: React.FC<CheckLifecycleSheetsProps> = ({
                     : 'text-sky-700 dark:text-sky-400'
                 }`}
               >
-                {toPersianDigits(normalizeSayadiId(sayadiEditId).length)}/۱۶
+                {toPersianDigits(cleanSayadi.length)}/۱۶
               </span>
             </div>
             <input
               type="text"
               inputMode="numeric"
               maxLength={16}
-              value={sayadiEditId ? toPersianDigits(normalizeSayadiId(sayadiEditId)) : ''}
+              value={sayadiEditId ? toPersianDigits(cleanSayadi) : ''}
               onChange={(e) => setSayadiEditId(normalizeSayadiId(e.target.value))}
               dir={sayadiEditId ? 'ltr' : 'rtl'}
               placeholder="شناسه ۱۶ رقمی صیاد"
               className={`w-full rounded-2xl border bg-slate-50 dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm font-black tracking-wider text-right tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 ${
                 sayadiEditId && !isValidSayadiIdFormat(sayadiEditId)
-                  ? 'border-rose-400'
+                  ? 'border-rose-400 dark:border-rose-500'
                   : sayadiEditId && isValidSayadiIdFormat(sayadiEditId)
-                  ? 'border-emerald-400'
+                  ? 'border-emerald-400 dark:border-emerald-500'
                   : 'border-slate-200 dark:border-slate-700'
               }`}
             />
@@ -151,7 +161,7 @@ export const CheckLifecycleSheets: React.FC<CheckLifecycleSheetsProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-              مرحله صیاد
+              مرحله صیاد <span className="text-rose-600 dark:text-rose-400">*</span>
             </label>
             <RadioSelectField
               title="مرحله صیاد"
@@ -228,13 +238,21 @@ export const CheckLifecycleSheets: React.FC<CheckLifecycleSheetsProps> = ({
         accentHex="#0D9488"
         icon={<ArrowUpRight className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="fin-endorse-form"
-            className="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
-          >
-            تأیید و ثبت خرج چک
-          </button>
+          <div className="space-y-1.5 w-full">
+            {!endorseRecipient.trim() && (
+              <p className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-black text-amber-800 dark:text-amber-300 text-center">
+                الزامی: نام گیرنده نهایی چک را وارد کنید.
+              </p>
+            )}
+            <button
+              type="submit"
+              form="fin-endorse-form"
+              disabled={!endorseRecipient.trim()}
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 transition"
+            >
+              تأیید و ثبت خرج چک
+            </button>
+          </div>
         }
       >
         <form id="fin-endorse-form" onSubmit={onConfirmSpendCheck} className="space-y-3">
@@ -308,13 +326,20 @@ export const CheckLifecycleSheets: React.FC<CheckLifecycleSheetsProps> = ({
               title="نام گیرنده نهایی و تأیید خرج چک"
               tone="emerald"
             />
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+              نام گیرنده نهایی <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
             <input
               type="text"
               required
               value={endorseRecipient}
               onChange={(e) => setEndorseRecipient(e.target.value)}
-              placeholder="نام شخص یا مرکز..."
-              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+              placeholder="نام شخص، لابراتوار یا فروشنده..."
+              className={`w-full rounded-2xl border bg-white dark:bg-slate-800/70 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
+                !endorseRecipient.trim()
+                  ? 'border-amber-300 dark:border-amber-700'
+                  : 'border-slate-200 dark:border-slate-700'
+              }`}
             />
           </div>
         </form>

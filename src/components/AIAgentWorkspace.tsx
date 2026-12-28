@@ -41,7 +41,7 @@ import type {
 import { triggerHaptic } from '../utils/haptics';
 import { compressImageFile } from '../utils/imageCompress';
 import { DEFAULT_CLINIC_UNITS } from '../utils/inventoryEngine';
-import { isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
+import { isValidIranMobile, isValidSayadiIdFormat, normalizeSayadiId } from '../utils/iranValidation';
 import { addDaysToJalaliKey, formatJalaliDisplay, formatPersianTimeHHMM, formatToman, getTodayJalaliKey, toEnglishDigits, toPersianDigits } from '../utils/jalali';
 import { runAiAgentApi, runAiVisionApi, transcribeAiAudioApi } from '../utils/sqlSyncClient';
 import { JalaliDatePicker } from './JalaliDatePicker';
@@ -583,15 +583,16 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         ? proposal.payload.patientName.trim()
         : '';
     if (!pName) return;
+    const rawPhone =
+      'patientPhone' in proposal.payload && typeof proposal.payload.patientPhone === 'string'
+        ? proposal.payload.patientPhone.trim()
+        : '';
     setQuickPatBusyId(proposal.id);
     try {
       const created = await upsertPatient({
         fileNumber: nextFileNo,
         fullName: pName,
-        phone:
-          'patientPhone' in proposal.payload && proposal.payload.patientPhone
-            ? String(proposal.payload.patientPhone)
-            : '09',
+        phone: rawPhone,
         nationalId: '',
         birthYear: '',
         medicalAlerts: 'ندارد',
@@ -610,10 +611,12 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       }) as AiActionProposal);
       triggerHaptic('success');
     } catch (err) {
-      setCommitErrorById((prev) => ({
-        ...prev,
-        [proposal.id]: err instanceof Error ? err.message : 'خطا در ثبت سریع بیمار',
-      }));
+      if (!(err instanceof Error && (err.message === 'CANCELLED' || err.message === 'CANCELLED_BY_USER'))) {
+        setCommitErrorById((prev) => ({
+          ...prev,
+          [proposal.id]: err instanceof Error ? err.message : 'خطا در ثبت سریع بیمار',
+        }));
+      }
     } finally {
       setQuickPatBusyId(null);
     }
@@ -713,10 +716,14 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         case 'patient': {
           const pl = proposal.payload;
           if (!pl.fullName.trim()) throw new Error('نام بیمار الزامی است.');
+          const cleanPhone = (pl.phone || '').trim();
+          if (!cleanPhone || !isValidIranMobile(cleanPhone)) {
+            throw new Error('شماره موبایل معتبر (۱۱ رقم با ۰۹) برای تشکیل پرونده الزامی است.');
+          }
           const created = await upsertPatient({
             fileNumber: nextFileNo,
             fullName: pl.fullName.trim(),
-            phone: pl.phone || '09',
+            phone: cleanPhone,
             nationalId: pl.nationalId || '',
             birthYear: pl.birthYear || '',
             insurance: pl.insurance,
@@ -850,10 +857,12 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       setCommittedIds((prev) => ({ ...prev, [proposal.id]: { ok: true, note: successNote } }));
       triggerHaptic('success');
     } catch (err) {
-      setCommitErrorById((prev) => ({
-        ...prev,
-        [proposal.id]: err instanceof Error ? err.message : 'خطا در ثبت نهایی',
-      }));
+      if (!(err instanceof Error && (err.message === 'CANCELLED' || err.message === 'CANCELLED_BY_USER'))) {
+        setCommitErrorById((prev) => ({
+          ...prev,
+          [proposal.id]: err instanceof Error ? err.message : 'خطا در ثبت نهایی',
+        }));
+      }
     } finally {
       setCommittingId(null);
     }
@@ -874,13 +883,13 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       return (
         <div
           key={proposal.id}
-          className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500"
+          className="rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400"
         >
           <span className="truncate">پیش‌نمایش لغو شد: {proposal.title}</span>
           <button
             type="button"
             onClick={() => setDismissedIds((prev) => ({ ...prev, [proposal.id]: false }))}
-            className="text-indigo-600 font-black shrink-0"
+            className="text-indigo-600 dark:text-indigo-300 font-black shrink-0"
           >
             بازگردانی
           </button>
@@ -890,36 +899,36 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
 
     const toneTextCls = (tone?: 'emerald' | 'rose' | 'indigo' | 'amber' | 'slate') =>
       tone === 'emerald'
-        ? 'text-emerald-700'
+        ? 'text-emerald-700 dark:text-emerald-300'
         : tone === 'rose'
-        ? 'text-rose-600'
+        ? 'text-rose-600 dark:text-rose-300'
         : tone === 'indigo'
-        ? 'text-indigo-700'
+        ? 'text-indigo-700 dark:text-indigo-300'
         : tone === 'amber'
-        ? 'text-amber-700'
-        : 'text-slate-900';
+        ? 'text-amber-700 dark:text-amber-300'
+        : 'text-slate-900 dark:text-slate-100';
 
     return (
       <div
         key={proposal.id}
-        className="rounded-[20px] bg-white border border-slate-200/90 overflow-hidden shadow-[0_3px_14px_rgba(15,23,42,0.06)]"
+        className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 overflow-hidden shadow-[0_3px_14px_rgba(15,23,42,0.06)] dark:shadow-[0_4px_16px_rgba(0,0,0,0.35)]"
       >
         {/* Fixed Iranian Banking Accent Top Bar */}
         <div className={`h-1 w-full ${committed ? 'bg-emerald-500' : meta.stripeCls}`} />
 
         {/* Unified Receipt Header */}
-        <div className="px-3 py-2.5 flex items-center justify-between gap-2 border-b border-slate-100">
+        <div className="px-3 py-2.5 flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-2 min-w-0">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${meta.iconBgCls}`}>
               {meta.icon}
             </div>
             <div className="min-w-0">
-              <h4 className="text-[12px] font-black text-slate-900 truncate">{meta.label}</h4>
-              <p className="text-[11px] font-bold text-slate-500 truncate">{proposal.title}</p>
+              <h4 className="text-[12px] font-black text-slate-900 dark:text-slate-100 truncate">{meta.label}</h4>
+              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">{proposal.title}</p>
             </div>
           </div>
           {committed ? (
-            <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+            <span className="px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300 text-[11px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
               <CheckCircle2 className="w-3 h-3" />
               ثبت‌شده
             </span>
@@ -927,8 +936,8 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             <span
               className={`px-2 py-0.5 rounded-lg text-[11px] font-black border shrink-0 whitespace-nowrap ${
                 hasWarnings
-                  ? 'bg-amber-50 border-amber-200 text-amber-800'
-                  : 'bg-slate-50 border-slate-200 text-slate-700'
+                  ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
               }`}
             >
               {hasWarnings ? 'نیاز به بررسی' : 'پیش‌نمایش تأیید'}
@@ -938,13 +947,13 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
 
         {/* Fixed 2-Column Iranian Banking Receipt Summary Table */}
         <div className="px-3 py-2">
-          <div className="rounded-xl bg-slate-50/80 border border-slate-200/70 divide-y divide-slate-200/60 overflow-hidden">
+          <div className="rounded-xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 divide-y divide-slate-200/60 dark:divide-slate-700/60 overflow-hidden">
             {receiptRows.map((row, idx) => (
               <div
                 key={`${proposal.id}-r-${idx}`}
                 className="px-2.5 py-1.5 flex items-start justify-between gap-3 text-[11px]"
               >
-                <span className="font-bold text-slate-500 shrink-0">{row.label}</span>
+                <span className="font-bold text-slate-500 dark:text-slate-400 shrink-0">{row.label}</span>
                 <span
                   className={`font-black text-left tabular-nums break-words max-w-[65%] ${toneTextCls(row.tone)} ${
                     row.ltr ? 'dir-ltr' : ''
@@ -964,9 +973,9 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             {proposal.warnings.map((w, idx) => (
               <div
                 key={idx}
-                className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-black text-amber-900 flex items-start gap-1.5"
+                className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 px-2.5 py-1.5 text-[11px] font-black text-amber-900 dark:text-amber-200 flex items-start gap-1.5"
               >
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <span>{w}</span>
               </div>
             ))}
@@ -974,17 +983,20 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         )}
 
         {!proposal.permissionsOk && proposal.permissionError && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800">
+          <div
+            role="alert"
+            className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200"
+          >
             {proposal.permissionError}
           </div>
         )}
 
         {/* Patient Disambiguation or Quick-Create */}
         {!committed && (candidates.length > 0 || proposal.patientMissing) && 'patientName' in proposal.payload && (
-          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
+          <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 p-2.5 space-y-2">
             {candidates.length > 0 && (
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   انتخاب / تطبیق پرونده بیمار ({toPersianDigits(candidates.length)} گزینه):
                 </label>
                 <RadioSelectField
@@ -1012,20 +1024,20 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     label: c.fullName,
                     subtitle: `پرونده ${toPersianDigits(c.fileNumber)} · ${toPersianDigits(c.phone)}`,
                   }))}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
             )}
             {proposal.patientMissing && (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-amber-800">
+                <span className="text-[11px] font-bold text-amber-800 dark:text-amber-200">
                   پرونده بیمار در سیستم پیدا نشد.
                 </span>
                 <button
                   type="button"
                   disabled={quickPatBusyId === proposal.id}
                   onClick={() => void handleQuickCreatePatient(proposal)}
-                  className="px-2.5 py-1.5 rounded-xl bg-teal-600 text-white text-[11px] font-black inline-flex items-center gap-1 shrink-0"
+                  className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-black inline-flex items-center gap-1 shrink-0 disabled:opacity-60"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   {quickPatBusyId === proposal.id ? 'در حال ثبت...' : 'ثبت سریع بیمار'}
@@ -1037,13 +1049,13 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
 
         {/* Editable Structured Fields (collapsible so preview stays clean & banking-standard) */}
         {!committed && isEditing && (
-        <div className="pt-1 border-t border-slate-100 space-y-2">
+        <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-2">
         {proposal.kind === 'appointment' && (() => {
           const p = (proposal as AiAppointmentProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">نام بیمار</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">نام بیمار</label>
                 <input
                   type="text"
                   value={p.patientName}
@@ -1053,11 +1065,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       payload: { ...(prev as AiAppointmentProposal).payload, patientName: e.target.value },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-bold"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">پزشک</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">پزشک</label>
                 <RadioSelectField
                   title="پزشک"
                   stackLevel={2}
@@ -1074,7 +1086,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       ? [{ value: p.doctorName, label: p.doctorName }]
                       : []),
                   ]}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
@@ -1092,7 +1104,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-0.5">ساعت</label>
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">ساعت</label>
                   <PersianTimeSelect
                     value={p.time}
                     onChange={(val) =>
@@ -1105,11 +1117,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     endHour={22}
                     stepMinutes={15}
                     ariaLabel="ساعت نوبت پیشنهادی"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-xs font-black tabular-nums"
+                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-1.5 py-1.5 text-xs font-black tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 mb-0.5">مدت (دقیقه)</label>
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">مدت (دقیقه)</label>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1124,12 +1136,12 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                         },
                       }) as AiActionProposal);
                     }}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-1.5 py-1.5 text-xs font-black text-center tabular-nums"
+                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-1.5 py-1.5 text-xs font-black text-center tabular-nums"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">یونیت</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">یونیت</label>
                 <RadioSelectField
                   title="یونیت"
                   stackLevel={2}
@@ -1141,11 +1153,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     }) as AiActionProposal)
                   }
                   options={clinicUnits.map((u) => ({ value: u, label: u }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">علت مراجعه</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">علت مراجعه</label>
                 <input
                   type="text"
                   value={p.reason}
@@ -1155,7 +1167,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       payload: { ...(prev as AiAppointmentProposal).payload, reason: e.target.value },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-bold"
                 />
               </div>
             </div>
@@ -1168,7 +1180,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">بیمار / طرف حساب</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">بیمار / طرف حساب</label>
                 <input
                   type="text"
                   value={p.patientName}
@@ -1178,11 +1190,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       payload: { ...(prev as AiFinancialProposal).payload, patientName: e.target.value },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-bold"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">نوع سند</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">نوع سند</label>
                 <RadioSelectField
                   title="نوع سند"
                   stackLevel={2}
@@ -1204,7 +1216,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     { value: 'promissory_note', label: 'سفته' },
                     { value: 'expense', label: 'هزینه مطب' },
                   ]}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs font-bold text-slate-900"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="col-span-2">
@@ -1233,7 +1245,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
                   {isCheck ? 'شماره سریال چک' : 'بانک / توضیح'}
                 </label>
                 <input
@@ -1248,21 +1260,21 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       },
                     }) as AiActionProposal)
                   }
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold dir-ltr"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-bold dir-ltr"
                 />
               </div>
               {isCheck && (
                 <>
                   <div>
                     <div className="flex items-center justify-between mb-0.5">
-                      <label className="text-[11px] font-bold text-slate-500">شناسه صیادی (۱۶ رقم)</label>
+                      <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400">شناسه صیادی (۱۶ رقم)</label>
                       <span
                         className={`text-[11px] font-black tabular-nums ${
                           p.sayadiId && isValidSayadiIdFormat(p.sayadiId)
-                            ? 'text-emerald-700'
+                            ? 'text-emerald-700 dark:text-emerald-300'
                             : p.sayadiId
-                            ? 'text-rose-600'
-                            : 'text-slate-400'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-slate-400 dark:text-slate-500'
                         }`}
                       >
                         {toPersianDigits(normalizeSayadiId(p.sayadiId || '').length)}/۱۶
@@ -1282,17 +1294,17 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       }}
                       dir={p.sayadiId ? 'ltr' : 'rtl'}
                       placeholder="۱۶ رقم صیادی"
-                      className={`w-full rounded-xl border bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-right tabular-nums ${
+                      className={`w-full min-h-[38px] rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold text-right tabular-nums ${
                         p.sayadiId && !isValidSayadiIdFormat(p.sayadiId)
-                          ? 'border-rose-400'
+                          ? 'border-rose-400 dark:border-rose-500'
                           : p.sayadiId && isValidSayadiIdFormat(p.sayadiId)
-                          ? 'border-emerald-400'
-                          : 'border-slate-200'
+                          ? 'border-emerald-400 dark:border-emerald-500'
+                          : 'border-slate-200 dark:border-slate-700'
                       }`}
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-500 mb-0.5">نام بانک</label>
+                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">نام بانک</label>
                     <input
                       type="text"
                       value={p.bankName}
@@ -1302,7 +1314,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                           payload: { ...(prev as AiFinancialProposal).payload, bankName: e.target.value },
                         }) as AiActionProposal)
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
+                      className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-bold"
                     />
                   </div>
                 </>
@@ -1326,7 +1338,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     }) as AiActionProposal)
                   }
                   placeholder="عنوان درمان"
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
                 />
                 <JalaliDatePicker
                   modal
@@ -1389,11 +1401,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     payload: { ...(prev as AiPatientProposal).payload, fullName: e.target.value },
                   }) as AiActionProposal)
                 }
-                placeholder="نام و نام خانوادگی"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                placeholder="نام و نام خانوادگی *"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 font-bold"
               />
               <input
-                type="text"
+                type="tel"
                 value={p.phone}
                 onChange={(e) =>
                   updateProposalInTurns(proposal.id, (prev) => ({
@@ -1401,8 +1413,8 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     payload: { ...(prev as AiPatientProposal).payload, phone: e.target.value },
                   }) as AiActionProposal)
                 }
-                placeholder="شماره موبایل"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold dir-ltr"
+                placeholder="شماره موبایل * (۰۹۱۲...)"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 font-bold dir-ltr tabular-nums"
               />
             </div>
           );
@@ -1421,7 +1433,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     payload: { ...(prev as AiReminderProposal).payload, title: e.target.value },
                   }) as AiActionProposal)
                 }
-                className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                className="col-span-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
               />
               <JalaliDatePicker
                 modal
@@ -1445,7 +1457,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 endHour={23}
                 stepMinutes={15}
                 ariaLabel="ساعت یادآور پیشنهادی"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold tabular-nums"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold tabular-nums"
               />
             </div>
           );
@@ -1465,7 +1477,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                   }) as AiActionProposal)
                 }
                 placeholder="نوع پروتز"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
               />
               <input
                 type="text"
@@ -1477,7 +1489,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                   }) as AiActionProposal)
                 }
                 placeholder="نام لابراتوار"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
               />
               <JalaliDatePicker
                 modal
@@ -1518,7 +1530,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                   }) as AiActionProposal)
                 }
                 placeholder="برند ایمپلنت"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
               />
               <JalaliDatePicker
                 modal
@@ -1549,10 +1561,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                   }) as AiActionProposal)
                 }
                 placeholder="نام متریال / کالا"
-                className="col-span-2 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                className="col-span-2 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
               />
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">تعداد ({p.unit})</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">تعداد ({p.unit})</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -1568,11 +1580,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       },
                     }) as AiActionProposal);
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-black text-center tabular-nums"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-black text-center tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-0.5">نوع گردش</label>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">نوع گردش</label>
                 <RadioSelectField
                   title="نوع گردش"
                   stackLevel={2}
@@ -1591,7 +1603,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     { value: 'out_treatment', label: 'خروج / مصرف (-)' },
                     { value: 'adjust', label: 'تعدیل انبار' },
                   ]}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2 py-1.5 font-bold text-slate-900"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
             </div>
@@ -1612,7 +1624,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       payload: { ...(prev as AiSmsProposal).payload, targetName: e.target.value },
                     }) as AiActionProposal)
                   }
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
                 />
                 <input
                   type="text"
@@ -1624,7 +1636,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     }) as AiActionProposal)
                   }
                   placeholder="شماره تماس"
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold dir-ltr"
+                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold dir-ltr tabular-nums"
                 />
               </div>
               <textarea
@@ -1636,7 +1648,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                     payload: { ...(prev as AiSmsProposal).payload, body: e.target.value },
                   }) as AiActionProposal)
                 }
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-bold"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
               />
             </div>
           );
@@ -1646,14 +1658,18 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         )}
 
         {commitErr && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200"
+          >
             {commitErr}
           </div>
         )}
 
         {committed ? (
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-black text-emerald-900 truncate">{committed.note}</span>
+          <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-3 py-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200 truncate">{committed.note}</span>
             {onNavigate && (
               <button
                 type="button"
@@ -1661,7 +1677,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                   onNavigate(meta.module);
                   onClose?.();
                 }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
               >
                 <span>مشاهده</span>
                 <ArrowUpLeft className="w-3 h-3" />
@@ -1674,7 +1690,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               type="button"
               disabled={!proposal.permissionsOk || isCommitting}
               onClick={() => void handleCommitProposal(proposal)}
-              className="flex-1 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 shadow-xs transition whitespace-nowrap"
+              className="flex-1 min-h-[44px] h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45 text-white text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 shadow-xs transition whitespace-nowrap"
             >
               {isCommitting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1688,10 +1704,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               onClick={() =>
                 setEditingIds((prev) => ({ ...prev, [proposal.id]: !prev[proposal.id] }))
               }
-              className={`h-9 px-3 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition ${
+              className={`min-h-[44px] h-11 px-3 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition ${
                 isEditing
-                  ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-200'
+                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
               }`}
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -1700,11 +1716,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setDismissedIds((prev) => ({ ...prev, [proposal.id]: true }))}
-              className="w-9 h-9 rounded-xl border border-slate-200 bg-slate-50 hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 flex items-center justify-center shrink-0 transition"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/50 hover:border-rose-200 dark:hover:border-rose-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 flex items-center justify-center shrink-0 transition"
               title="لغو پیش‌نمایش"
               aria-label="لغو پیش‌نمایش"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4" />
             </button>
           </div>
         )}
@@ -1716,21 +1732,21 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
   return (
     <div className="space-y-2.5">
       {/* Header Banner — clean non-truncating phone layout */}
-      <div className="rounded-[20px] bg-gradient-to-l from-violet-600/10 via-indigo-500/8 to-sky-500/10 border border-violet-200/80 px-3 py-2.5 flex items-center justify-between gap-2">
+      <div className="rounded-[20px] bg-gradient-to-l from-violet-600/10 via-indigo-500/8 to-sky-500/10 dark:from-violet-950/50 dark:via-indigo-950/40 dark:to-sky-950/40 border border-violet-200/80 dark:border-violet-800/60 px-3 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
             <Bot className="w-4.5 h-4.5" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <h3 className="text-[12.5px] font-black text-slate-900 whitespace-nowrap">
+              <h3 className="text-[12.5px] font-black text-slate-900 dark:text-slate-100 whitespace-nowrap">
                 دستیار هوشمند
               </h3>
-              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-black shrink-0 whitespace-nowrap">
+              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-black shrink-0 whitespace-nowrap">
                 زنده
               </span>
             </div>
-            <p className="text-[11px] font-bold text-slate-600 mt-0.5 truncate">
+            <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 mt-0.5 truncate">
               ویس · چک · پیش‌نمایش بانکی
             </p>
           </div>
@@ -1740,10 +1756,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setTurns([])}
-              className="w-8 h-8 rounded-xl bg-white/90 text-slate-600 hover:text-slate-900 flex items-center justify-center border border-slate-200/70"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-xl bg-white/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white flex items-center justify-center border border-slate-200/70 dark:border-slate-700"
               title="گفتگوی جدید"
+              aria-label="گفتگوی جدید"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className="w-4 h-4" />
             </button>
           )}
           {compact && onOpenFullAI && (
@@ -1753,7 +1770,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 onClose?.();
                 onOpenFullAI();
               }}
-              className="h-8 px-2.5 rounded-xl bg-white text-violet-700 border border-violet-200 text-[11px] font-black whitespace-nowrap"
+              className="min-h-[36px] h-9 px-2.5 rounded-xl bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800/70 text-[11px] font-black whitespace-nowrap"
             >
               استودیو کامل
             </button>
@@ -1769,10 +1786,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
               key={ex.title}
               type="button"
               onClick={() => void handleSendPrompt(ex.prompt)}
-              className="text-right rounded-2xl bg-white hover:bg-violet-50/70 border border-slate-200/80 hover:border-violet-300 px-3 py-2 transition"
+              className="min-h-[44px] text-right rounded-2xl bg-white dark:bg-slate-900/95 hover:bg-violet-50/70 dark:hover:bg-violet-950/40 border border-slate-200/80 dark:border-slate-700/80 hover:border-violet-300 dark:hover:border-violet-700 px-3 py-2 transition"
             >
-              <div className="text-[11.5px] font-black text-slate-900 truncate">{ex.title}</div>
-              <div className="text-[11px] font-bold text-slate-500 truncate mt-0.5">{ex.subtitle}</div>
+              <div className="text-[11.5px] font-black text-slate-900 dark:text-slate-100 truncate">{ex.title}</div>
+              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">{ex.subtitle}</div>
             </button>
           ))}
         </div>
@@ -1792,10 +1809,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 aria-live={turn.error ? 'assertive' : undefined}
                 className={`rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                   turn.role === 'user'
-                    ? 'bg-slate-900 text-white mr-6 font-bold'
+                    ? 'bg-slate-900 dark:bg-indigo-950 text-white mr-6 font-bold border border-transparent dark:border-indigo-800/70'
                     : turn.error
-                    ? 'bg-rose-50 border border-rose-200 text-rose-800 ml-2 font-bold'
-                    : 'bg-violet-50/80 border border-violet-200/70 text-slate-800 ml-2 whitespace-pre-wrap font-semibold'
+                    ? 'bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200 ml-2 font-bold'
+                    : 'bg-violet-50/80 dark:bg-violet-950/40 border border-violet-200/70 dark:border-violet-800/60 text-slate-800 dark:text-slate-100 ml-2 whitespace-pre-wrap font-semibold'
                 }`}
               >
                 {turn.imagePreview && (
@@ -1811,8 +1828,8 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             </div>
           ))}
           {busy && (
-            <div className="rounded-2xl bg-violet-50 border border-violet-200/80 px-3.5 py-2.5 text-xs font-black text-violet-800 inline-flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-violet-600" />
+            <div className="rounded-2xl bg-violet-50 dark:bg-violet-950/50 border border-violet-200/80 dark:border-violet-800/70 px-3.5 py-2.5 text-xs font-black text-violet-800 dark:text-violet-200 inline-flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-violet-600 dark:text-violet-400" />
               <span>در حال بررسی پایگاه داده و آماده‌سازی پیش‌نمایش...</span>
             </div>
           )}
@@ -1820,8 +1837,8 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
       )}
 
       {/* Multimodal Vision Picker Bar + Prompt Input */}
-      <div className="rounded-[24px] bg-white border border-slate-200/90 p-2.5 space-y-2 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-slate-100">
+      <div className="rounded-[24px] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 p-2.5 space-y-2 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             {[
               { id: 'check_ocr', label: 'اسکن چک صیادی' },
@@ -1832,10 +1849,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 key={vm.id}
                 type="button"
                 onClick={() => setVisionMode(vm.id as typeof visionMode)}
-                className={`px-2 py-1 rounded-xl text-[11px] font-black whitespace-nowrap transition ${
+                className={`min-h-[36px] px-2.5 py-1 rounded-xl text-[11px] font-black whitespace-nowrap transition ${
                   visionMode === vm.id
                     ? 'bg-violet-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 {vm.label}
@@ -1846,7 +1863,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             type="button"
             disabled={busy}
             onClick={() => fileInputRef.current?.click()}
-            className="px-2.5 py-1 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-black inline-flex items-center gap-1 shrink-0"
+            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200/60 dark:border-sky-800/60 text-[11px] font-black inline-flex items-center gap-1 shrink-0"
           >
             <Camera className="w-3.5 h-3.5" />
             <span>ارسال تصویر</span>
@@ -1865,21 +1882,21 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setAutoSendVoice((v) => !v)}
-            className={`px-2 py-0.5 rounded-lg text-[11px] font-black border transition ${
+            className={`min-h-[32px] px-2.5 py-0.5 rounded-lg text-[11px] font-black border transition ${
               autoSendVoice
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                : 'bg-slate-50 border-slate-200 text-slate-500'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-700 dark:text-emerald-300'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
             }`}
           >
             {autoSendVoice ? 'ارسال خودکار ویس به پیش‌نمایش: روشن' : 'ویس فقط تبدیل به متن'}
           </button>
           {recording && (
-            <span className="text-[11px] font-black text-rose-600 animate-pulse">
+            <span className="text-[11px] font-black text-rose-600 dark:text-rose-400 animate-pulse">
               در حال گوش دادن... برای پایان بزنید
             </span>
           )}
           {transcribing && (
-            <span className="text-[11px] font-black text-amber-700">
+            <span className="text-[11px] font-black text-amber-700 dark:text-amber-300">
               در حال تحلیل ویس عامیانه...
             </span>
           )}
@@ -1890,12 +1907,12 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             type="button"
             disabled={busy || transcribing}
             onClick={() => void toggleVoiceRecording()}
-            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition ${
+            className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition ${
               recording
                 ? 'bg-rose-600 text-white animate-pulse'
                 : transcribing
-                ? 'bg-amber-100 text-amber-700'
-                : 'bg-violet-50 text-violet-700 border border-violet-200/80 hover:bg-violet-100'
+                ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                : 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/70 hover:bg-violet-100 dark:hover:bg-violet-900/60'
             }`}
             aria-label={recording ? 'توقف ضبط صدا' : 'دستور صوتی'}
             title={recording ? 'توقف و ساخت پیش‌نمایش' : 'ارسال دستور صوتی فارسی'}
@@ -1923,13 +1940,13 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                 ? 'در حال شنیدن دستور صوتی...'
                 : 'با ویس یا متن عامیانه بگویید (نوبت، چک، پرداختی، هزینه، یادآور...)'
             }
-            className="flex-1 rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-300 resize-none"
+            className="flex-1 min-h-[44px] rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-300 dark:focus:ring-violet-500 resize-none"
           />
           <button
             type="button"
             disabled={busy || !prompt.trim()}
             onClick={() => void handleSendPrompt()}
-            className="w-10 h-10 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-200 disabled:text-slate-400 text-white flex items-center justify-center shrink-0 shadow-xs transition"
+            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 text-white flex items-center justify-center shrink-0 shadow-xs transition"
             aria-label="ارسال به هوش مصنوعی"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}

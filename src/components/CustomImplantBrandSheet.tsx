@@ -198,17 +198,17 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
         {/* Form Card — Indigo semantic color coding */}
         <form
           onSubmit={(e) => void handleSubmit(e)}
-          className="rounded-2xl bg-indigo-50/70 border border-indigo-200/80 p-3.5 space-y-3"
+          className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/80 dark:border-indigo-800/70 p-3.5 space-y-3"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-black text-indigo-900">
+            <span className="text-xs font-black text-indigo-900 dark:text-indigo-200">
               {editingId ? 'ویرایش برند اختصاصی' : 'تعریف برند جدید'}
             </span>
             {editingId && (
               <button
                 type="button"
                 onClick={resetForm}
-                className="text-[11px] font-bold text-indigo-700 hover:underline"
+                className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:underline"
               >
                 انصراف از ویرایش
               </button>
@@ -217,8 +217,8 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                نام برند <span className="text-rose-600">*</span>
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                نام برند <span className="text-rose-600 dark:text-rose-400">*</span>
               </label>
               <input
                 type="text"
@@ -226,11 +226,11 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 value={brandName}
                 onChange={(e) => setBrandName(e.target.value)}
                 placeholder="مثلاً: F&B"
-                className="w-full min-h-[42px] rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-black text-slate-900 dir-ltr text-left"
+                className="w-full min-h-[42px] rounded-xl border border-indigo-200 dark:border-indigo-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100 dir-ltr text-left"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                 مدل / سیستم
               </label>
               <input
@@ -238,14 +238,14 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 value={systemModel}
                 onChange={(e) => setSystemModel(e.target.value)}
                 placeholder="مثلاً: Active / Bone Level"
-                className="w-full min-h-[42px] rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 dir-ltr text-left"
+                className="w-full min-h-[42px] rounded-xl border border-indigo-200 dark:border-indigo-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 dir-ltr text-left"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                 کشور سازنده
               </label>
               <input
@@ -253,11 +253,11 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 value={country}
                 onChange={(e) => setCountry(e.target.value)}
                 placeholder="مثلاً: ایتالیا، کره، سوئیس"
-                className="w-full min-h-[42px] rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                className="w-full min-h-[42px] rounded-xl border border-indigo-200 dark:border-indigo-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
                 مدت جوش‌خوردن
               </label>
               <RadioSelectField
@@ -265,7 +265,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 value={String(osseoMonths)}
                 accentHex="#4F46E5"
                 stackLevel={Math.min(3, stackLevel + 1) as 0 | 1 | 2 | 3}
-                className="w-full min-h-[42px] rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                className="w-full min-h-[42px] rounded-xl border border-indigo-200 dark:border-indigo-700/80 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 options={[
                   { value: '2', label: '۲ ماهه' },
                   { value: '3', label: '۳ ماهه' },
@@ -277,13 +277,13 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             </div>
           </div>
 
-          <div className="rounded-xl bg-white border border-indigo-200/70 p-2.5 space-y-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-black text-indigo-800">
+          <div className="rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/70 dark:border-indigo-800/60 p-2.5 space-y-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-black text-indigo-800 dark:text-indigo-300">
               <ScanBarcode className="w-3.5 h-3.5" />
               <span>تنظیمات شناسایی خودکار هنگام اسکن زنده</span>
             </div>
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+              <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 پیشوندهای بارکد / کد برند (با کاما جدا کنید)
               </label>
               <input
@@ -291,12 +291,12 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 value={barcodePrefixesText}
                 onChange={(e) => setBarcodePrefixesText(e.target.value)}
                 placeholder="مثال: 8052741, F&B, FB-"
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-left"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold dir-ltr text-left"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   بارکد نمونه جعبه (اختیاری)
                 </label>
                 <input
@@ -304,11 +304,11 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                   value={defaultBarcode}
                   onChange={(e) => setDefaultBarcode(e.target.value)}
                   placeholder="8052741004010"
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-left"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold dir-ltr text-left"
                 />
               </div>
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   کد REF پیش‌فرض (اختیاری)
                 </label>
                 <input
@@ -316,13 +316,13 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                   value={defaultRefCode}
                   onChange={(e) => setDefaultRefCode(e.target.value)}
                   placeholder="FB-4010"
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-left"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold dir-ltr text-left"
                 />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   سایز پیش‌فرض
                 </label>
                 <input
@@ -330,11 +330,11 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                   value={defaultSize}
                   onChange={(e) => setDefaultSize(e.target.value)}
                   placeholder="4.0 × 10 mm"
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-center"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold dir-ltr text-center"
                 />
               </div>
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
+                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   سایزهای موجود (با کاما)
                 </label>
                 <input
@@ -342,7 +342,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                   value={sizesText}
                   onChange={(e) => setSizesText(e.target.value)}
                   placeholder="3.5 × 10 mm, 4.0 × 10 mm"
-                  className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold dir-ltr text-left"
+                  className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold dir-ltr text-left"
                 />
               </div>
             </div>
@@ -355,27 +355,27 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
               value={surgeryFee}
               onChange={setSurgeryFee}
               showReadableHint
-              inputClassName="bg-white border-indigo-200"
+              inputClassName="bg-white dark:bg-slate-900 border-indigo-200 dark:border-indigo-700/80"
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <TomanAmountInput
                 label="هزینه خرید فیکسچر مطب (اجباری) *"
                 value={fixtureOwnerCost}
                 onChange={setFixtureOwnerCost}
-                inputClassName="bg-white border-amber-200"
+                inputClassName="bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-700/80"
               />
               <TomanAmountInput
                 label="تعرفه روکش / پروتز (اجباری) *"
                 value={crownFee}
                 onChange={setCrownFee}
-                inputClassName="bg-white border-violet-200"
+                inputClassName="bg-white dark:bg-slate-900 border-violet-200 dark:border-violet-700/80"
               />
             </div>
             <TomanAmountInput
               label="هزینه لابراتوار پیش‌فرض (تومان)"
               value={labCost}
               onChange={setLabCost}
-              inputClassName="bg-white border-pink-200"
+              inputClassName="bg-white dark:bg-slate-900 border-pink-200 dark:border-pink-700/80"
             />
           </div>
 
@@ -383,8 +383,8 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             <p
               className={`rounded-xl border px-3 py-2 text-[11px] font-bold ${
                 formMsg.includes('الزامی') || formMsg.includes('بیشتر از ۰')
-                  ? 'bg-rose-50 border-rose-200 text-rose-800'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
+                  : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
               }`}
             >
               {formMsg}
@@ -403,11 +403,11 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
 
         {/* Saved Custom Brands List */}
         <div className="space-y-2">
-          <span className="block text-xs font-black text-slate-800 px-0.5">
+          <span className="block text-xs font-black text-slate-800 dark:text-slate-100 px-0.5">
             برندهای ثبت‌شده توسط مطب ({toPersianDigits(customBrands.length)})
           </span>
           {customBrands.length === 0 ? (
-            <div className="rounded-2xl bg-slate-50 border border-slate-200/80 px-4 py-5 text-center text-[11px] font-bold text-slate-500">
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 px-4 py-5 text-center text-[11px] font-bold text-slate-500 dark:text-slate-400">
               هنوز برند اختصاصی اضافه نکرده‌اید. مثلاً برند «F&B» را با پیشوند بارکدش بالا ثبت کنید تا اسکن زنده آن را خودکار بشناسد.
             </div>
           ) : (
@@ -415,25 +415,25 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
               {customBrands.map((b) => (
                 <div
                   key={b.id}
-                  className="rounded-2xl bg-white border border-slate-200/90 p-3 space-y-2"
+                  className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 p-3 space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-sm font-black text-indigo-900 dir-ltr">
+                        <span className="text-sm font-black text-indigo-900 dark:text-indigo-200 dir-ltr">
                           {b.brand}
                         </span>
                         {b.country && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
                             {b.country}
                           </span>
                         )}
                       </div>
-                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 dir-ltr text-right">
+                      <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 dir-ltr text-right">
                         پیشوند: {b.barcodePrefixes.join(' · ')}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {onSelectBrand && (
                         <button
                           type="button"
@@ -442,7 +442,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                             onSelectBrand(b);
                             onClose();
                           }}
-                          className="h-8 px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black"
+                          className="min-h-[38px] px-3 rounded-xl bg-indigo-600 text-white text-[10.5px] font-black"
                         >
                           انتخاب
                         </button>
@@ -451,7 +451,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                         type="button"
                         onClick={() => startEdit(b)}
                         aria-label={`ویرایش برند ${b.brand}`}
-                        className="w-8 h-8 rounded-lg bg-slate-100 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 flex items-center justify-center"
+                        className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center justify-center"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
@@ -462,34 +462,34 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                           void onDeleteBrand(b.id);
                         }}
                         aria-label={`حذف برند ${b.brand}`}
-                        className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center"
+                        className="min-w-[38px] min-h-[38px] rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/60 flex items-center justify-center"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-100 text-[10.5px] tabular-nums">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10.5px] tabular-nums">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-500">پکیج بیمار:</span>
-                      <span className="font-black text-indigo-700">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">پکیج بیمار:</span>
+                      <span className="font-black text-indigo-700 dark:text-indigo-300">
                         {formatToman(b.defaultSurgeryPatientFee)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-500">فیکسچر مطب:</span>
-                      <span className="font-black text-amber-700">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">فیکسچر مطب:</span>
+                      <span className="font-black text-amber-700 dark:text-amber-300">
                         {formatToman(b.defaultFixtureOwnerCost)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-500">روکش:</span>
-                      <span className="font-black text-violet-700">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">روکش:</span>
+                      <span className="font-black text-violet-700 dark:text-violet-300">
                         {formatToman(b.defaultCrownPatientFee)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-500">لابراتوار:</span>
-                      <span className="font-black text-pink-700">
+                      <span className="font-bold text-slate-500 dark:text-slate-400">لابراتوار:</span>
+                      <span className="font-black text-pink-700 dark:text-pink-300">
                         {formatToman(b.defaultLabCost || 0)}
                       </span>
                     </div>

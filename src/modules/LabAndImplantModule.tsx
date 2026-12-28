@@ -3809,8 +3809,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           aria-live={feedbackTone === 'error' ? 'assertive' : 'polite'}
           className={`mb-2.5 rounded-2xl border px-3.5 py-2 text-xs font-bold flex items-center justify-between gap-2 ${
             feedbackTone === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-500/40 text-rose-800 dark:text-rose-200'
+              : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
           }`}
         >
           <span>{feedback}</span>
@@ -3822,17 +3822,17 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
       {/* ==================== COURIER SMS DISPATCH BANNER (AUTO-READY ON SEND / REMAKE) ==================== */}
       {mode === 'lab' && courierSmsBanner && (
-        <div className="mb-3 rounded-[20px] bg-gradient-to-l from-amber-50 via-white to-pink-50 border border-amber-300/90 p-3 shadow-sm space-y-2">
+        <div className="mb-3 rounded-[20px] bg-gradient-to-l from-amber-50 via-white to-pink-50 dark:from-amber-950/50 dark:via-slate-900 dark:to-pink-950/40 border border-amber-300/90 dark:border-amber-700/70 p-3 shadow-sm space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
                 <Truck className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-black text-slate-900 leading-tight">
+                <p className="text-xs font-black text-slate-900 dark:text-slate-100 leading-tight">
                   پیامک فراخوان پیک لابراتوار آماده ارسال و در تاریخچه ثبت شد
                 </p>
-                <p className="text-[10.5px] font-bold text-slate-500 tabular-nums mt-0.5">
+                <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                   {courierSmsBanner.courierName} · {courierSmsBanner.labName}
                   {courierSmsBanner.phone ? ` · ${toPersianDigits(courierSmsBanner.phone)}` : ' · شماره پیک ثبت نشده'}
                 </p>
@@ -3841,13 +3841,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             <button
               type="button"
               onClick={() => setCourierSmsBanner(null)}
-              className="text-[11px] font-bold text-slate-400 hover:text-slate-700 shrink-0"
+              className="text-[11px] font-bold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
             >
               بستن
             </button>
           </div>
 
-          <pre className="rounded-xl bg-white/90 border border-slate-200/80 p-2 text-[10.5px] font-bold text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
+          <pre className="rounded-xl bg-white/90 dark:bg-slate-950/80 border border-slate-200/80 dark:border-slate-700 p-2 text-[10.5px] font-bold text-slate-700 dark:text-slate-200 whitespace-pre-wrap font-sans leading-relaxed">
             {courierSmsBanner.text}
           </pre>
 
@@ -3855,7 +3855,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             {courierSmsBanner.phone && (
               <a
                 href={buildNativeSmsHref(courierSmsBanner.phone, courierSmsBanner.text)}
-                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1.5 shadow-xs transition"
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black flex items-center gap-1.5 shadow-xs transition"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>ارسال مستقیم با پیامک گوشی</span>
@@ -3873,7 +3873,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   }
                 });
               }}
-              className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-[11px] font-black flex items-center gap-1"
+              className="min-h-[38px] px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 text-[11px] font-black flex items-center gap-1"
             >
               <Copy className="w-3.5 h-3.5" />
               <span>{courierSmsBanner.copied ? 'کپی شد ✓' : 'کپی متن پیامک'}</span>
@@ -3881,7 +3881,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             {courierSmsBanner.phone && (
               <a
                 href={buildTelHref(courierSmsBanner.phone)}
-                className="px-2.5 py-2 rounded-xl bg-amber-100 text-amber-900 text-[11px] font-black flex items-center gap-1"
+                className="min-h-[38px] px-2.5 py-2 rounded-xl bg-amber-100 dark:bg-amber-500/20 text-amber-900 dark:text-amber-200 border border-amber-200/80 dark:border-amber-400/30 text-[11px] font-black flex items-center gap-1"
               >
                 <Phone className="w-3.5 h-3.5" />
                 <span>تماس با پیک</span>
@@ -3979,15 +3979,15 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               <div
                 className={`rounded-[24px] border p-6 text-center space-y-3 shadow-[0_3px_14px_rgba(15,23,42,0.04)] ${
                   activeChip === 'overdue'
-                    ? 'bg-emerald-50/70 border-emerald-200/80'
-                    : 'bg-white/95 border-slate-200/80'
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-500/30'
+                    : 'bg-white/95 dark:bg-slate-900/95 border-slate-200/80 dark:border-slate-700/80'
                 }`}
               >
                 <div
                   className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
                     activeChip === 'overdue'
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-pink-50 text-pink-600'
+                      ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-pink-50 dark:bg-pink-500/20 text-pink-600 dark:text-pink-300'
                   }`}
                 >
                   {activeChip === 'overdue' ? (
@@ -3997,14 +3997,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   )}
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {activeChip === 'overdue'
                       ? 'هیچ کار لابراتوار تأخیرداری وجود ندارد'
                       : searchQuery.trim()
                       ? 'سفارشی با این جستجو یافت نشد'
                       : 'سفارش لابراتواری در این بخش ثبت نشده است'}
                   </p>
-                  <p className="text-xs font-bold text-slate-500">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                     {activeChip === 'overdue'
                       ? 'همه کارهای پروتز و لابراتوار مطابق زمان‌بندی در حال پیگیری هستند.'
                       : 'با ثبت سفارش، مراحل تحویل پیک، رنگ دندان و حساب لابراتوار یکپارچه مدیریت می‌شود.'}
@@ -4018,7 +4018,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         setActiveChip('all');
                         setSearchQuery('');
                       }}
-                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                     >
                       نمایش همه سفارش‌ها
                     </button>
@@ -4027,7 +4027,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     <button
                       type="button"
                       onClick={openNewLabOrderSheet}
-                      className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>سفارش لابراتوار جدید</span>
@@ -4123,9 +4123,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     </div>
                       {/* Interactive Real Prosthetic Clinical Timeline (Every click opens 2-step anti-error sheet!) */}
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-black text-slate-500">
+                        <div className="flex items-center justify-between text-[10px] font-black text-slate-500 dark:text-slate-400">
                           <span>{pipe.title}</span>
-                          <span className="text-pink-600 inline-flex items-center gap-0.5">
+                          <span className="text-pink-600 dark:text-pink-300 inline-flex items-center gap-0.5">
                             <ShieldCheck className="w-3 h-3" />
                             تأیید دو مرحله‌ای فعال
                           </span>
@@ -4140,12 +4140,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                 type="button"
                                 disabled={!canManageLab || !canEditExistingRecords || isCurrent}
                                 onClick={() => openStageMoveVerification(l, idx)}
-                                className={`py-1.5 px-1 rounded-xl text-[10px] font-black text-center transition flex flex-col items-center justify-center gap-0.5 ${
+                                className={`min-h-[40px] py-1.5 px-1 rounded-xl text-[10px] font-black text-center transition flex flex-col items-center justify-center gap-0.5 ${
                                   isCurrent
-                                    ? 'bg-pink-600 text-white shadow-sm ring-2 ring-pink-200'
+                                    ? 'bg-pink-600 text-white shadow-sm ring-2 ring-pink-200 dark:ring-pink-400/40'
                                     : isDone
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
-                                    : 'bg-white text-slate-500 border border-slate-200/80 hover:border-pink-300 hover:text-pink-700'
+                                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-400/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25'
+                                    : 'bg-white dark:bg-slate-800/80 text-slate-500 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 hover:border-pink-300 dark:hover:border-pink-400/50 hover:text-pink-700 dark:hover:text-pink-300'
                                 }`}
                               >
                                 <span className="tabular-nums text-[10px] opacity-80">
@@ -4159,33 +4159,33 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       </div>
 
                       {/* Vertical Colored Prices & Metadata */}
-                      <div className="rounded-xl bg-white border border-slate-200/70 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
+                      <div className="rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200/70 dark:border-slate-700/80 p-2.5 space-y-1 text-[11px] font-bold tabular-nums">
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500">هزینه لابراتوار</span>
-                          <span className="font-black text-pink-600">
+                          <span className="text-slate-500 dark:text-slate-400">هزینه لابراتوار</span>
+                          <span className="font-black text-pink-600 dark:text-pink-300">
                             {shortToman(l.cost)} · {isPaid ? 'تسویه' : 'باز'}
                           </span>
                         </div>
                         {l.patientCharge ? (
                           <div className="flex items-center justify-between">
-                            <span className="text-slate-500">تعرفه بیمار</span>
-                            <span className="font-black text-cyan-700">{shortToman(l.patientCharge)}</span>
+                            <span className="text-slate-500 dark:text-slate-400">تعرفه بیمار</span>
+                            <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(l.patientCharge)}</span>
                           </div>
                         ) : null}
-                        <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                          <span className="text-slate-500">رنگ و جنس</span>
-                          <span className="font-black text-slate-800 inline-flex items-center gap-1">
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
+                          <span className="text-slate-500 dark:text-slate-400">رنگ و جنس</span>
+                          <span className="font-black text-slate-800 dark:text-slate-100 inline-flex items-center gap-1">
                             <span>{l.material || '—'}</span>
                             <span
-                              className="w-2.5 h-2.5 rounded-full border border-slate-300 inline-block"
+                              className="w-2.5 h-2.5 rounded-full border border-slate-300 dark:border-slate-600 inline-block"
                               style={{ backgroundColor: shadeHex }}
                             />
                             <span className="dir-ltr">{l.shade}</span>
                           </span>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500">ارسال · پزشک</span>
-                          <span className="font-black text-slate-700">
+                          <span className="text-slate-500 dark:text-slate-400">ارسال · پزشک</span>
+                          <span className="font-black text-slate-700 dark:text-slate-200">
                             {formatJalaliDisplay(l.sendDateKey)} · {l.doctorName}
                           </span>
                         </div>
@@ -4193,8 +4193,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                       {/* Round-Trip Stage & Remake History (With Staff + PIN + SMS Badges) */}
                       {l.stageHistory && l.stageHistory.length > 0 && (
-                        <div className="rounded-xl bg-white border border-slate-200/70 px-2.5 py-2 space-y-1">
-                          <span className="block text-[10px] font-black text-slate-500">
+                        <div className="rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200/70 dark:border-slate-700/80 px-2.5 py-2 space-y-1">
+                          <span className="block text-[10px] font-black text-slate-500 dark:text-slate-400">
                             تاریخچه مستند رفت و برگشت (تأییدشده)
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -4208,8 +4208,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   key={`${h.stage}-${h.dateKey}-${hIdx}`}
                                   className={`px-2 py-0.5 rounded-lg text-[10px] font-bold tabular-nums ${
                                     h.isRemake
-                                      ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                      : 'bg-slate-100 text-slate-700'
+                                      ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-400/30'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
                                   }`}
                                 >
                                   {h.isRemake ? '↩ ' : ''}
@@ -4227,7 +4227,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       )}
 
                       {l.notes && (
-                        <p className="rounded-xl bg-white border border-slate-200/70 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 whitespace-pre-line">
+                        <p className="rounded-xl bg-white dark:bg-slate-900/90 border border-slate-200/70 dark:border-slate-700/80 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-pre-line">
                           {l.notes}
                         </p>
                       )}
@@ -4238,7 +4238,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => openStageMoveVerification(l, curSubIdx + 1)}
-                            className="px-3 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-[11px] font-black flex items-center gap-1 shadow-xs transition"
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-pink-500 hover:bg-pink-600 text-white text-[11px] font-black flex items-center gap-1 shadow-xs transition"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
                             <span>مرحله بعد: {nextSubStep.shortLabel}</span>
@@ -4249,7 +4249,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => openStageMoveVerification(l, curSubIdx - 1)}
-                            className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[11px] font-black flex items-center gap-1 transition"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-black flex items-center gap-1 transition"
                             title="برگشت به مرحله قبلی لابراتوار"
                           >
                             <ArrowRight className="w-3.5 h-3.5" />
@@ -4261,7 +4261,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => void dispatchCourierSms(l)}
-                            className="px-2.5 py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-[11px] font-black flex items-center gap-1 transition"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-400/30 hover:bg-amber-100 dark:hover:bg-amber-500/25 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Truck className="w-3.5 h-3.5" />
                             <span>پیامک پیک</span>
@@ -4280,7 +4280,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               setRemakeSendCourierSms(true);
                               setRemakeStep1Done(false);
                             }}
-                            className="px-2.5 py-2 rounded-xl bg-orange-50 text-orange-800 border border-orange-200 hover:bg-orange-100 text-[11px] font-black flex items-center gap-1 transition"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-orange-50 dark:bg-orange-500/15 text-orange-800 dark:text-orange-200 border border-orange-200 dark:border-orange-400/30 hover:bg-orange-100 dark:hover:bg-orange-500/25 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>برگشت اصلاح</span>
@@ -4291,7 +4291,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleSettleLabOrder(l)}
-                            className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-[11px] font-black flex items-center gap-1 transition"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-400/30 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Wallet className="w-3.5 h-3.5" />
                             <span>تسویه لابراتوار</span>
@@ -4310,7 +4310,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                 notes: `تحویل ${l.workType} (${formatPalmerUnicode(l.toothPalmer)}) · ${l.labName}`,
                               });
                             }}
-                            className="px-2.5 py-2 rounded-xl bg-sky-50 text-sky-700 hover:bg-sky-100 text-[11px] font-black flex items-center gap-1 transition"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-200 border border-sky-200/80 dark:border-sky-400/30 hover:bg-sky-100 dark:hover:bg-sky-500/25 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <CalendarPlus className="w-3.5 h-3.5" />
                             <span>نوبت تحویل</span>
@@ -4320,7 +4320,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         {labPartner?.phone && (
                           <a
                             href={buildTelHref(labPartner.phone)}
-                            className="px-2.5 py-2 rounded-xl bg-pink-50 text-pink-700 hover:bg-pink-100 text-[11px] font-black flex items-center gap-1 transition"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-pink-50 dark:bg-pink-500/15 text-pink-700 dark:text-pink-200 border border-pink-200/80 dark:border-pink-400/30 hover:bg-pink-100 dark:hover:bg-pink-500/25 text-[11px] font-black flex items-center gap-1 transition"
                           >
                             <Phone className="w-3.5 h-3.5" />
                             <span>تماس لابراتوار</span>
@@ -4331,7 +4331,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => openEditLabOrderSheet(l)}
-                            className="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 text-[11px] font-black flex items-center gap-1"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-black flex items-center gap-1"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>ویرایش</span>
@@ -4388,7 +4388,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               notes: l.notes || undefined,
                             })
                           }
-                          className="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-black flex items-center gap-1 hover:bg-slate-100"
+                          className="min-h-[38px] px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-black flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-700"
                         >
                           <Printer className="w-3.5 h-3.5" />
                           <span>چاپ</span>
@@ -4408,7 +4408,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               setCourierQrDataUrl('');
                             }
                           }}
-                          className="px-2.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-black flex items-center gap-1 hover:bg-amber-100"
+                          className="min-h-[38px] px-2.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-amber-800 dark:text-amber-200 text-[11px] font-black flex items-center gap-1 hover:bg-amber-100 dark:hover:bg-amber-500/25"
                         >
                           <QrCode className="w-3.5 h-3.5" />
                           <span>QR پیک</span>
@@ -4430,7 +4430,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   deleteActionLockRef.current = false;
                                 });
                             }}
-                            className="px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-[11px] font-black transition flex items-center gap-1"
+                            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200/80 dark:border-rose-400/30 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-[11px] font-black transition flex items-center gap-1"
                             title="حذف (قفل رمز مدیر)"
                           >
                             <Lock className="w-3 h-3" />
@@ -4526,10 +4526,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
       {/* ==================== IMPLANT CASES & SCHEDULE (CONNECTED TIMELINE + MULTI-DOCTOR + SESSION PAYMENTS + OWNER FIXTURE RULE) ==================== */}
       {mode === 'implant' && activeChip === 'schedule' && (
-        <div className="mb-3 rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2 text-xs tabular-nums">
+        <div className="mb-3 rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-3.5 space-y-2 text-xs tabular-nums">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-rose-600">کشیدن بخیه</span>
-            <span className="font-black text-rose-600">
+            <span className="font-bold text-rose-600 dark:text-rose-300">کشیدن بخیه</span>
+            <span className="font-black text-rose-600 dark:text-rose-300">
               {toPersianDigits(
                 implants.filter(
                   (i) => i.stage !== 'planned' && i.stage !== 'delivered' && !i.sutureRemoved
@@ -4538,8 +4538,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-amber-600">فراخوان هیلینگ</span>
-            <span className="font-black text-amber-600">
+            <span className="font-bold text-amber-600 dark:text-amber-300">فراخوان هیلینگ</span>
+            <span className="font-black text-amber-600 dark:text-amber-300">
               {toPersianDigits(
                 implants.filter(
                   (i) => i.stage === 'surgery' || i.stage === 'osseointegration' || i.stage === 'healing'
@@ -4548,16 +4548,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-indigo-600">قالب و لابراتوار</span>
-            <span className="font-black text-indigo-600">
+            <span className="font-bold text-indigo-600 dark:text-indigo-300">قالب و لابراتوار</span>
+            <span className="font-black text-indigo-600 dark:text-indigo-300">
               {toPersianDigits(
                 implants.filter((i) => i.stage === 'impression' || i.stage === 'lab').length
               )}
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-emerald-600">تحویل‌شده</span>
-            <span className="font-black text-emerald-600">
+            <span className="font-bold text-emerald-600 dark:text-emerald-300">تحویل‌شده</span>
+            <span className="font-black text-emerald-600 dark:text-emerald-300">
               {toPersianDigits(implants.filter((i) => i.stage === 'delivered').length)}
             </span>
           </div>
@@ -4652,17 +4652,17 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           items={filteredImplants}
           pageSize={30}
           emptyState={
-            <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-50 text-cyan-600 flex items-center justify-center mx-auto">
+            <div className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-cyan-50 dark:bg-cyan-500/20 text-cyan-600 dark:text-cyan-300 flex items-center justify-center mx-auto">
                 <Stethoscope className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-black text-slate-800">
+                <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                   {searchQuery.trim()
                     ? 'پرونده ایمپلنتی با این جستجو یافت نشد'
                     : 'هنوز پرونده ایمپلنتی ثبت نشده است'}
                 </p>
-                <p className="text-xs font-bold text-slate-500">
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                   مراحل جراحی، بارکد فیکسچر، پروتز، گارانتی و دریافتی‌های مرحله‌ای در این بخش ثبت می‌شوند.
                 </p>
               </div>
@@ -4671,7 +4671,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                   >
                     پاک کردن جستجو
                   </button>
@@ -4680,7 +4680,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   <button
                     type="button"
                     onClick={openNewImplantSheet}
-                    className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>ثبت پرونده ایمپلنت</span>
@@ -4868,9 +4868,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               isDone
                                 ? 'bg-emerald-500 text-white'
                                 : isCurrent
-                                ? 'bg-violet-600 text-white ring-4 ring-violet-100'
-                                : 'bg-slate-100 text-slate-500 group-hover:bg-cyan-50'
-                            } ${isFocused ? 'ring-2 ring-offset-1 ring-cyan-500 scale-105' : ''}`}
+                                ? 'bg-violet-600 text-white ring-4 ring-violet-100 dark:ring-violet-500/30'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 group-hover:bg-cyan-50 dark:group-hover:bg-cyan-500/20'
+                            } ${isFocused ? 'ring-2 ring-offset-1 dark:ring-offset-slate-900 ring-cyan-500 scale-105' : ''}`}
                           >
                             {isDone ? (
                               <Check className="w-3.5 h-3.5" />
@@ -4881,10 +4881,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           <span
                             className={`text-[10px] leading-none whitespace-nowrap ${
                               isCurrent
-                                ? 'font-black text-violet-700'
+                                ? 'font-black text-violet-700 dark:text-violet-300'
                                 : isDone
-                                ? 'font-bold text-emerald-700'
-                                : 'font-bold text-slate-400'
+                                ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                                : 'font-bold text-slate-400 dark:text-slate-500'
                             }`}
                           >
                             {st.shortLabel}
@@ -4893,7 +4893,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         {sIdx < IMPLANT_STEPS.length - 1 && (
                           <div
                             className={`flex-1 min-w-[6px] h-0.5 mt-3.5 rounded-full ${
-                              sIdx < idx ? 'bg-emerald-500' : 'bg-slate-200'
+                              sIdx < idx ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-slate-700'
                             }`}
                           />
                         )}
@@ -4903,27 +4903,27 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 </div>
 
                 {/* ROW 3: Fixed, Orderly, Color-Coded Date Grid + Details Toggle */}
-                <div className="pt-2 border-t border-slate-100 space-y-2 tabular-nums">
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2 tabular-nums">
                   <div className="grid grid-cols-2 gap-1.5 text-[10px] font-black">
-                    <div className="rounded-lg bg-blue-50 border border-blue-200/80 px-2 py-1 flex items-center justify-between gap-1 text-blue-800">
+                    <div className="rounded-lg bg-blue-50 dark:bg-blue-500/15 border border-blue-200/80 dark:border-blue-400/30 px-2 py-1 flex items-center justify-between gap-1 text-blue-800 dark:text-blue-200">
                       <span>جراحی</span>
                       <span>{formatJalaliDisplay(im.surgeryDateKey)}</span>
                     </div>
-                    <div className="rounded-lg bg-amber-50 border border-amber-200/80 px-2 py-1 flex items-center justify-between gap-1 text-amber-800">
+                    <div className="rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200/80 dark:border-amber-400/30 px-2 py-1 flex items-center justify-between gap-1 text-amber-800 dark:text-amber-200">
                       <span>هیلینگ</span>
                       <span>{im.healingDateKey ? formatJalaliDisplay(im.healingDateKey) : '—'}</span>
                     </div>
-                    <div className="rounded-lg bg-violet-50 border border-violet-200/80 px-2 py-1 flex items-center justify-between gap-1 text-violet-800">
+                    <div className="rounded-lg bg-violet-50 dark:bg-violet-500/15 border border-violet-200/80 dark:border-violet-400/30 px-2 py-1 flex items-center justify-between gap-1 text-violet-800 dark:text-violet-200">
                       <span>قالب‌گیری</span>
                       <span>{im.impressionDateKey ? formatJalaliDisplay(im.impressionDateKey) : '—'}</span>
                     </div>
-                    <div className="rounded-lg bg-emerald-50 border border-emerald-200/80 px-2 py-1 flex items-center justify-between gap-1 text-emerald-800">
+                    <div className="rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-400/30 px-2 py-1 flex items-center justify-between gap-1 text-emerald-800 dark:text-emerald-200">
                       <span>روکش</span>
                       <span>{im.deliveryDateKey ? formatJalaliDisplay(im.deliveryDateKey) : '—'}</span>
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10.5px] font-bold">
-                    <span className="text-indigo-700 dir-ltr truncate">
+                    <span className="text-indigo-700 dark:text-indigo-300 dir-ltr truncate">
                       {[im.brand, im.implantSize].filter(Boolean).join(' · ')}
                     </span>
                     <button
@@ -4932,7 +4932,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         triggerHaptic('selection');
                         setExpanded((p) => ({ ...p, [im.id]: !isOpen }));
                       }}
-                      className="inline-flex items-center gap-1 text-cyan-700 font-black shrink-0"
+                      className="inline-flex items-center gap-1 text-cyan-700 dark:text-cyan-300 font-black shrink-0"
                     >
                       <span>{isOpen ? 'بستن' : 'جزئیات'}</span>
                       {isOpen ? (
@@ -4957,34 +4957,34 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         triggerHaptic('selection');
                         setPricingModalTarget(im);
                       }}
-                      className={`pt-2 border-t border-slate-100 space-y-1 text-xs tabular-nums rounded-xl transition ${
-                        canEditPrice ? 'cursor-pointer hover:bg-cyan-50/50 -mx-1 px-1 pb-1' : ''
+                      className={`pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1 text-xs tabular-nums rounded-xl transition ${
+                        canEditPrice ? 'cursor-pointer hover:bg-cyan-50/50 dark:hover:bg-cyan-500/10 -mx-1 px-1 pb-1' : ''
                       }`}
                     >
                       {canEditPrice && (
                         <div className="flex items-center justify-between pb-0.5 text-[10.5px]">
-                          <span className="font-black text-cyan-700">
+                          <span className="font-black text-cyan-700 dark:text-cyan-300">
                             خلاصه مالی یکپارچه (لمس برای پاپ‌آپ قیمت)
                           </span>
-                          <span className="font-black text-cyan-600">ویرایش دستی</span>
+                          <span className="font-black text-cyan-600 dark:text-cyan-400">ویرایش دستی</span>
                         </div>
                       )}
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-500">
+                        <span className="font-bold text-slate-500 dark:text-slate-400">
                           پکیج ایمپلنت (فیکسچر+هیلینگ+اباتمنت)
                         </span>
-                        <span className="font-black text-cyan-700">
+                        <span className="font-black text-cyan-700 dark:text-cyan-300">
                           {shortToman(cardBreakdown.packageBaseFee)}
                         </span>
                       </div>
                       {cardBreakdown.hasExtraction && (
                         <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-500">کشیدن همزمان</span>
+                          <span className="font-bold text-slate-500 dark:text-slate-400">کشیدن همزمان</span>
                           <span
                             className={`font-black ${
                               cardBreakdown.extractionNetFee === 0
-                                ? 'text-emerald-600'
-                                : 'text-amber-700'
+                                ? 'text-emerald-600 dark:text-emerald-300'
+                                : 'text-amber-700 dark:text-amber-300'
                             }`}
                           >
                             {cardBreakdown.extractionNetFee === 0
@@ -4996,28 +4996,28 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         </div>
                       )}
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-500">روکش (جداگانه)</span>
-                        <span className="font-black text-violet-700">
+                        <span className="font-bold text-slate-500 dark:text-slate-400">روکش (جداگانه)</span>
+                        <span className="font-black text-violet-700 dark:text-violet-300">
                           {shortToman(cardBreakdown.crownFee)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                        <span className="font-black text-slate-700">هزینه کل با روکش</span>
-                        <span className="font-black text-cyan-600">
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
+                        <span className="font-black text-slate-700 dark:text-slate-200">هزینه کل با روکش</span>
+                        <span className="font-black text-cyan-600 dark:text-cyan-300">
                           {shortToman(econ.totalPatientFee)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-500">دریافتی</span>
-                        <span className="font-black text-emerald-600">
+                        <span className="font-bold text-slate-500 dark:text-slate-400">دریافتی</span>
+                        <span className="font-black text-emerald-600 dark:text-emerald-300">
                           {shortToman(econ.totalPaidByPatient)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-500">مانده</span>
+                        <span className="font-bold text-slate-500 dark:text-slate-400">مانده</span>
                         <span
                           className={`font-black ${
-                            econ.remainingPatientBalance > 0 ? 'text-rose-600' : 'text-emerald-600'
+                            econ.remainingPatientBalance > 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-600 dark:text-emerald-300'
                           }`}
                         >
                           {econ.remainingPatientBalance > 0
@@ -5034,8 +5034,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                   const nextImpStep = getNextImplantStage(im.stage);
                   if (!nextImpStep) {
                     return (
-                      <div className="rounded-2xl bg-emerald-50 border border-emerald-200/80 px-3 py-2 text-[11px] font-black text-emerald-800 flex items-center justify-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200/80 dark:border-emerald-400/30 px-3 py-2 text-[11px] font-black text-emerald-800 dark:text-emerald-200 flex items-center justify-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         <span>تمام ۷ مرحله ایمپلنت تکمیل و روکش تحویل شد</span>
                       </div>
                     );
@@ -5128,7 +5128,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       }}
                     />
                   ) : (
-                    <div className="flex-1 h-10 rounded-2xl bg-slate-50 border border-slate-200/80 px-3 flex items-center text-xs font-black text-slate-700">
+                    <div className="flex-1 h-10 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-3 flex items-center text-xs font-black text-slate-700 dark:text-slate-200">
                       {curStep.label}
                     </div>
                   )}
@@ -5137,7 +5137,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => openEditImplantSheet(im)}
-                      className="h-10 px-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-slate-700 hover:bg-cyan-50 hover:text-cyan-700 text-xs font-black shrink-0"
+                      className="h-10 px-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-cyan-50 dark:hover:bg-cyan-500/15 hover:text-cyan-700 dark:hover:text-cyan-300 text-xs font-black shrink-0"
                     >
                       ویرایش
                     </button>
@@ -5159,7 +5159,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             deleteActionLockRef.current = false;
                           });
                       }}
-                      className="h-10 px-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-slate-500 hover:bg-rose-50 hover:text-rose-600 text-xs font-black shrink-0"
+                      className="h-10 px-3 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 dark:hover:text-rose-300 text-xs font-black shrink-0"
                       title="حذف (قفل رمز مدیر)"
                     >
                       حذف
@@ -5169,7 +5169,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                 {/* EXPANDED SMART CHIP DRAWER (Only opens on demand) */}
                 {(isOpen || activeChip === 'schedule') && (
-                  <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
                     {/* Single-Row Quick Tools Strip inside Drawer */}
                     <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                       {canManageImplant && (
@@ -5180,10 +5180,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             setBarcodeCheckoutTargetCase(im);
                             setBarcodeScannerOpen(true);
                           }}
-                          className={`shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl border text-[10.5px] font-black flex items-center gap-1 ${
+                          className={`shrink-0 whitespace-nowrap min-h-[36px] px-2.5 rounded-xl border text-[10.5px] font-black flex items-center gap-1 ${
                             im.barcodeCheckedOut
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-amber-50 text-amber-900 border-amber-300'
+                              ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-400/30'
+                              : 'bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-400/40'
                           }`}
                         >
                           <ScanBarcode className="w-3.5 h-3.5" />
@@ -5194,7 +5194,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => openSessionPaymentModal(im)}
-                          className="shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-black flex items-center gap-1"
+                          className="shrink-0 whitespace-nowrap min-h-[36px] px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-400/30 text-[10.5px] font-black flex items-center gap-1"
                         >
                           <Wallet className="w-3.5 h-3.5" />
                           <span>+ دریافتی</span>
@@ -5229,10 +5229,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               implantQuickActionLockRef.current = false;
                             }
                           }}
-                          className={`shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl border text-[10.5px] font-black flex items-center gap-1 ${
+                          className={`shrink-0 whitespace-nowrap min-h-[36px] px-2.5 rounded-xl border text-[10.5px] font-black flex items-center gap-1 ${
                             im.sutureRemoved
-                              ? 'bg-teal-50 text-teal-800 border-teal-200'
-                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                              ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200 border-teal-200 dark:border-teal-400/30'
+                              : 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-400/30'
                           }`}
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -5243,7 +5243,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleSyncImplantToLabOrder(im)}
-                          className="shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl bg-fuchsia-50 text-fuchsia-800 border border-fuchsia-200 text-[10.5px] font-black flex items-center gap-1"
+                          className="shrink-0 whitespace-nowrap min-h-[36px] px-2.5 rounded-xl bg-fuchsia-50 dark:bg-fuchsia-500/15 text-fuchsia-800 dark:text-fuchsia-200 border border-fuchsia-200 dark:border-fuchsia-400/30 text-[10.5px] font-black flex items-center gap-1"
                         >
                           <FlaskConical className="w-3.5 h-3.5" />
                           <span>{im.linkedLabOrderId ? 'لابراتوار ✓' : 'ارسال لابراتوار'}</span>
@@ -5261,7 +5261,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               notes: `جلسه ایمپلنت (${nextStep ? nextStep.label : curStep.label}) · دندان ${formatPalmerUnicode(im.toothPalmer)}`,
                             });
                           }}
-                          className="shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl bg-sky-50 text-sky-700 text-[10.5px] font-black flex items-center gap-1"
+                          className="shrink-0 whitespace-nowrap min-h-[36px] px-2.5 rounded-xl bg-sky-50 dark:bg-sky-500/15 border border-sky-200/80 dark:border-sky-400/30 text-sky-700 dark:text-sky-200 text-[10.5px] font-black flex items-center gap-1"
                         >
                           <CalendarPlus className="w-3.5 h-3.5" />
                           <span>نوبت</span>
@@ -5270,7 +5270,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => openImplantPassportSlip(im)}
-                        className="shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-[10.5px] font-black flex items-center gap-1"
+                        className="shrink-0 whitespace-nowrap min-h-[36px] px-2.5 rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-400/30 text-[10.5px] font-black flex items-center gap-1"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" />
                         <span>پاسپورت</span>
@@ -5310,14 +5310,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             notes: im.notes || undefined,
                           })
                         }
-                        className="shrink-0 whitespace-nowrap h-8 px-2.5 rounded-xl bg-white border border-slate-200 text-slate-700 text-[10.5px] font-black flex items-center gap-1"
+                        className="shrink-0 whitespace-nowrap min-h-[36px] px-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[10.5px] font-black flex items-center gap-1"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>چاپ</span>
                       </button>
                     </div>
                     {/* 4-Tab Segmented Chip Switcher */}
-                    <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-100/90 border border-slate-200/70">
+                    <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700">
                       {(
                         [
                           { id: 'stages', label: 'مراحل' },
@@ -5344,10 +5344,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               triggerHaptic('selection');
                               setImplantCardTab((p) => ({ ...p, [im.id]: tab.id }));
                             }}
-                            className={`h-8 rounded-xl text-[10.5px] font-black whitespace-nowrap transition ${
+                            className={`min-h-[36px] rounded-xl text-[10.5px] font-black whitespace-nowrap transition ${
                               isActiveTab
-                                ? 'bg-white text-cyan-700 shadow-xs'
-                                : 'text-slate-500 hover:text-slate-800'
+                                ? 'bg-white dark:bg-slate-900 text-cyan-700 dark:text-cyan-300 shadow-xs'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                             }`}
                           >
                             {tab.label}
@@ -5373,14 +5373,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   triggerHaptic('selection');
                                   setImplantFocusedStage((p) => ({ ...p, [im.id]: st.id }));
                                 }}
-                                className={`snap-center shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-black whitespace-nowrap transition ${
+                                className={`snap-center shrink-0 min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-black whitespace-nowrap transition ${
                                   selected
                                     ? 'bg-cyan-600 text-white border-cyan-600 shadow-xs'
                                     : current
-                                    ? 'bg-violet-50 text-violet-800 border-violet-300'
+                                    ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-300 border-violet-300 dark:border-violet-700/60'
                                     : done
-                                    ? 'bg-emerald-50/70 text-emerald-800 border-emerald-200'
-                                    : 'bg-slate-50 text-slate-600 border-slate-200'
+                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/50'
+                                    : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10'
                                 }`}
                               >
                                 <span
@@ -5390,8 +5390,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                       : done
                                       ? 'bg-emerald-500'
                                       : current
-                                      ? 'bg-violet-600'
-                                      : 'bg-slate-300'
+                                      ? 'bg-violet-600 dark:bg-violet-400'
+                                      : 'bg-slate-300 dark:bg-slate-600'
                                   }`}
                                 />
                                 <span>{st.shortLabel}</span>
@@ -5401,7 +5401,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                         </div>
 
                         {/* Single Focused Stage Control Card with Prev/Next Wheel Arrows */}
-                        <div className="rounded-2xl bg-slate-50/80 border border-slate-200/80 p-2.5 space-y-2 tabular-nums">
+                        <div className="rounded-2xl bg-slate-50/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-2.5 space-y-2 tabular-nums">
                           <div className="flex items-center justify-between gap-2">
                             <button
                               type="button"
@@ -5413,7 +5413,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   setImplantFocusedStage((p) => ({ ...p, [im.id]: prev.id }));
                                 }
                               }}
-                              className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-600 disabled:opacity-35 flex items-center justify-center shrink-0"
+                              className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 disabled:opacity-35 flex items-center justify-center shrink-0"
                               aria-label="مرحله قبلی"
                             >
                               <ChevronRight className="w-4 h-4" />
@@ -5422,10 +5422,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             <div className="flex items-center gap-2 min-w-0 flex-1 justify-center">
                               <ImplantStage3DIcon stage={focusedRow.id} size={24} />
                               <div className="min-w-0 text-right">
-                                <p className="text-[12px] font-black text-slate-900 truncate">
+                                <p className="text-[12px] font-black text-slate-900 dark:text-slate-100 truncate">
                                   {focusedRow.label}
                                 </p>
-                                <p className="text-[10px] font-bold text-slate-500">
+                                <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
                                   {formatJalaliDisplay(focusedRow.dateKey)} · یادآور{' '}
                                   {toPersianDigits(im.reminderDaysBefore)} روز قبل
                                 </p>
@@ -5442,16 +5442,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   setImplantFocusedStage((p) => ({ ...p, [im.id]: next.id }));
                                 }
                               }}
-                              className="w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-600 disabled:opacity-35 flex items-center justify-center shrink-0"
+                              className="w-9 h-9 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 disabled:opacity-35 flex items-center justify-center shrink-0"
                               aria-label="مرحله بعدی"
                             >
                               <ChevronLeft className="w-4 h-4" />
                             </button>
                           </div>
 
-                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/10">
                             <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                              <span className="text-[10px] font-bold text-slate-500 shrink-0">
+                              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
                                 پزشک این مرحله:
                               </span>
                               {canManageImplant && canEditExistingRecords ? (
@@ -5460,7 +5460,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   value={focusedRow.doctorName}
                                   accentHex="#06B6D4"
                                   stackLevel={2}
-                                  className="min-w-0 flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1 text-[10.5px] font-black text-slate-800 dark:text-slate-100"
+                                  className="min-w-0 flex-1 min-h-[36px] rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1 text-[10.5px] font-black text-slate-800 dark:text-slate-100"
                                   options={doctors.map((d) => ({
                                     value: d.name,
                                     label: d.name,
@@ -5498,7 +5498,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   }}
                                 />
                               ) : (
-                                <span className="text-[10.5px] font-black text-slate-800 truncate">
+                                <span className="text-[10.5px] font-black text-slate-800 dark:text-slate-100 truncate">
                                   {focusedRow.doctorName}
                                 </span>
                               )}
@@ -5535,7 +5535,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                     implantQuickActionLockRef.current = false;
                                   }
                                 }}
-                                className="shrink-0 whitespace-nowrap px-2.5 py-1.5 rounded-xl bg-cyan-600 text-white text-[10px] font-black"
+                                className="shrink-0 whitespace-nowrap min-h-[36px] px-2.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10px] font-black transition"
                               >
                                 ثبت مرحله جاری
                               </button>
@@ -5543,10 +5543,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               <span
                                 className={`shrink-0 whitespace-nowrap px-2 py-1 rounded-xl text-[10px] font-black ${
                                   focusedIsCurrent
-                                    ? 'bg-violet-100 text-violet-800'
+                                    ? 'bg-violet-100 dark:bg-violet-950/50 text-violet-800 dark:text-violet-300'
                                     : focusedIsDone
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-slate-200 text-slate-600'
+                                    ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                                    : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
                                 }`}
                               >
                                 {focusedIsCurrent
@@ -5574,12 +5574,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                             }}
                             className={`rounded-2xl border p-2.5 space-y-1.5 min-w-0 transition ${
                               canManageImplant && canEditExistingRecords
-                                ? 'cursor-pointer hover:border-cyan-300 active:scale-[0.995]'
+                                ? 'cursor-pointer hover:border-cyan-300 dark:hover:border-cyan-500/60 active:scale-[0.995]'
                                 : ''
                             } ${
                               row.isPerformed
-                                ? 'bg-white border-slate-200/80'
-                                : 'bg-slate-50/80 border-dashed border-slate-300'
+                                ? 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-white/10'
+                                : 'bg-slate-50/80 dark:bg-white/5 border-dashed border-slate-300 dark:border-white/20'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2 min-w-0">
@@ -5612,10 +5612,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                         implantQuickActionLockRef.current = false;
                                       }
                                     }}
-                                    className={`shrink-0 whitespace-nowrap px-2 py-1 rounded-lg text-[10px] font-black flex items-center gap-0.5 transition ${
+                                    className={`shrink-0 whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg text-[10px] font-black flex items-center gap-0.5 transition ${
                                       row.isPerformed
                                         ? 'bg-emerald-600 text-white'
-                                        : 'bg-slate-200 text-slate-700'
+                                        : 'bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200'
                                     }`}
                                   >
                                     <Check className="w-3 h-3" />
@@ -5625,19 +5625,19 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                   <span
                                     className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-black ${
                                       row.isPerformed
-                                        ? 'bg-emerald-100 text-emerald-800'
-                                        : 'bg-slate-200 text-slate-600'
+                                        ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                                        : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
                                     }`}
                                   >
                                     {row.isPerformed ? 'انجام شد' : 'آتی'}
                                   </span>
                                 )}
-                                <span className="text-[11.5px] font-black text-slate-900 truncate">
+                                <span className="text-[11.5px] font-black text-slate-900 dark:text-slate-100 truncate">
                                   {row.item.title}
                                 </span>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="text-[11px] font-bold text-cyan-700 whitespace-nowrap">
+                                <span className="text-[11px] font-bold text-cyan-700 dark:text-cyan-400 whitespace-nowrap">
                                   {row.item.doctorName}
                                 </span>
                                 {canManageImplant && canEditExistingRecords && (
@@ -5647,7 +5647,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                                       triggerHaptic('selection');
                                       setCardItemEditTarget({ implant: im, item: row.item });
                                     }}
-                                    className="px-2 py-1 rounded-lg bg-cyan-50 hover:bg-cyan-100 text-cyan-700 text-[11px] font-black"
+                                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-cyan-50 dark:bg-cyan-950/50 hover:bg-cyan-100 dark:hover:bg-cyan-900/50 text-cyan-700 dark:text-cyan-300 text-[11px] font-black transition"
                                   >
                                     قیمت/ویرایش
                                   </button>
@@ -5655,10 +5655,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               </div>
                             </div>
 
-                            <div className="pt-1.5 border-t border-slate-100 space-y-1 text-[11px] tabular-nums">
+                            <div className="pt-1.5 border-t border-slate-100 dark:border-white/10 space-y-1 text-[11px] tabular-nums">
                               <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-500">تعرفه</span>
-                                <span className="font-black text-cyan-700">
+                                <span className="font-bold text-slate-500 dark:text-slate-400">تعرفه</span>
+                                <span className="font-black text-cyan-700 dark:text-cyan-300">
                                   {row.patientFee === 0 && (row.item.discountAmount || 0) > 0
                                     ? 'رایگان (تخفیف ۱۰۰٪)'
                                     : shortToman(row.patientFee)}
@@ -5666,32 +5666,32 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               </div>
                               {(row.item.discountAmount || 0) > 0 && (
                                 <div className="flex items-center justify-between">
-                                  <span className="font-bold text-slate-500">تخفیف</span>
-                                  <span className="font-black text-amber-600">
+                                  <span className="font-bold text-slate-500 dark:text-slate-400">تخفیف</span>
+                                  <span className="font-black text-amber-600 dark:text-amber-400">
                                     {shortToman(row.item.discountAmount || 0)}
                                   </span>
                                 </div>
                               )}
                               <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-500">سهم پزشک</span>
-                                <span className={`font-black ${row.isPerformed ? 'text-emerald-600' : 'text-slate-400'}`}>
+                                <span className="font-bold text-slate-500 dark:text-slate-400">سهم پزشک</span>
+                                <span className={`font-black ${row.isPerformed ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500'}`}>
                                   {shortToman(row.isPerformed ? row.doctorShare : row.projectedDoctorShareWhenDone)}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-500">خالص مطب</span>
-                                <span className="font-black text-indigo-600">{shortToman(row.ownerNetShare)}</span>
+                                <span className="font-bold text-slate-500 dark:text-slate-400">خالص مطب</span>
+                                <span className="font-black text-indigo-600 dark:text-indigo-400">{shortToman(row.ownerNetShare)}</span>
                               </div>
                               {row.fixtureOwnerCost > 0 && (
                                 <div className="flex items-center justify-between">
-                                  <span className="font-bold text-slate-500">فیکسچر</span>
-                                  <span className="font-black text-amber-600">{shortToman(row.fixtureOwnerCost)}</span>
+                                  <span className="font-bold text-slate-500 dark:text-slate-400">فیکسچر</span>
+                                  <span className="font-black text-amber-600 dark:text-amber-400">{shortToman(row.fixtureOwnerCost)}</span>
                                 </div>
                               )}
                               {row.labCost > 0 && (
                                 <div className="flex items-center justify-between">
-                                  <span className="font-bold text-slate-500">لابراتوار</span>
-                                  <span className="font-black text-pink-600">{shortToman(row.labCost)}</span>
+                                  <span className="font-bold text-slate-500 dark:text-slate-400">لابراتوار</span>
+                                  <span className="font-black text-pink-600 dark:text-pink-400">{shortToman(row.labCost)}</span>
                                 </div>
                               )}
                             </div>
@@ -5710,32 +5710,32 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               triggerHaptic('selection');
                               setPricingModalTarget(im);
                             }}
-                            className="w-full h-9 rounded-xl bg-cyan-50 hover:bg-cyan-100 border border-cyan-200/90 text-cyan-900 text-[11px] font-black flex items-center justify-center gap-1.5"
+                            className="w-full min-h-[40px] rounded-xl bg-cyan-50 dark:bg-cyan-950/40 hover:bg-cyan-100 dark:hover:bg-cyan-900/50 border border-cyan-200/90 dark:border-cyan-700/60 text-cyan-900 dark:text-cyan-200 text-[11px] font-black flex items-center justify-center gap-1.5 transition"
                           >
                             <Wallet className="w-3.5 h-3.5" />
                             <span>ویرایش دستی قیمت پکیج، کشیدن همزمان و روکش</span>
                           </button>
                         )}
                         {canManageImplant && (
-                          <div className="grid grid-cols-4 gap-1">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                             <button
                               type="button"
                               onClick={() => openSessionPaymentModal(im, im.stage, 'payment')}
-                              className="h-8 rounded-xl bg-emerald-600 text-white text-[10px] font-black whitespace-nowrap"
+                              className="min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black whitespace-nowrap transition"
                             >
                               + نقد/کارت
                             </button>
                             <button
                               type="button"
                               onClick={() => openSessionPaymentModal(im, im.stage, 'check')}
-                              className="h-8 rounded-xl bg-amber-500 text-white text-[10px] font-black whitespace-nowrap"
+                              className="min-h-[38px] rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black whitespace-nowrap transition"
                             >
                               + چک
                             </button>
                             <button
                               type="button"
                               onClick={() => openSessionPaymentModal(im, im.stage, 'installment')}
-                              className="h-8 rounded-xl bg-cyan-600 text-white text-[10px] font-black whitespace-nowrap"
+                              className="min-h-[38px] rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-black whitespace-nowrap transition"
                             >
                               + قسط
                             </button>
@@ -5744,7 +5744,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               onClick={() =>
                                 openSessionPaymentModal(im, im.stage, 'guarantee_check')
                               }
-                              className="h-8 rounded-xl bg-indigo-600 text-white text-[10px] font-black whitespace-nowrap"
+                              className="min-h-[38px] rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10.5px] font-black whitespace-nowrap transition"
                             >
                               + ضمانت
                             </button>
@@ -5761,17 +5761,17 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               return (
                                 <div
                                   key={sp.id}
-                                  className="rounded-xl bg-emerald-50/50 border border-emerald-200/70 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                                  className="rounded-xl bg-emerald-50/50 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-800/50 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
                                 >
                                   <div className="min-w-0">
-                                    <span className="font-black text-emerald-800 block truncate">
+                                    <span className="font-black text-emerald-800 dark:text-emerald-300 block truncate">
                                       {shortToman(sp.amount)} · {PAYMENT_METHOD_LABELS[methodKey]}
                                     </span>
-                                    <span className="text-[10px] font-bold text-slate-500 block truncate">
+                                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block truncate">
                                       {stLabel} · {formatJalaliDisplay(sp.dateKey)}
                                     </span>
                                   </div>
-                                  <span className="text-[10px] font-black text-emerald-700 shrink-0">
+                                  <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 shrink-0">
                                     ثبت ✓
                                   </span>
                                 </div>
@@ -5792,31 +5792,31 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               return (
                                 <div
                                   key={fin.id}
-                                  className="rounded-xl bg-amber-50/50 border border-amber-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                                  className="rounded-xl bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
                                 >
                                   <div className="min-w-0">
-                                    <span className="font-black text-slate-900 block truncate">
+                                    <span className="font-black text-slate-900 dark:text-slate-100 block truncate">
                                       {kindLabel}: {shortToman(fin.amount)}
                                       {fin.bankName ? ` · ${fin.bankName}` : ''}
                                     </span>
-                                    <span className="text-[10px] font-bold text-slate-500 block truncate">
+                                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block truncate">
                                       سررسید: {formatJalaliDisplay(fin.dueDateKey)}
                                     </span>
                                   </div>
                                   {fin.status === 'paid' ? (
-                                    <span className="text-[10px] font-black text-emerald-700 shrink-0">
+                                    <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 shrink-0">
                                       وصول ✓
                                     </span>
                                   ) : canManageFinance && fin.kind !== 'guarantee_check' ? (
                                     <button
                                       type="button"
                                       onClick={() => void handleClearImplantFinancialItem(im, fin)}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black shrink-0"
+                                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black shrink-0 transition"
                                     >
                                       وصول ✓
                                     </button>
                                   ) : (
-                                    <span className="text-[10px] font-black text-amber-700 shrink-0">
+                                    <span className="text-[10px] font-black text-amber-700 dark:text-amber-400 shrink-0">
                                       {fin.kind === 'guarantee_check' ? 'نزد مطب' : 'در انتظار'}
                                     </span>
                                   )}
@@ -5828,7 +5828,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
                         {(!im.sessionPayments || im.sessionPayments.length === 0) &&
                           caseChecksAndInst.length === 0 && (
-                            <p className="text-[10.5px] font-bold text-slate-400 text-center py-2">
+                            <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 text-center py-2">
                               {econ.totalPaidByPatient > 0
                                 ? `دریافتی ثبت‌شده: ${shortToman(econ.totalPaidByPatient)}`
                                 : 'دریافتی یا چکی ثبت نشده است.'}
@@ -5841,40 +5841,40 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     {cardTab === 'specs' && (
                       <div className="space-y-1.5 text-[10.5px] tabular-nums">
                         <div className="grid grid-cols-2 gap-1.5">
-                          <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[10px] font-bold text-slate-400">
+                          <div className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5">
+                            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
                               تراکم و ثبات
                             </span>
-                            <span className="font-black text-slate-800 dir-ltr inline-block">
+                            <span className="font-black text-slate-800 dark:text-slate-100 dir-ltr inline-block">
                               {im.boneDensity || 'D2'} · {toPersianDigits(im.insertionTorqueNcm ?? 35)}{' '}
                               Ncm · ISQ {toPersianDigits(im.isqValue ?? 72)}
                             </span>
                           </div>
-                          <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[10px] font-bold text-slate-400">
+                          <div className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5">
+                            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
                               هیلینگ و بخیه
                             </span>
-                            <span className="font-black text-slate-800 block truncate">
+                            <span className="font-black text-slate-800 dark:text-slate-100 block truncate">
                               {im.healingCuffSpec || 'Ø4.5 × GH 3mm'} ·{' '}
                               {im.sutureRemoved ? 'بخیه ✓' : 'انتظار بخیه'}
                             </span>
                           </div>
-                          <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[10px] font-bold text-slate-400">
+                          <div className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5">
+                            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
                               قالب و اتصال
                             </span>
-                            <span className="font-black text-slate-800 block truncate">
+                            <span className="font-black text-slate-800 dark:text-slate-100 block truncate">
                               {IMPLANT_IMPRESSION_TECHNIQUES.find(
                                 (t) => t.id === (im.impressionTechnique || 'open_tray')
                               )?.shortLabel || 'Open Tray'}{' '}
                               · {im.crownRetentionType === 'cement_retained' ? 'سمان' : 'پیچ‌شونده'}
                             </span>
                           </div>
-                          <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5">
-                            <span className="block text-[10px] font-bold text-slate-400">
+                          <div className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5">
+                            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">
                               گارانتی و فیکسچر
                             </span>
-                            <span className="font-black text-emerald-700 block truncate">
+                            <span className="font-black text-emerald-700 dark:text-emerald-400 block truncate">
                               {im.warrantyStatus === 'failed_warranty_claim'
                                 ? 'مرجوعی گارانتی'
                                 : im.warrantyStatus === 'reimplanted_warranty'
@@ -5886,7 +5886,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-bold text-slate-500">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
                           <span>
                             پروتکل {toPersianDigits(im.osseoMonths || 3)} ماهه
                             {im.preOpChecklist?.cbctBoneVerified !== false ? ' · CBCT ✓' : ''}
@@ -5896,7 +5896,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                               : ''}
                           </span>
                           {im.fixtureBarcode && (
-                            <span className="dir-ltr font-black text-slate-700">
+                            <span className="dir-ltr font-black text-slate-700 dark:text-slate-200">
                               {im.fixtureBarcode} {im.barcodeCheckedOut ? '✓' : ''}
                             </span>
                           )}
@@ -6044,8 +6044,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
       {/* ==================== REMINDER SETTINGS ==================== */}
       {activeChip === 'settings' && (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-3">
-          <h3 className="text-sm font-black text-slate-900">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 p-4 space-y-3">
+          <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
             یادآوری {mode === 'lab' ? 'لابراتوار' : 'ایمپلنت'} (روز قبل)
           </h3>
           <input
@@ -6069,7 +6069,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 });
               }
             }}
-            className="w-32 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-center tabular-nums"
+            className="w-32 min-h-[44px] rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-sm font-bold text-slate-900 dark:text-slate-100 text-center tabular-nums"
           />
         </div>
       )}
@@ -6643,6 +6643,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         onClose={() => setCourierQrOrder(null)}
       />
 
+      {(() => {
+        const labSettleAmount = labSettleTarget
+          ? labSettleTarget.mode === 'single'
+            ? labSettleTarget.order.cost
+            : labSettleTarget.unpaidOrders.reduce((s, o) => s + o.cost, 0)
+          : 0;
+        const labSettleDisabled = labSettleBusy || labSettleAmount <= 0;
+        return (
       <GlassBottomSheet
         open={Boolean(labSettleTarget)}
         onClose={() => setLabSettleTarget(null)}
@@ -6658,14 +6666,24 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         accentHex="#DB2777"
         icon={<Wallet className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="lab-settle-confirm-form"
-            disabled={labSettleBusy}
-            className="w-full min-h-[44px] py-3 rounded-2xl bg-pink-600 hover:bg-pink-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
-          >
-            {labSettleBusy ? 'در حال ثبت...' : 'تأیید و ثبت پرداخت لابراتوار'}
-          </button>
+          <div className="space-y-2">
+            {labSettleTarget && labSettleAmount <= 0 && (
+              <p
+                role="alert"
+                className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-700/60 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-200 text-center"
+              >
+                جمع مبلغ قابل پرداخت صفر است و نیاز به ثبت تراکنش تسویه ندارد.
+              </p>
+            )}
+            <button
+              type="submit"
+              form="lab-settle-confirm-form"
+              disabled={labSettleDisabled}
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-pink-600 hover:bg-pink-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition"
+            >
+              {labSettleBusy ? 'در حال ثبت...' : 'تأیید و ثبت پرداخت لابراتوار'}
+            </button>
+          </div>
         }
       >
         {labSettleTarget && (
@@ -6676,31 +6694,27 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               currentStepIndex={2}
             />
             <ClinicalStepHeader step={1} title="خلاصه مبلغ قابل پرداخت" tone="pink" />
-            <div className="rounded-2xl bg-pink-50 border border-pink-200 p-3 space-y-1 text-xs tabular-nums">
+            <div className="rounded-2xl bg-pink-50 dark:bg-pink-950/40 border border-pink-200 dark:border-pink-800/60 p-3 space-y-1 text-xs tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-600">نام لابراتوار:</span>
-                <strong className="font-black text-slate-900">
+                <span className="font-bold text-slate-600 dark:text-slate-300">نام لابراتوار:</span>
+                <strong className="font-black text-slate-900 dark:text-slate-100">
                   {labSettleTarget.mode === 'single'
                     ? labSettleTarget.order.labName
                     : labSettleTarget.labName}
                 </strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-600">بابت:</span>
-                <strong className="font-black text-slate-900">
+                <span className="font-bold text-slate-600 dark:text-slate-300">بابت:</span>
+                <strong className="font-black text-slate-900 dark:text-slate-100">
                   {labSettleTarget.mode === 'single'
                     ? `${labSettleTarget.order.patientName} · ${labSettleTarget.order.workType}`
                     : `${toPersianDigits(labSettleTarget.unpaidOrders.length)} سفارش تسویه‌نشده`}
                 </strong>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-pink-200">
-                <span className="font-black text-pink-900">جمع مبلغ پرداخت:</span>
-                <strong className="font-black text-pink-700">
-                  {formatToman(
-                    labSettleTarget.mode === 'single'
-                      ? labSettleTarget.order.cost
-                      : labSettleTarget.unpaidOrders.reduce((s, o) => s + o.cost, 0)
-                  )}
+              <div className="flex items-center justify-between pt-1 border-t border-pink-200 dark:border-pink-800/60">
+                <span className="font-black text-pink-900 dark:text-pink-200">جمع مبلغ پرداخت:</span>
+                <strong className="font-black text-pink-700 dark:text-pink-300">
+                  {formatToman(labSettleAmount)}
                 </strong>
               </div>
             </div>
@@ -6708,7 +6722,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             <ClinicalStepHeader step={2} title="روش پرداخت، تاریخ و حساب مبدأ" tone="pink" />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  روش پرداخت *
+                </label>
                 <RadioSelectField
                   title="روش پرداخت به لابراتوار"
                   stackLevel={2}
@@ -6719,18 +6735,20 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                     { value: 'pos', label: 'کارتخوان / پوز مطب' },
                     { value: 'cash', label: 'نقدی از صندوق' },
                   ]}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-slate-900"
+                  className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ پرداخت</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  تاریخ پرداخت *
+                </label>
                 <JalaliDatePicker value={labSettleDateKey} onChange={setLabSettleDateKey} />
               </div>
             </div>
 
             {(reminderPrefs.bankAccounts ?? []).length > 0 && labSettleMethod !== 'cash' && (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   برداشت از حساب یا پوز مطب (اختیاری)
                 </label>
                 <RadioSelectField
@@ -6745,13 +6763,13 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                       label: `${acc.label} (${acc.bankName})`,
                     })),
                   ]}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black text-slate-900"
+                  className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 شماره فاکتور یا پیگیری (اختیاری)
               </label>
               <input
@@ -6759,12 +6777,14 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
                 value={labSettleNote}
                 onChange={(e) => setLabSettleNote(e.target.value)}
                 placeholder="شماره فاکتور لابراتوار یا کد پیگیری..."
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+                className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500"
               />
             </div>
           </form>
         )}
       </GlassBottomSheet>
+        );
+      })()}
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
       <SmartSmsModal target={smsTarget} onClose={() => setSmsTarget(null)} />

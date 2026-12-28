@@ -6,7 +6,8 @@ import { RadioSelectField } from '../../components/RadioListPickerModal';
 import type { LabPipelineStep } from '../../data/labCatalog';
 import type { LabOrder } from '../../types/clinic';
 import { triggerHaptic } from '../../utils/haptics';
-import { toPersianDigits } from '../../utils/jalali';
+import { isValidLandlineOrMobile } from '../../utils/iranValidation';
+import { getTodayJalaliKey, toPersianDigits } from '../../utils/jalali';
 import { REMAKE_REASONS } from './constants';
 
 export interface StageMoveModalState {
@@ -34,6 +35,20 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
   onConfirmStageMove,
 }) => {
   const allChecked = Boolean(stageMoveModal && stageMoveModal.checkedItems.every(Boolean));
+  const needsCourierSection = Boolean(
+    stageMoveModal &&
+      (stageMoveModal.targetStep.triggersCourierSms || stageMoveModal.targetStep.stage === 'sent')
+  );
+  const courierPhoneTrimmed = stageMoveModal?.courierPhone.trim() || '';
+  const courierPhoneInvalid = Boolean(
+    needsCourierSection &&
+      stageMoveModal?.sendCourierSms &&
+      courierPhoneTrimmed &&
+      !isValidLandlineOrMobile(courierPhoneTrimmed)
+  );
+  const courierPhoneMissing = Boolean(
+    needsCourierSection && stageMoveModal?.sendCourierSms && !courierPhoneTrimmed
+  );
 
   return (
     <GlassBottomSheet
@@ -105,8 +120,7 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
           </div>
 
           {/* Courier SMS Section (Automatically shown when moving to Sent / Courier step) */}
-          {(stageMoveModal.targetStep.triggersCourierSms ||
-            stageMoveModal.targetStep.stage === 'sent') && (
+          {needsCourierSection && (
             <div className="rounded-2xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 p-3 space-y-2">
               <label className="flex items-center justify-between gap-2 text-xs font-black text-amber-900 dark:text-amber-200 cursor-pointer">
                 <span className="flex items-center gap-1.5">
@@ -125,29 +139,45 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                 />
               </label>
               {stageMoveModal.sendCourierSms && (
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={stageMoveModal.courierName}
-                    onChange={(e) =>
-                      setStageMoveModal((prev) =>
-                        prev ? { ...prev, courierName: e.target.value } : null
-                      )
-                    }
-                    placeholder="نام پیک"
-                    className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                  />
-                  <input
-                    type="tel"
-                    value={stageMoveModal.courierPhone}
-                    onChange={(e) =>
-                      setStageMoveModal((prev) =>
-                        prev ? { ...prev, courierPhone: e.target.value } : null
-                      )
-                    }
-                    placeholder="موبایل پیک (۰۹...)"
-                    className="rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                  />
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={stageMoveModal.courierName}
+                      onChange={(e) =>
+                        setStageMoveModal((prev) =>
+                          prev ? { ...prev, courierName: e.target.value } : null
+                        )
+                      }
+                      placeholder="نام پیک"
+                      className="min-h-[38px] rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                    />
+                    <input
+                      type="tel"
+                      dir="ltr"
+                      value={stageMoveModal.courierPhone}
+                      onChange={(e) =>
+                        setStageMoveModal((prev) =>
+                          prev ? { ...prev, courierPhone: e.target.value } : null
+                        )
+                      }
+                      placeholder="0912..."
+                      className="min-h-[38px] rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                    />
+                  </div>
+                  {courierPhoneInvalid && (
+                    <p
+                      role="alert"
+                      className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-200"
+                    >
+                      شماره تماس پیک معتبر نیست (موبایل یا تلفن ثابت معتبر وارد کنید).
+                    </p>
+                  )}
+                  {!courierPhoneInvalid && courierPhoneMissing && (
+                    <p className="rounded-xl bg-amber-100/70 dark:bg-amber-900/40 border border-amber-300/70 dark:border-amber-700/70 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                      شماره پیک خالی است؛ فقط متن فراخوان برای کپی و ثبت داخلی آماده می‌شود.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -162,26 +192,28 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
                 setStageMoveModal((prev) => (prev ? { ...prev, note: e.target.value } : null))
               }
               placeholder="مثلاً: مارجین چک شد، رنگ عالی..."
-              className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+              className="w-full min-h-[40px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
             />
           </div>
 
           {/* Strict Two-Step Lock Buttons */}
           {!stageMoveModal.step1Confirmed ? (
             <div className="space-y-1.5">
-              {!allChecked && (
-                <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300 text-center">
-                  برای فعال‌شدن دکمه، تمام موارد چک‌لیست کنترل کیفیت را تیک بزنید.
+              {(!allChecked || courierPhoneInvalid) && (
+                <p className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-200 text-center">
+                  {courierPhoneInvalid
+                    ? 'شماره تماس پیک نامعتبر است؛ لطفاً اصلاح کنید یا گزینه ارسال پیامک را بردارید.'
+                    : 'برای فعال‌شدن دکمه، تمام موارد چک‌لیست کنترل کیفیت را تیک بزنید.'}
                 </p>
               )}
               <button
                 type="button"
-                disabled={!allChecked}
+                disabled={!allChecked || courierPhoneInvalid}
                 onClick={() => {
                   triggerHaptic('selection');
                   setStageMoveModal((prev) => (prev ? { ...prev, step1Confirmed: true } : null));
                 }}
-                className="w-full py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                className="w-full min-h-[44px] py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
               >
                 تأیید مرحله اول (آماده ثبت نهایی)
               </button>
@@ -193,14 +225,13 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
               </div>
               <button
                 type="button"
+                disabled={courierPhoneInvalid}
                 onClick={() => void onConfirmStageMove()}
-                className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+                className="w-full min-h-[44px] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>
-                  {stageMoveModal.sendCourierSms &&
-                  (stageMoveModal.targetStep.triggersCourierSms ||
-                    stageMoveModal.targetStep.stage === 'sent')
+                  {stageMoveModal.sendCourierSms && needsCourierSection
                     ? 'تأیید نهایی مرحله دوم و ارسال پیامک پیک'
                     : 'تأیید نهایی مرحله دوم و ثبت در خط روند'}
                 </span>
@@ -244,6 +275,9 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
   onClose,
   onSubmit,
 }) => {
+  const remakeDueInvalid = Boolean(remakeNewDueDate && remakeNewDueDate < getTodayJalaliKey());
+  const missingReason = !remakeReasonInput.trim();
+
   return (
     <GlassBottomSheet
       open={Boolean(remakeOrder)}
@@ -256,7 +290,9 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
     >
       <form onSubmit={onSubmit} className="space-y-3">
         <div>
-          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">علت برگشت</label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+            علت برگشت <span className="text-rose-600">*</span>
+          </label>
           <RadioSelectField
             title="علت برگشت جهت اصلاح"
             value={remakeReasonInput}
@@ -272,8 +308,18 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">موعد تحویل مجدد</label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+            موعد تحویل مجدد <span className="text-rose-600">*</span>
+          </label>
           <JalaliDatePicker value={remakeNewDueDate} onChange={setRemakeNewDueDate} />
+          {remakeDueInvalid && (
+            <p
+              role="alert"
+              className="mt-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200"
+            >
+              موعد تحویل مجدد نمی‌تواند قبل از تاریخ امروز باشد.
+            </p>
+          )}
         </div>
 
         <div>
@@ -287,7 +333,7 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
           />
         </div>
 
-        <label className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 px-3 py-2.5 text-xs font-black text-amber-900 dark:text-amber-200 cursor-pointer">
+        <label className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 px-3 py-2.5 text-xs font-black text-amber-900 dark:text-amber-200 cursor-pointer min-h-[44px]">
           <span className="flex items-center gap-1.5">
             <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
             <span>ارسال پیامک فراخوان پیک جهت تحویل بسته اصلاحی</span>
@@ -308,7 +354,8 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
 
         <button
           type="submit"
-          className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
+          disabled={remakeDueInvalid || missingReason}
+          className={`w-full min-h-[44px] py-3 rounded-2xl text-white text-sm font-black shadow-md transition disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
             remakeStep1Done
               ? 'bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500'
               : 'bg-amber-500 hover:bg-amber-600 focus-visible:ring-amber-500'

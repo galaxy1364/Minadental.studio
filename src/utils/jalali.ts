@@ -483,3 +483,12 @@ export function formatPersianTimeHHMM(input: Date | string | number = new Date()
   if (Number.isNaN(date.getTime())) return '۰۰:۰۰';
   return FA_TIME_HHMM_FORMATTER.format(date);
 }
+
+/**
+ * Validates that fromKey is on or before toKey in Jalali calendar.
+ */
+export function isValidJalaliDateOrder(fromKey: string, toKey: string): boolean {
+  if (!isValidJalaliKey(fromKey) || !isValidJalaliKey(toKey)) return true;
+  return diffJalaliDays(fromKey, toKey) >= 0;
+}
+

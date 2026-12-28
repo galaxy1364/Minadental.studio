@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   BarChart3,
@@ -761,8 +762,12 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
   const handlePrintInsuranceCertificate = (row: (typeof insuredTreatments)[number]) => {
     const mcCode = reminderPrefs.letterhead?.medicalCouncilCode?.trim();
-    const totalFee = Math.max(0, Number(row.trt.basePrice || row.trt.finalPrice) || 0);
     const discountAmt = Math.max(0, Number(row.trt.discount) || 0);
+    const totalFee = Math.max(
+      0,
+      (Number(row.trt.finalPrice) || 0) + discountAmt,
+      (Number(row.trt.basePrice) || 0) + Math.max(0, Number(row.trt.labCost) || 0)
+    );
     const patientShare = Math.max(0, totalFee - discountAmt - row.share);
     onPrintSlip({
       kind: 'official_invoice',
@@ -847,6 +852,17 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const handleSaveInsuranceClaim = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageFinance || claimLockRef.current || !settlingClaimTrt) return;
+    const shareLimit = Math.max(0, settlingClaimTrt.insuranceShare || 0);
+    if (claimPaidAmt < 0 || claimDeductionAmt < 0) {
+      reportError('مبالغ واریزی و کسورات بیمه نمی‌توانند منفی باشند.');
+      return;
+    }
+    if (shareLimit > 0 && claimPaidAmt + claimDeductionAmt > shareLimit) {
+      reportError(
+        `جمع واریزی و کسورات (${shortToman(claimPaidAmt + claimDeductionAmt)}) نباید از سهم کل بیمه (${shortToman(shareLimit)}) بیشتر باشد.`
+      );
+      return;
+    }
     claimLockRef.current = true;
     try {
       const prevPaid = Math.max(0, settlingClaimTrt.insurancePaidAmount || 0);
@@ -904,6 +920,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
   const [walletAmount, setWalletAmount] = useState(0);
   const [walletMethod, setWalletMethod] = useState<'pos' | 'transfer' | 'cash' | ''>('');
   const [walletReason, setWalletReason] = useState('');
+
+  const selectedWalletPatientInfo = useMemo(() => {
+    if (!walletPatientId) return null;
+    const pat = patientMap.get(walletPatientId);
+    if (!pat) return null;
+    return {
+      patient: pat,
+      info: getPatientDebtInfo(pat.id, pat.fullName, pat.phone),
+    };
+  }, [walletPatientId, patientMap, getPatientDebtInfo]);
 
   const walletRows = useMemo(() => {
     const q = normalizePersianSearch(searchQuery);
@@ -1196,7 +1222,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             compact
             nextActionHint="ابتدا جمع کارتخوان و نقدی روز را ببینید، سپس دکمه سبز «تحویل شیفت» را بزنید تا صندوق با تراز بسته شود."
           />
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-3">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex-1 min-w-0">
                 <JalaliDatePicker value={regDateKey} onChange={setRegDateKey} compact modal />
@@ -1204,7 +1230,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               <button
                 type="button"
                 onClick={() => printShiftZReport()}
-                className="h-9 px-3 rounded-xl bg-slate-100 text-slate-700 text-xs font-black flex items-center gap-1.5 shrink-0"
+                className="min-h-[40px] px-3 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center gap-1.5 shrink-0"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>چاپ</span>
@@ -1222,42 +1248,42 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             </div>
 
             {/* Fixed-Position Vertical Colored Register Summary */}
-            <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs font-bold tabular-nums">
+            <div className="pt-2 border-t border-slate-100 dark:border-white/10 space-y-1.5 text-xs font-bold tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">کارتخوان</span>
-                <strong className="font-black text-cyan-700">{shortToman(registerSummary.posTotal)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">کارتخوان</span>
+                <strong className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(registerSummary.posTotal)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">کارت‌به‌کارت</span>
-                <strong className="font-black text-violet-600">{shortToman(registerSummary.transferTotal)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">کارت‌به‌کارت</span>
+                <strong className="font-black text-violet-600 dark:text-violet-300">{shortToman(registerSummary.transferTotal)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">دریافتی نقدی</span>
-                <strong className="font-black text-emerald-600">{shortToman(registerSummary.cashTotal)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">دریافتی نقدی</span>
+                <strong className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(registerSummary.cashTotal)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">چک پاس‌شده</span>
-                <strong className="font-black text-amber-600">{shortToman(registerSummary.checkTotal)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">چک پاس‌شده</span>
+                <strong className="font-black text-amber-600 dark:text-amber-300">{shortToman(registerSummary.checkTotal)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">استرداد وجه</span>
-                <strong className="font-black text-rose-600">{shortToman(registerSummary.refundsTotal)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">استرداد وجه</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">{shortToman(registerSummary.refundsTotal)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">هزینه نقدی</span>
-                <strong className="font-black text-rose-600">{shortToman(registerSummary.cashExpensesTotal)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">هزینه نقدی</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">{shortToman(registerSummary.cashExpensesTotal)}</strong>
               </div>
-              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
-                <span className="text-slate-700 font-black">موجودی نقد صندوق</span>
-                <strong className="text-sm font-black text-emerald-700">
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-white/10">
+                <span className="text-slate-700 dark:text-slate-200 font-black">موجودی نقد صندوق</span>
+                <strong className="text-sm font-black text-emerald-700 dark:text-emerald-400">
                   {shortToman(registerSummary.expectedCashInDrawer)}
                 </strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-700 font-black">خالص روز</span>
+                <span className="text-slate-700 dark:text-slate-200 font-black">خالص روز</span>
                 <strong
                   className={`text-sm font-black ${
-                    registerSummary.netDayCashflow >= 0 ? 'text-cyan-700' : 'text-rose-600'
+                    registerSummary.netDayCashflow >= 0 ? 'text-cyan-700 dark:text-cyan-300' : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
                   {shortToman(registerSummary.netDayCashflow)}
@@ -1268,22 +1294,22 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
           {/* Day Entries */}
           {registerSummary.entries.length > 0 && (
-            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2">
-              <h4 className="text-xs font-black text-slate-800">
+            <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2">
+              <h4 className="text-xs font-black text-slate-800 dark:text-slate-100">
                 گردش صندوق ({toPersianDigits(registerSummary.entries.length)})
               </h4>
               <div className="space-y-1.5">
                 {registerSummary.entries.map((ent) => (
                   <div
                     key={ent.id}
-                    className="rounded-xl bg-slate-50/90 border border-slate-100 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                    className="rounded-xl bg-slate-50/90 dark:bg-white/5 border border-slate-100 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <span
                         className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
                           ent.direction === 'in'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-rose-100 text-rose-700'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
                         }`}
                       >
                         {ent.direction === 'in' ? (
@@ -1293,15 +1319,15 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         )}
                       </span>
                       <div className="min-w-0">
-                        <p className="font-black text-slate-900 truncate">{ent.partyName}</p>
-                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                        <p className="font-black text-slate-900 dark:text-slate-100 truncate">{ent.partyName}</p>
+                        <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate">
                           {ent.title} · {ent.method === 'check' ? 'چک' : PAYMENT_METHOD_LABELS[ent.method]}
                         </p>
                       </div>
                     </div>
                     <strong
                       className={`font-black tabular-nums shrink-0 ${
-                        ent.direction === 'in' ? 'text-emerald-600' : 'text-rose-600'
+                        ent.direction === 'in' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
                       {ent.direction === 'in' ? '+' : '-'}
@@ -1316,43 +1342,43 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           {/* Shift Handover History */}
           {registerSummary.shiftClosings.length > 0 && (
             <div className="space-y-2">
-              <h4 className="text-xs font-black text-slate-700 px-1">سوابق تحویل شیفت</h4>
+              <h4 className="text-xs font-black text-slate-700 dark:text-slate-300 px-1">سوابق تحویل شیفت</h4>
               {registerSummary.shiftClosings.slice(0, 15).map((sh) => {
                 const variance = sh.shiftVariance ?? 0;
                 return (
                   <div
                     key={sh.id}
-                    className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2"
+                    className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs font-black text-slate-900 truncate">
+                        <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                           {sh.shiftName || sh.title} · {formatJalaliDisplay(sh.dueDateKey)}
                         </p>
-                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                        <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate">
                           تحویل‌دهنده: {sh.patientName} · تحویل‌گیرنده: {sh.shiftHandoverTo || sh.doctorName}
                         </p>
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                           variance === 0
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-rose-100 text-rose-700'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
                         }`}
                       >
                         {variance === 0 ? 'تراز ✓' : `${variance > 0 ? '+' : ''}${shortToman(variance)}`}
                       </span>
                     </div>
-                    <div className="space-y-1 text-[11px] font-bold tabular-nums pt-1.5 border-t border-slate-100">
+                    <div className="space-y-1 text-[11px] font-bold tabular-nums pt-1.5 border-t border-slate-100 dark:border-white/10">
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">نقدی شمارش‌شده</span>
-                        <strong className="font-black text-emerald-600">
+                        <span className="text-slate-500 dark:text-slate-400">نقدی شمارش‌شده</span>
+                        <strong className="font-black text-emerald-600 dark:text-emerald-400">
                           {shortToman(sh.shiftCountedCash || 0)}
                         </strong>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">کارتخوان + کارت‌به‌کارت</span>
-                        <strong className="font-black text-cyan-700">
+                        <span className="text-slate-500 dark:text-slate-400">کارتخوان + کارت‌به‌کارت</span>
+                        <strong className="font-black text-cyan-700 dark:text-cyan-300">
                           {shortToman((sh.shiftPosTotal || 0) + (sh.shiftTransferTotal || 0))}
                         </strong>
                       </div>
@@ -1361,7 +1387,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       <button
                         type="button"
                         onClick={() => printShiftZReport(sh)}
-                        className="h-8 px-2.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black flex items-center gap-1"
+                        className="min-h-[36px] px-2.5 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-black flex items-center gap-1"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>چاپ Z-Report</span>
@@ -1371,7 +1397,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           <button
                             type="button"
                             onClick={() => setAdminEditTarget({ type: 'financial', record: sh })}
-                            className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                            className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 flex items-center justify-center"
                             aria-label="ویرایش کامل تحویل شیفت (مدیر)"
                             title="ویرایش کامل تحویل شیفت (مدیر)"
                           >
@@ -1380,7 +1406,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleDeleteFinancialRecord(sh.id, 'گزارش تحویل شیفت')}
-                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                            className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-rose-600 flex items-center justify-center"
+                            aria-label="حذف گزارش تحویل شیفت"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1398,7 +1425,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       {/* ==================== TAB 2: CLINIC EXPENSES & STAFF PAYROLL ==================== */}
       {activeTab === 'expenses_payroll' && (
         <div className="space-y-3">
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
               <RadioSelectField
                 title="بخش هزینه‌ها و حقوق"
@@ -1446,11 +1473,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
             {expSection === 'expenses' ? (
               <>
-                <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
+                <div className="pt-2 border-t border-slate-100 dark:border-white/10 space-y-1 text-xs font-bold tabular-nums">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500">پرداخت‌شده</span>
+                    <span className="text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
                     <div className="flex items-center gap-2">
-                      <strong className="font-black text-rose-600">
+                      <strong className="font-black text-rose-600 dark:text-rose-400">
                         {shortToman(
                           clinicExpensesList
                             .filter((f) => f.status === 'paid')
@@ -1461,7 +1488,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     </div>
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-slate-500 shrink-0">در انتظار پرداخت</span>
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">در انتظار پرداخت</span>
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="flex items-center gap-1" role="group" aria-label="فیلتر تگ رنگی هزینه">
                         {RECORD_COLOR_TAGS.filter((t) => t.id !== 'none').map((t) => {
@@ -1488,14 +1515,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                               onClick={() => setExpColorFilter(active ? 'none' : t.id)}
                               className={`w-3.5 h-3.5 rounded-full transition shrink-0 ${dotCls} ${
                                 active
-                                  ? 'ring-2 ring-slate-900 ring-offset-1 scale-110'
+                                  ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1 scale-110'
                                   : 'opacity-65 hover:opacity-100'
                               }`}
                             />
                           );
                         })}
                       </div>
-                      <strong className="font-black text-amber-600 whitespace-nowrap">
+                      <strong className="font-black text-amber-600 dark:text-amber-300 whitespace-nowrap">
                         {shortToman(
                           clinicExpensesList
                             .filter((f) => f.status === 'pending')
@@ -1509,7 +1536,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   <button
                     type="button"
                     onClick={() => setExpModalOpen(true)}
-                    className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                    className="w-full min-h-[44px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
                   >
                     <Plus className="w-4 h-4" />
                     <span>ثبت هزینه جدید</span>
@@ -1517,22 +1544,22 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 )}
               </>
             ) : (
-              <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
+              <div className="pt-2 border-t border-slate-100 dark:border-white/10 space-y-1 text-xs font-bold tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">کل حقوق ماه</span>
-                  <strong className="font-black text-cyan-700">
+                  <span className="text-slate-500 dark:text-slate-400">کل حقوق ماه</span>
+                  <strong className="font-black text-cyan-700 dark:text-cyan-300">
                     {shortToman(salariedStaffRows.reduce((s, r) => s + r.baseSalary, 0))}
                   </strong>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">پرداخت‌شده</span>
-                  <strong className="font-black text-emerald-600">
+                  <span className="text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
+                  <strong className="font-black text-emerald-600 dark:text-emerald-400">
                     {shortToman(salariedStaffRows.reduce((s, r) => s + r.paid, 0))}
                   </strong>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">مانده حقوق</span>
-                  <strong className="font-black text-rose-600">
+                  <span className="text-slate-500 dark:text-slate-400">مانده حقوق</span>
+                  <strong className="font-black text-rose-600 dark:text-rose-400">
                     {shortToman(salariedStaffRows.reduce((s, r) => s + r.remaining, 0))}
                   </strong>
                 </div>
@@ -1627,12 +1654,12 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               items={clinicExpensesList}
               pageSize={25}
               emptyState={
-                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                <div className="rounded-[24px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
                     <Receipt className="w-6 h-6" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-sm font-black text-slate-800">
+                    <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                       {expColorFilter !== 'none'
                         ? 'هزینه‌ای با این تگ رنگی یافت نشد'
                         : 'هنوز هزینه‌ای ثبت نشده است'}
@@ -1643,7 +1670,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       <button
                         type="button"
                         onClick={() => setExpColorFilter('none')}
-                        className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                       >
                         پاک کردن فیلتر رنگ
                       </button>
@@ -1652,7 +1679,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       <button
                         type="button"
                         onClick={() => setExpModalOpen(true)}
-                        className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition"
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>ثبت هزینه جدید</span>
@@ -1664,11 +1691,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               renderItem={(f) => (
                 <div
                   key={f.id}
-                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2"
+                  className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h4 className="text-xs font-black text-slate-900 truncate flex items-center gap-1.5">
+                      <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 truncate flex items-center gap-1.5">
                         {(() => {
                           const tid = getRecordColorTag(f.id);
                           const hex = RECORD_COLOR_TAGS.find((t) => t.id === tid)?.hex;
@@ -1681,7 +1708,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         })()}
                         <span className="truncate">{f.title}</span>
                       </h4>
-                      <p className="text-[10.5px] font-bold text-slate-400 truncate mt-0.5 tabular-nums">
+                      <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate mt-0.5 tabular-nums">
                         {EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other']} ·{' '}
                         {formatJalaliDisplay(f.dueDateKey)}
                         {f.isRecurringExpense ? ' · ثابت ماهانه' : ''}
@@ -1690,15 +1717,15 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                         f.status === 'paid'
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-amber-100 text-amber-800'
+                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
                       }`}
                     >
                       {f.status === 'paid' ? 'پرداخت‌شده' : 'در انتظار'}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                    <strong className="text-sm font-black text-rose-600 tabular-nums">
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/10">
+                    <strong className="text-sm font-black text-rose-600 dark:text-rose-400 tabular-nums">
                       {shortToman(f.amount)}
                     </strong>
                     <div className="flex items-center gap-1.5">
@@ -1706,7 +1733,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleMarkExpensePaid(f)}
-                          className="h-8 px-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black"
+                          className="min-h-[36px] px-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black"
                         >
                           پرداخت شد
                         </button>
@@ -1716,7 +1743,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           <button
                             type="button"
                             onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
-                            className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                            className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 flex items-center justify-center"
                             aria-label="ویرایش کامل هزینه (مدیر)"
                             title="ویرایش کامل هزینه (مدیر)"
                           >
@@ -1725,7 +1752,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           <button
                             type="button"
                             onClick={() => void handleDeleteFinancialRecord(f.id, 'ردیف هزینه مطب')}
-                            className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                            className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-rose-600 flex items-center justify-center"
+                            aria-label="حذف هزینه مطب"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -1753,21 +1781,21 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 />
               </div>
               {salariedStaffRows.length === 0 ? (
-                <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
+                <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-6 text-center text-xs font-bold text-slate-400">
                   پرسنل حقوق‌بگیر ثبت نشده است.
                 </div>
               ) : (
                 salariedStaffRows.map((row) => (
                   <div
                     key={row.member.id}
-                    className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5"
+                    className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <h4 className="text-sm font-black text-slate-900 truncate">
+                        <h4 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">
                           {row.member.name}
                         </h4>
-                        <p className="text-[11px] font-bold text-slate-400">
+                        <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400">
                           {row.member.role === 'secretary' ? 'منشی' : 'دستیار'} ·{' '}
                           {toPersianDigits(row.member.phone)}
                         </p>
@@ -1775,27 +1803,27 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${
                           row.remaining === 0 && row.baseSalary > 0
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-amber-100 text-amber-800'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
                         }`}
                       >
                         {row.remaining === 0 && row.baseSalary > 0 ? 'تسویه ماه ✓' : 'در انتظار'}
                       </span>
                     </div>
 
-                    <div className="space-y-1 text-xs font-bold tabular-nums pt-1.5 border-t border-slate-100">
+                    <div className="space-y-1 text-xs font-bold tabular-nums pt-1.5 border-t border-slate-100 dark:border-white/10">
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">حقوق پایه</span>
-                        <strong className="font-black text-cyan-700">{shortToman(row.baseSalary)}</strong>
+                        <span className="text-slate-500 dark:text-slate-400">حقوق پایه</span>
+                        <strong className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(row.baseSalary)}</strong>
                       </div>
                       {(row.totalLateMin > 0 || row.totalOvertimeMin > 0) && (
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="text-slate-500">
+                          <span className="text-slate-500 dark:text-slate-400">
                             تأخیر {toPersianDigits(row.totalLateMin)} دقیقه / اضافه‌کاری {toPersianDigits(row.totalOvertimeMin)} دقیقه
                           </span>
                           <strong
                             className={`font-black ${
-                              row.attendanceAdj >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                              row.attendanceAdj >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                             }`}
                           >
                             {row.attendanceAdj >= 0 ? '+' : ''}
@@ -1804,43 +1832,43 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         </div>
                       )}
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">خالص قابل پرداخت</span>
-                        <strong className="font-black text-slate-900">{shortToman(row.netSalary)}</strong>
+                        <span className="text-slate-500 dark:text-slate-400">خالص قابل پرداخت</span>
+                        <strong className="font-black text-slate-900 dark:text-slate-100">{shortToman(row.netSalary)}</strong>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">پرداخت‌شده</span>
-                        <strong className="font-black text-emerald-600">{shortToman(row.paid)}</strong>
+                        <span className="text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
+                        <strong className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(row.paid)}</strong>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">مانده</span>
-                        <strong className="font-black text-rose-600">{shortToman(row.remaining)}</strong>
+                        <span className="text-slate-500 dark:text-slate-400">مانده</span>
+                        <strong className="font-black text-rose-600 dark:text-rose-400">{shortToman(row.remaining)}</strong>
                       </div>
                     </div>
 
                     {row.payments.length > 0 && (
-                      <div className="space-y-1 pt-1.5 border-t border-slate-100">
-                        <span className="block text-[10px] font-black text-slate-500">
+                      <div className="space-y-1 pt-1.5 border-t border-slate-100 dark:border-white/10">
+                        <span className="block text-[10px] font-black text-slate-500 dark:text-slate-400">
                           فیش‌های پرداخت‌شده این ماه ({toPersianDigits(row.payments.length)})
                         </span>
                         {row.payments.map((pf) => (
                           <div
                             key={pf.id}
-                            className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                            className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums"
                           >
                             <div className="min-w-0">
-                              <span className="font-bold text-slate-700 truncate block">{pf.title}</span>
+                              <span className="font-bold text-slate-700 dark:text-slate-200 truncate block">{pf.title}</span>
                               <span className="text-[10px] font-bold text-slate-400">
                                 {formatJalaliDisplay(pf.dueDateKey)}
                               </span>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              <strong className="font-black text-emerald-700">{shortToman(pf.amount)}</strong>
+                              <strong className="font-black text-emerald-700 dark:text-emerald-400">{shortToman(pf.amount)}</strong>
                               {isAdminUser && (
                                 <>
                                   <button
                                     type="button"
                                     onClick={() => setAdminEditTarget({ type: 'financial', record: pf })}
-                                    className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                                    className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 flex items-center justify-center"
                                     aria-label="ویرایش فیش حقوق (مدیر)"
                                     title="ویرایش فیش حقوق (مدیر)"
                                   >
@@ -1849,7 +1877,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => void handleDeleteFinancialRecord(pf.id, 'فیش حقوق')}
-                                    className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                                    className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-rose-600 flex items-center justify-center"
                                     aria-label="حذف فیش حقوق"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -1875,7 +1903,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                             setAttOvertimeMinutes(0);
                             setAttStatus('present');
                           }}
-                          className="py-2.5 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 text-xs font-black flex items-center justify-center gap-1"
+                          className="min-h-[42px] py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 hover:bg-sky-100 text-xs font-black flex items-center justify-center gap-1"
                         >
                           <Clock className="w-3.5 h-3.5" />
                           <span>حضور و غیاب</span>
@@ -1887,7 +1915,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                             setPayAmount(row.remaining > 0 ? row.remaining : row.netSalary);
                             setPayNote('');
                           }}
-                          className="py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                          className="min-h-[42px] py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
                         >
                           <Briefcase className="w-3.5 h-3.5" />
                           <span>ثبت فیش حقوق</span>
@@ -1907,17 +1935,17 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         <div className="space-y-3">
           <WorkflowProgressionRail workflowId="lab_settlement" compact />
 
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">
+                  <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">
                     دفتر حساب و پرداخت لابراتوارها و فروشندگان
                   </h3>
-                  <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                     جمع مانده بستانکاری طرف‌حساب‌ها:{' '}
                     {shortToman(vendorPayables.reduce((s, r) => s + r.balanceDue, 0))}
                   </span>
@@ -1939,7 +1967,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
 
           {vendorPayables.length === 0 ? (
-            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
+            <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-6 text-center text-xs font-bold text-slate-400">
               بدهی فعال لابراتوار یا تأمین‌کننده‌ای یافت نشد.
             </div>
           ) : (
@@ -1952,12 +1980,12 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               return (
                 <div
                   key={rowKey}
-                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5"
+                  className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h4 className="text-xs font-black text-slate-900 truncate">{row.vendorName}</h4>
-                      <p className="text-[10.5px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                      <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">{row.vendorName}</h4>
+                      <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                         {row.vendorType === 'lab' ? 'لابراتوار پروتز' : 'فروشنده مواد و تجهیزات'} ·{' '}
                         {toPersianDigits(row.orderCount)} سفارش
                         {row.unpaidOrders > 0
@@ -1968,26 +1996,26 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black shrink-0 ${
                         row.balanceDue === 0
-                          ? 'bg-emerald-100 text-emerald-700'
-                          : 'bg-rose-100 text-rose-700'
+                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
                       }`}
                     >
                       {row.balanceDue === 0 ? 'تسویه کامل' : 'بدهکار'}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 bg-slate-50 rounded-xl p-2.5 text-[11px] font-bold tabular-nums border border-slate-100">
+                  <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-white/5 rounded-xl p-2.5 text-[11px] font-bold tabular-nums border border-slate-100 dark:border-white/10">
                     <div>
-                      <span className="text-slate-400 block">کل صورتحساب</span>
-                      <span className="font-black text-slate-800">{shortToman(row.totalBilled)}</span>
+                      <span className="text-slate-400 dark:text-slate-400 block">کل صورتحساب</span>
+                      <span className="font-black text-slate-800 dark:text-slate-100">{shortToman(row.totalBilled)}</span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block">پرداخت / چک</span>
-                      <span className="font-black text-emerald-700">{shortToman(row.totalSettled)}</span>
+                      <span className="text-slate-400 dark:text-slate-400 block">پرداخت / چک</span>
+                      <span className="font-black text-emerald-700 dark:text-emerald-400">{shortToman(row.totalSettled)}</span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block">مانده بدهی مطب</span>
-                      <span className="font-black text-rose-600">{shortToman(row.balanceDue)}</span>
+                      <span className="text-slate-400 dark:text-slate-400 block">مانده بدهی مطب</span>
+                      <span className="font-black text-rose-600 dark:text-rose-400">{shortToman(row.balanceDue)}</span>
                     </div>
                   </div>
 
@@ -2020,7 +2048,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           [rowKey]: !prev[rowKey],
                         }))
                       }
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 text-slate-700 dark:text-slate-200 text-xs font-black inline-flex items-center justify-center gap-1 whitespace-nowrap"
                     >
                       {isExpanded ? (
                         <ChevronUp className="w-3.5 h-3.5" />
@@ -2032,7 +2060,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     <button
                       type="button"
                       onClick={() => printVendorStatementSlip(row)}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-black inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 text-xs font-black inline-flex items-center justify-center gap-1 whitespace-nowrap"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>صورت‌حساب</span>
@@ -2040,10 +2068,10 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   </div>
 
                   {isExpanded && (
-                    <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                    <div className="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-2.5">
                       {row.payments.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[10.5px] font-black text-emerald-700">
+                          <span className="block text-[10.5px] font-black text-emerald-700 dark:text-emerald-400">
                             تاریخچه پرداخت‌ها و چک‌های خرج‌شده ({toPersianDigits(row.payments.length)})
                           </span>
                           {row.payments.map((pf) => {
@@ -2051,13 +2079,13 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                             return (
                               <div
                                 key={pf.id}
-                                className="rounded-xl bg-emerald-50/70 border border-emerald-200/70 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                                className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/70 dark:border-emerald-800/50 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums"
                               >
                                 <div className="min-w-0">
-                                  <span className="font-black text-slate-800 block truncate">
+                                  <span className="font-black text-slate-800 dark:text-slate-100 block truncate">
                                     {pf.title}
                                   </span>
-                                  <span className="text-[10px] font-bold text-slate-500 block truncate">
+                                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block truncate">
                                     {formatJalaliDisplay(payDate)} ·{' '}
                                     {pf.kind === 'check'
                                       ? `خرج چک ${pf.checkNumber || ''}`
@@ -2066,7 +2094,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-1 shrink-0">
-                                  <strong className="font-black text-emerald-700">
+                                  <strong className="font-black text-emerald-700 dark:text-emerald-400">
                                     {shortToman(pf.amount)}
                                   </strong>
                                   {isAdminUser && (
@@ -2076,7 +2104,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                         onClick={() =>
                                           setAdminEditTarget({ type: 'financial', record: pf })
                                         }
-                                        className="w-7 h-7 rounded-lg bg-white text-indigo-700 border border-indigo-200 flex items-center justify-center"
+                                        className="w-8 h-8 rounded-lg bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-700/60 flex items-center justify-center"
                                         aria-label="ویرایش پرداخت (مدیر)"
                                       >
                                         <Edit3 className="w-3.5 h-3.5" />
@@ -2084,7 +2112,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => void handleDeleteFinancialRecord(pf.id, 'سند پرداخت')}
-                                        className="w-7 h-7 rounded-lg bg-white text-slate-500 hover:text-rose-600 border border-slate-200 flex items-center justify-center"
+                                        className="w-8 h-8 rounded-lg bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300 hover:text-rose-600 border border-slate-200 dark:border-white/10 flex items-center justify-center"
                                         aria-label="حذف پرداخت"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -2100,16 +2128,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                       {row.orders.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[10.5px] font-black text-slate-600">
+                          <span className="block text-[10.5px] font-black text-slate-600 dark:text-slate-300">
                             سفارش‌های ثبت‌شده با تاریخ ({toPersianDigits(row.orders.length)})
                           </span>
                           {row.orders.map((lo) => (
                             <div
                               key={lo.id}
-                              className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                              className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums"
                             >
                               <div className="min-w-0">
-                                <span className="font-bold text-slate-800 block truncate">
+                                <span className="font-bold text-slate-800 dark:text-slate-100 block truncate">
                                   {lo.patientName} · {lo.workType}
                                 </span>
                                 <span className="text-[10px] font-bold text-slate-400">
@@ -2120,14 +2148,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                 </span>
                               </div>
                               <div className="text-left shrink-0">
-                                <strong className="font-black text-slate-900 block">
+                                <strong className="font-black text-slate-900 dark:text-slate-100 block">
                                   {shortToman(lo.cost)}
                                 </strong>
                                 <span
                                   className={`text-[10px] font-black ${
                                     lo.paymentStatus === 'paid'
-                                      ? 'text-emerald-600'
-                                      : 'text-rose-600'
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
                                   }`}
                                 >
                                   {lo.paymentStatus === 'paid' ? 'تسویه‌شده' : 'بدهکار'}
@@ -2140,23 +2168,23 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                       {row.purchaseOrders.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[10.5px] font-black text-slate-600">
+                          <span className="block text-[10.5px] font-black text-slate-600 dark:text-slate-300">
                             فاکتورهای خرید ({toPersianDigits(row.purchaseOrders.length)})
                           </span>
                           {row.purchaseOrders.map((po) => (
                             <div
                               key={po.id}
-                              className="rounded-xl bg-slate-50 border border-slate-200/70 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums"
+                              className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] tabular-nums"
                             >
                               <div className="min-w-0">
-                                <span className="font-bold text-slate-800 block truncate">
+                                <span className="font-bold text-slate-800 dark:text-slate-100 block truncate">
                                   سفارش {po.orderNumber}
                                 </span>
                                 <span className="text-[10px] font-bold text-slate-400">
                                   تاریخ: {formatJalaliDisplay(po.createdDateKey)}
                                 </span>
                               </div>
-                              <strong className="font-black text-slate-900 shrink-0">
+                              <strong className="font-black text-slate-900 dark:text-slate-100 shrink-0">
                                 {shortToman(po.totalAmount)}
                               </strong>
                             </div>
@@ -2201,7 +2229,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             }}
           />
 
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
             <div className="grid grid-cols-2 gap-2">
               <RadioSelectField
                 title="وضعیت مطالبه بیمه"
@@ -2231,22 +2259,22 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               />
             </div>
 
-            <div className="pt-2 border-t border-slate-100 space-y-1 text-xs font-bold tabular-nums">
+            <div className="pt-2 border-t border-slate-100 dark:border-white/10 space-y-1 text-xs font-bold tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">کل سهم بیمه</span>
-                <strong className="font-black text-cyan-700">{shortToman(insuranceTotals.totalShare)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">کل سهم بیمه</span>
+                <strong className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(insuranceTotals.totalShare)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">وصول‌شده از بیمه</span>
-                <strong className="font-black text-emerald-600">{shortToman(insuranceTotals.totalPaid)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">وصول‌شده از بیمه</span>
+                <strong className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(insuranceTotals.totalPaid)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">کسورات بیمه</span>
-                <strong className="font-black text-amber-600">{shortToman(insuranceTotals.totalDeduction)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">کسورات بیمه</span>
+                <strong className="font-black text-amber-600 dark:text-amber-300">{shortToman(insuranceTotals.totalDeduction)}</strong>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                <span className="text-slate-700 font-black">مانده مطالبه</span>
-                <strong className="font-black text-rose-600">{shortToman(insuranceTotals.totalRemaining)}</strong>
+              <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/10">
+                <span className="text-slate-700 dark:text-slate-200 font-black">مانده مطالبه</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">{shortToman(insuranceTotals.totalRemaining)}</strong>
               </div>
             </div>
 
@@ -2254,7 +2282,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               <button
                 type="button"
                 onClick={handlePrintInsuranceBatchList}
-                className="w-full py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-black flex items-center justify-center gap-1.5"
+                className="w-full min-h-[42px] py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/50 hover:bg-sky-100 text-sky-800 dark:text-sky-200 border border-sky-200 dark:border-sky-800/60 text-xs font-black flex items-center justify-center gap-1.5"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>چاپ لیست رسمی ارسال به بیمه ({toPersianDigits(insuredTreatments.length)} پرونده)</span>
@@ -2263,14 +2291,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
 
           {insuredTreatments.length === 0 ? (
-            <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-2.5">
-              <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mx-auto">
+            <div className="rounded-[24px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto">
                 <ShieldCheck className="w-6 h-6" />
               </div>
-              <p className="text-sm font-black text-slate-800">
+              <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                 پرونده بیمه‌ای برای پیگیری یافت نشد
               </p>
-              <p className="text-xs font-bold text-slate-500">
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                 درمان‌هایی که دارای سهم بیمه پایه یا تکمیلی باشند به صورت خودکار در این لیست نمایش داده می‌شوند.
               </p>
             </div>
@@ -2281,16 +2309,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               renderItem={(row) => (
                 <div
                   key={row.trt.id}
-                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5"
+                  className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <PalmerBadge code={row.trt.toothPalmer} accentHex="#0284C7" size="xs" />
                       <div className="min-w-0">
-                        <h4 className="text-xs font-black text-slate-900 truncate">
+                        <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                           {row.trt.patientName}
                         </h4>
-                        <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                        <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate">
                           {row.trt.title} · {row.insurer}
                           {row.trt.insuranceBatchCode ? ` · کد ${row.trt.insuranceBatchCode}` : ''}
                         </p>
@@ -2299,36 +2327,36 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
                         row.status === 'settled'
-                          ? 'bg-emerald-100 text-emerald-700'
+                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                           : row.status === 'submitted'
-                          ? 'bg-sky-100 text-sky-700'
+                          ? 'bg-sky-100 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300'
                           : row.status === 'rejected'
-                          ? 'bg-rose-100 text-rose-700'
-                          : 'bg-amber-100 text-amber-800'
+                          ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
+                          : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
                       }`}
                     >
                       {CLAIM_STATUS_LABELS[row.status]}
                     </span>
                   </div>
 
-                  <div className="space-y-1 text-[11px] font-bold tabular-nums pt-1.5 border-t border-slate-100">
+                  <div className="space-y-1 text-[11px] font-bold tabular-nums pt-1.5 border-t border-slate-100 dark:border-white/10">
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">سهم بیمه</span>
-                      <strong className="font-black text-cyan-700">{shortToman(row.share)}</strong>
+                      <span className="text-slate-500 dark:text-slate-400">سهم بیمه</span>
+                      <strong className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(row.share)}</strong>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">وصول‌شده</span>
-                      <strong className="font-black text-emerald-600">{shortToman(row.paid)}</strong>
+                      <span className="text-slate-500 dark:text-slate-400">وصول‌شده</span>
+                      <strong className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(row.paid)}</strong>
                     </div>
                     {row.deduction > 0 && (
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500">کسورات</span>
-                        <strong className="font-black text-amber-600">{shortToman(row.deduction)}</strong>
+                        <span className="text-slate-500 dark:text-slate-400">کسورات</span>
+                        <strong className="font-black text-amber-600 dark:text-amber-300">{shortToman(row.deduction)}</strong>
                       </div>
                     )}
                     <div className="flex items-center justify-between">
-                      <span className="text-slate-500">مانده</span>
-                      <strong className={`font-black ${row.remaining > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                      <span className="text-slate-500 dark:text-slate-400">مانده</span>
+                      <strong className={`font-black ${row.remaining > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                         {row.remaining > 0 ? shortToman(row.remaining) : 'تسویه'}
                       </strong>
                     </div>
@@ -2338,7 +2366,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     <button
                       type="button"
                       onClick={() => handlePrintInsuranceCertificate(row)}
-                      className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-black flex items-center gap-1 shrink-0"
+                      className="min-h-[40px] px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 text-slate-800 dark:text-slate-100 text-[11px] font-black flex items-center gap-1 shrink-0"
                     >
                       <Printer className="w-3.5 h-3.5" />
                       <span>گواهی بیمه</span>
@@ -2353,7 +2381,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           });
                           onFeedback(`پرونده ${row.trt.patientName} به بیمه ارسال شد.`);
                         }}
-                        className="flex-1 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 text-[11px] font-black"
+                        className="flex-1 min-h-[40px] py-2 rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/60 text-[11px] font-black"
                       >
                         ارسال به بیمه
                       </button>
@@ -2370,7 +2398,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           setClaimDateKey(today);
                           setClaimRecordReceipt(true);
                         }}
-                        className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black"
+                        className="flex-1 min-h-[40px] py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black"
                       >
                         ثبت واریزی / کسورات
                       </button>
@@ -2386,15 +2414,15 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       {/* ==================== TAB 4: PATIENT WALLETS & REFUNDS ==================== */}
       {activeTab === 'wallets_refunds' && (
         <div className="space-y-3">
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
             <div className="space-y-1 text-xs font-bold tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">کل بستانکاری بیماران</span>
-                <strong className="font-black text-emerald-600">{shortToman(totalPatientCredits)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">کل بستانکاری بیماران</span>
+                <strong className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(totalPatientCredits)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">جمع استرداد وجه</span>
-                <strong className="font-black text-rose-600">{shortToman(totalRefundsHistory)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">جمع استرداد وجه</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">{shortToman(totalRefundsHistory)}</strong>
               </div>
             </div>
             {canManageFinance && (
@@ -2408,7 +2436,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     setWalletReason('');
                     setWalletActionMode('deposit');
                   }}
-                  className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1"
+                  className="min-h-[44px] py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1"
                 >
                   <Wallet className="w-3.5 h-3.5" />
                   <span>شارژ بستانکاری</span>
@@ -2422,7 +2450,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     setWalletReason('');
                     setWalletActionMode('refund');
                   }}
-                  className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1"
+                  className="min-h-[44px] py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>استرداد وجه</span>
@@ -2433,27 +2461,27 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
           {walletRows.length > 0 && (
             <div className="space-y-2">
-              <h4 className="text-xs font-black text-slate-700 px-1">بیماران بستانکار</h4>
+              <h4 className="text-xs font-black text-slate-700 dark:text-slate-300 px-1">بیماران بستانکار</h4>
               {walletRows.map((row) => (
                 <div
                   key={row.patient.id}
-                  className="rounded-[22px] bg-white/95 border border-emerald-200/80 p-3.5 space-y-2"
+                  className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-emerald-200/80 dark:border-emerald-800/50 p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <h4 className="text-xs font-black text-slate-900 truncate">
+                      <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                         {row.patient.fullName}
                       </h4>
                       <p className="text-[10.5px] font-bold text-slate-400 tabular-nums">
                         {toPersianDigits(row.patient.phone)}
                       </p>
                     </div>
-                    <strong className="text-sm font-black text-emerald-600 tabular-nums">
+                    <strong className="text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
                       {shortToman(row.info.creditBalance)}
                     </strong>
                   </div>
                   {canManageFinance && (
-                    <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100">
+                    <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-white/10">
                       <button
                         type="button"
                         onClick={() => {
@@ -2462,7 +2490,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           setWalletReason('استرداد اضافه‌پرداختی');
                           setWalletActionMode('refund');
                         }}
-                        className="flex-1 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black"
+                        className="flex-1 min-h-[40px] py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-[11px] font-black"
                       >
                         استرداد وجه
                       </button>
@@ -2474,7 +2502,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           setWalletReason('');
                           setWalletActionMode('deposit');
                         }}
-                        className="flex-1 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black"
+                        className="flex-1 min-h-[40px] py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 text-[11px] font-black"
                       >
                         افزایش اعتبار
                       </button>
@@ -2487,14 +2515,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
           {refundAndCreditHistory.length > 0 && (
             <div className="space-y-2">
-              <h4 className="text-xs font-black text-slate-700 px-1">گردش اعتبار و استرداد</h4>
+              <h4 className="text-xs font-black text-slate-700 dark:text-slate-300 px-1">گردش اعتبار و استرداد</h4>
               {refundAndCreditHistory.map((f) => (
                 <div
                   key={f.id}
-                  className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3 flex items-center justify-between gap-2 text-xs"
+                  className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="font-black text-slate-900 truncate">{f.patientName}</p>
+                    <p className="font-black text-slate-900 dark:text-slate-100 truncate">{f.patientName}</p>
                     <p className="text-[10.5px] font-bold text-slate-400 truncate">
                       {f.title} · {formatJalaliDisplay(f.dueDateKey)}
                     </p>
@@ -2502,7 +2530,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <strong
                       className={`font-black tabular-nums ${
-                        f.subType === 'refund' ? 'text-rose-600' : 'text-emerald-600'
+                        f.subType === 'refund' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
                       {f.subType === 'refund' ? '-' : '+'}
@@ -2513,7 +2541,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <button
                           type="button"
                           onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
-                          className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                          className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 flex items-center justify-center"
                           aria-label="ویرایش کامل سند (مدیر)"
                           title="ویرایش کامل سند (مدیر)"
                         >
@@ -2522,7 +2550,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleDeleteFinancialRecord(f.id, 'تراکنش کیف پول')}
-                          className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 hover:text-rose-600 flex items-center justify-center"
+                          className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-300 hover:text-rose-600 flex items-center justify-center"
+                          aria-label="حذف تراکنش کیف پول"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -2539,7 +2568,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       {/* ==================== TAB 5: P&L REPORT & EXCEL EXPORT ==================== */}
       {activeTab === 'pnl_report' && (
         <div className="space-y-3">
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
             <div className="grid grid-cols-3 gap-2">
               <RadioSelectField
                 title="دوره گزارش سود و زیان"
@@ -2590,65 +2619,65 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               ) : (
-                <div className="rounded-xl bg-slate-100 px-2.5 py-2 text-xs font-bold text-slate-500 text-center">
+                <div className="rounded-xl bg-slate-100 dark:bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-500 dark:text-slate-400 text-center">
                   ۱۲ ماه
                 </div>
               )}
             </div>
 
             {/* Vertical Colored P&L Waterfall */}
-            <div className="pt-2 border-t border-slate-100 space-y-1.5 text-xs font-bold tabular-nums">
+            <div className="pt-2 border-t border-slate-100 dark:border-white/10 space-y-1.5 text-xs font-bold tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">درآمد درمان و ایمپلنت</span>
-                <strong className="font-black text-cyan-700">{shortToman(pnlReport.treatmentAndImplantCash)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">درآمد درمان و ایمپلنت</span>
+                <strong className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(pnlReport.treatmentAndImplantCash)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">دریافتی و چک پاس‌شده</span>
-                <strong className="font-black text-emerald-600">{shortToman(pnlReport.receiptsAndChecksCash)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">دریافتی و چک پاس‌شده</span>
+                <strong className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(pnlReport.receiptsAndChecksCash)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">واریزی بیمه</span>
-                <strong className="font-black text-emerald-600">{shortToman(pnlReport.insuranceCollected)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">واریزی بیمه</span>
+                <strong className="font-black text-emerald-600 dark:text-emerald-400">{shortToman(pnlReport.insuranceCollected)}</strong>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                <span className="text-slate-800 font-black">جمع درآمد کل</span>
-                <strong className="text-sm font-black text-emerald-700">{shortToman(pnlReport.totalRevenue)}</strong>
+              <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/10">
+                <span className="text-slate-800 dark:text-slate-100 font-black">جمع درآمد کل</span>
+                <strong className="text-sm font-black text-emerald-700 dark:text-emerald-400">{shortToman(pnlReport.totalRevenue)}</strong>
               </div>
 
-              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
-                <span className="text-slate-500">سهم پزشکان همکار</span>
-                <strong className="font-black text-violet-600">{shortToman(pnlReport.associateDoctorShares)}</strong>
+              <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-white/10">
+                <span className="text-slate-500 dark:text-slate-400">سهم پزشکان همکار</span>
+                <strong className="font-black text-violet-600 dark:text-violet-300">{shortToman(pnlReport.associateDoctorShares)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">هزینه لابراتوار</span>
-                <strong className="font-black text-pink-600">{shortToman(pnlReport.labCosts)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">هزینه لابراتوار</span>
+                <strong className="font-black text-pink-600 dark:text-pink-400">{shortToman(pnlReport.labCosts)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">هزینه فیکسچر مطب</span>
-                <strong className="font-black text-amber-600">{shortToman(pnlReport.ownerFixtureCosts)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">هزینه فیکسچر مطب</span>
+                <strong className="font-black text-amber-600 dark:text-amber-300">{shortToman(pnlReport.ownerFixtureCosts)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">مواد و سایر درمان</span>
-                <strong className="font-black text-amber-600">{shortToman(pnlReport.materialsAndOtherCosts)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">مواد و سایر درمان</span>
+                <strong className="font-black text-amber-600 dark:text-amber-300">{shortToman(pnlReport.materialsAndOtherCosts)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">حقوق پرسنل</span>
-                <strong className="font-black text-indigo-600">{shortToman(pnlReport.payrollExpenses)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">حقوق پرسنل</span>
+                <strong className="font-black text-indigo-600 dark:text-indigo-300">{shortToman(pnlReport.payrollExpenses)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">هزینه‌های جاری مطب</span>
-                <strong className="font-black text-rose-600">{shortToman(pnlReport.totalOperatingExpenses)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">هزینه‌های جاری مطب</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">{shortToman(pnlReport.totalOperatingExpenses)}</strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">استرداد وجه</span>
-                <strong className="font-black text-rose-600">{shortToman(pnlReport.refundsTotal)}</strong>
+                <span className="text-slate-500 dark:text-slate-400">استرداد وجه</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">{shortToman(pnlReport.refundsTotal)}</strong>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t-2 border-slate-200">
-                <span className="text-slate-900 font-black">سود / زیان خالص مطب</span>
+              <div className="flex items-center justify-between pt-2 border-t-2 border-slate-200 dark:border-white/15">
+                <span className="text-slate-900 dark:text-slate-100 font-black">سود / زیان خالص مطب</span>
                 <strong
                   className={`text-base font-black ${
-                    pnlReport.netProfit >= 0 ? 'text-cyan-700' : 'text-rose-600'
+                    pnlReport.netProfit >= 0 ? 'text-cyan-700 dark:text-cyan-300' : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
                   {shortToman(pnlReport.netProfit)}
@@ -2658,7 +2687,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
 
           {/* Excel / Print Export Card */}
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+          <div className="rounded-[22px] bg-white/95 dark:bg-[#111927]/95 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
             <div className="flex items-center gap-2">
               <RadioSelectField
                 title="مجموعه خروجی اکسل"
@@ -2681,7 +2710,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               <button
                 type="button"
                 onClick={handleExportExcel}
-                className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 shrink-0"
+                className="min-h-[42px] px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 shrink-0"
               >
                 <Download className="w-4 h-4" />
                 <span>اکسل</span>
@@ -2690,7 +2719,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             <button
               type="button"
               onClick={handlePrintPnL}
-              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] py-2.5 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
             >
               <Printer className="w-4 h-4" />
               <span>چاپ رسمی سود و زیان</span>
@@ -2709,13 +2738,22 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         accentHex="#059669"
         icon={<Receipt className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="shift-close-form"
-            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black shadow-md"
-          >
-            ثبت تحویل شیفت
-          </button>
+          <div className="space-y-1.5 w-full">
+            {!shiftHandoverTo.trim() && (
+              <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>نام تحویل‌گیرنده شیفت را وارد کنید.</span>
+              </div>
+            )}
+            <button
+              type="submit"
+              form="shift-close-form"
+              disabled={!shiftHandoverTo.trim()}
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md"
+            >
+              ثبت تحویل شیفت
+            </button>
+          </div>
         }
       >
         <form id="shift-close-form" onSubmit={handleSaveShiftClose} className="space-y-3">
@@ -2726,7 +2764,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           />
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">شیفت</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                شیفت <span className="text-rose-600">*</span>
+              </label>
               <RadioSelectField
                 title="انتخاب شیفت"
                 stackLevel={2}
@@ -2741,13 +2781,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تحویل به</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                تحویل به <span className="text-rose-600">*</span>
+              </label>
               <input
                 type="text"
                 required
                 value={shiftHandoverTo}
                 onChange={(e) => setShiftHandoverTo(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                placeholder="نام تحویل‌گیرنده..."
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
@@ -2758,20 +2801,20 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             hint="تراز خودکار"
             tone="green"
           />
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs font-bold tabular-nums">
+          <div className="rounded-2xl bg-white dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 space-y-1.5 text-xs font-bold tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">نقدی مورد انتظار</span>
-              <strong className="font-black text-cyan-700">
+              <span className="text-slate-500 dark:text-slate-400">نقدی مورد انتظار</span>
+              <strong className="font-black text-cyan-700 dark:text-cyan-300">
                 {shortToman(registerSummary.expectedCashInDrawer)}
               </strong>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-500">اختلاف (کسری / اضافی)</span>
+              <span className="text-slate-500 dark:text-slate-400">اختلاف (کسری / اضافی)</span>
               <strong
                 className={`font-black ${
                   shiftCountedCash - registerSummary.expectedCashInDrawer === 0
-                    ? 'text-emerald-600'
-                    : 'text-rose-600'
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {shiftCountedCash - registerSummary.expectedCashInDrawer === 0
@@ -2788,7 +2831,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   triggerHaptic('selection');
                   setShiftCountedCash(Math.max(0, registerSummary.expectedCashInDrawer));
                 }}
-                className="w-full mt-1 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-black transition"
+                className="w-full min-h-[38px] mt-1 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-700/40 text-emerald-800 dark:text-emerald-300 text-[11px] font-black transition"
               >
                 تنظیم دقیق روی مبلغ مورد انتظار ({shortToman(Math.max(0, registerSummary.expectedCashInDrawer))})
               </button>
@@ -2796,11 +2839,13 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">نقدی شمارش‌شده (تومان)</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              نقدی شمارش‌شده (تومان) <span className="text-rose-600">*</span>
+            </label>
             <TomanAmountInput
               value={shiftCountedCash}
               onChange={setShiftCountedCash}
-              inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              inputClassName="rounded-2xl py-2.5 text-sm bg-white dark:bg-white/5"
             />
           </div>
 
@@ -2814,7 +2859,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             value={shiftNotes}
             onChange={(e) => setShiftNotes(e.target.value)}
             placeholder="توضیحات تحویل شیفت..."
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+            className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
           />
         </form>
       </GlassBottomSheet>
@@ -2830,23 +2875,26 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         footer={
           <div className="space-y-1.5 w-full">
             {(!expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod) && (
-              <p className="text-[11px] font-bold text-slate-500 text-center">
-                برای ذخیره تکمیل کنید:{' '}
-                {[
-                  !expCategory ? 'دسته‌بندی' : null,
-                  !expTitle.trim() ? 'عنوان هزینه' : null,
-                  expAmount <= 0 ? 'مبلغ' : null,
-                  !expMethod ? 'روش پرداخت' : null,
-                ]
-                  .filter(Boolean)
-                  .join('، ')}
-              </p>
+              <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  برای ذخیره تکمیل کنید:{' '}
+                  {[
+                    !expCategory ? 'دسته‌بندی' : null,
+                    !expTitle.trim() ? 'عنوان هزینه' : null,
+                    expAmount <= 0 ? 'مبلغ' : null,
+                    !expMethod ? 'روش پرداخت' : null,
+                  ]
+                    .filter(Boolean)
+                    .join('، ')}
+                </span>
+              </div>
             )}
             <button
               type="submit"
               form="clinic-expense-form"
               disabled={!expTitle.trim() || expAmount <= 0 || !expCategory || !expMethod}
-              className="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md"
             >
               ذخیره هزینه
             </button>
@@ -2856,7 +2904,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         <form id="clinic-expense-form" onSubmit={handleSaveExpense} className="space-y-3">
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                دسته‌بندی <span className="text-rose-600">*</span>
+              </label>
               <RadioSelectField
                 title="دسته‌بندی هزینه"
                 stackLevel={2}
@@ -2875,7 +2925,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">وضعیت</label>
               <RadioSelectField
                 title="وضعیت هزینه"
                 stackLevel={2}
@@ -2891,28 +2941,34 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">عنوان هزینه</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              عنوان هزینه <span className="text-rose-600">*</span>
+            </label>
             <input
               type="text"
               required
               value={expTitle}
               onChange={(e) => setExpTitle(e.target.value)}
               placeholder="عنوان..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                مبلغ (تومان) <span className="text-rose-600">*</span>
+              </label>
               <TomanAmountInput
                 value={expAmount}
                 onChange={setExpAmount}
-                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
+                inputClassName="rounded-2xl py-2.5 text-xs bg-white dark:bg-white/5"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                روش پرداخت <span className="text-rose-600">*</span>
+              </label>
               <RadioSelectField
                 title="روش پرداخت هزینه"
                 stackLevel={2}
@@ -2932,7 +2988,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
           <JalaliDatePicker label="تاریخ / سررسید" value={expDueDate} onChange={setExpDueDate} modal />
 
-          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
             <input
               type="checkbox"
               checked={expRecurring}
@@ -2943,8 +2999,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           </label>
 
           {/* Iranian Visual Color Tag Dots */}
-          <div className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50/90 border border-slate-200/80 px-3 py-2">
-            <span className="text-xs font-bold text-slate-600 shrink-0">تگ رنگی</span>
+          <div className="flex items-center justify-between gap-2 rounded-2xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 px-3 py-2">
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 shrink-0">تگ رنگی</span>
             <div className="flex items-center gap-2">
               {RECORD_COLOR_TAGS.map((tag) => {
                 const selected = expColorTag === tag.id;
@@ -2958,8 +3014,8 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       setExpColorTag(tag.id);
                     }}
                     className={`w-6 h-6 rounded-full flex items-center justify-center transition ${
-                      tag.id === 'none' ? 'border-2 border-slate-300 bg-white' : ''
-                    } ${selected ? 'ring-2 ring-offset-2 ring-slate-700 scale-110' : ''}`}
+                      tag.id === 'none' ? 'border-2 border-slate-300 dark:border-white/20 bg-white dark:bg-slate-800' : ''
+                    } ${selected ? 'ring-2 ring-offset-2 ring-slate-700 dark:ring-slate-200 scale-110' : ''}`}
                     style={tag.id !== 'none' ? { backgroundColor: tag.hex } : undefined}
                   >
                     {tag.id === 'none' && <span className="text-[10px] font-black text-slate-400">×</span>}
@@ -2974,7 +3030,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             value={expNotes}
             onChange={(e) => setExpNotes(e.target.value)}
             placeholder="یادداشت..."
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+            className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
           />
         </form>
       </GlassBottomSheet>
@@ -2991,21 +3047,24 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         footer={
           <div className="space-y-1.5 w-full">
             {(payAmount <= 0 || !payMethod) && (
-              <p className="text-[11px] font-bold text-slate-500 text-center">
-                برای ثبت فیش تکمیل کنید:{' '}
-                {[
-                  payAmount <= 0 ? 'مبلغ پرداختی' : null,
-                  !payMethod ? 'روش پرداخت' : null,
-                ]
-                  .filter(Boolean)
-                  .join('، ')}
-              </p>
+              <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  برای ثبت فیش تکمیل کنید:{' '}
+                  {[
+                    payAmount <= 0 ? 'مبلغ پرداختی' : null,
+                    !payMethod ? 'روش پرداخت' : null,
+                  ]
+                    .filter(Boolean)
+                    .join('، ')}
+                </span>
+              </div>
             )}
             <button
               type="submit"
               form="staff-payroll-form"
               disabled={payAmount <= 0 || !payMethod}
-              className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md"
             >
               ثبت و چاپ فیش حقوق
             </button>
@@ -3014,15 +3073,19 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       >
         <form id="staff-payroll-form" onSubmit={handleSavePayroll} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ پرداختی (تومان)</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              مبلغ پرداختی (تومان) <span className="text-rose-600">*</span>
+            </label>
             <TomanAmountInput
               value={payAmount}
               onChange={setPayAmount}
-              inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              inputClassName="rounded-2xl py-2.5 text-sm bg-white dark:bg-white/5"
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              روش پرداخت <span className="text-rose-600">*</span>
+            </label>
             <RadioSelectField
               title="روش پرداخت حقوق"
               stackLevel={2}
@@ -3043,142 +3106,162 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             value={payNote}
             onChange={(e) => setPayNote(e.target.value)}
             placeholder="شماره پیگیری یا توضیحات..."
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+            className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
           />
         </form>
       </GlassBottomSheet>
 
       {/* ==================== MODAL: INSURANCE CLAIM SETTLEMENT ==================== */}
-      <GlassBottomSheet
-        open={Boolean(settlingClaimTrt)}
-        onClose={() => setSettlingClaimTrt(null)}
-        confirmOnClose={Boolean(claimPaidAmt > 0 || claimBatchCode.trim())}
-        title="ثبت واریزی و کسورات بیمه"
-        subtitle={settlingClaimTrt ? `${settlingClaimTrt.patientName} · ${settlingClaimTrt.title}` : ''}
-        accentHex="#0284C7"
-        icon={<ShieldCheck className="w-5 h-5" />}
-        footer={
-          <button
-            type="submit"
-            form="insurance-claim-form"
-            className="w-full py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-black shadow-md"
+      {(() => {
+        const shareLimit = settlingClaimTrt?.insuranceShare || 0;
+        const isClaimExceeded = Boolean(
+          settlingClaimTrt &&
+            (claimPaidAmt < 0 || claimDeductionAmt < 0 || claimPaidAmt + claimDeductionAmt > shareLimit)
+        );
+        return (
+          <GlassBottomSheet
+            open={Boolean(settlingClaimTrt)}
+            onClose={() => setSettlingClaimTrt(null)}
+            confirmOnClose={Boolean(claimPaidAmt > 0 || claimBatchCode.trim())}
+            title="ثبت واریزی و کسورات بیمه"
+            subtitle={settlingClaimTrt ? `${settlingClaimTrt.patientName} · ${settlingClaimTrt.title}` : ''}
+            accentHex="#0284C7"
+            icon={<ShieldCheck className="w-5 h-5" />}
+            footer={
+              <div className="space-y-1.5 w-full">
+                {isClaimExceeded && (
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>جمع مبلغ واریزی و کسورات نمی‌تواند از سهم کل بیمه ({shortToman(shareLimit)}) بیشتر باشد.</span>
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  form="insurance-claim-form"
+                  disabled={isClaimExceeded}
+                  className="w-full min-h-[44px] py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md"
+                >
+                  ذخیره مطالبه
+                </button>
+              </div>
+            }
           >
-            ذخیره مطالبه
-          </button>
-        }
-      >
-        <form id="insurance-claim-form" onSubmit={handleSaveInsuranceClaim} className="space-y-3">
-          {settlingClaimTrt && (
-            <>
-              <WorkflowProgressionRail
-                workflowId="insurance"
-                compact
-                currentStepIndex={resolveInsuranceClaimStepIndex(claimNextStatus)}
+            <form id="insurance-claim-form" onSubmit={handleSaveInsuranceClaim} className="space-y-3">
+              {settlingClaimTrt && (
+                <>
+                  <WorkflowProgressionRail
+                    workflowId="insurance"
+                    compact
+                    currentStepIndex={resolveInsuranceClaimStepIndex(claimNextStatus)}
+                  />
+                  <div className="rounded-2xl bg-white dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 space-y-1 text-xs font-bold tabular-nums">
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-slate-400">سهم کل بیمه</span>
+                      <strong className="font-black text-cyan-700 dark:text-cyan-300">
+                        {shortToman(shareLimit)}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-slate-400">مانده</span>
+                      <strong className="font-black text-rose-600 dark:text-rose-400">
+                        {shortToman(Math.max(0, shareLimit - claimPaidAmt - claimDeductionAmt))}
+                      </strong>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <ClinicalStepHeader
+                step={1}
+                title="وضعیت پرونده و کد لیست ارسال بیمه"
+                hint="سند / معرفی‌نامه"
+                tone="blue"
               />
-              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-1 text-xs font-bold tabular-nums">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">سهم کل بیمه</span>
-                  <strong className="font-black text-cyan-700">
-                    {shortToman(settlingClaimTrt.insuranceShare || 0)}
-                  </strong>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    وضعیت مطالبه <span className="text-rose-600">*</span>
+                  </label>
+                  <RadioSelectField
+                    title="وضعیت مطالبه بیمه"
+                    stackLevel={2}
+                    value={claimNextStatus}
+                    onChange={(val) =>
+                      setClaimNextStatus(
+                        val as NonNullable<Treatment['insuranceClaimStatus']>
+                      )
+                    }
+                    options={[
+                      { value: 'pending', label: 'در انتظار ارسال' },
+                      { value: 'submitted', label: 'ارسال‌شده' },
+                      { value: 'settled', label: 'تسویه‌شده' },
+                      { value: 'rejected', label: 'ردشده' },
+                    ]}
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+                  />
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">مانده</span>
-                  <strong className="font-black text-rose-600">
-                    {shortToman(
-                      Math.max(0, (settlingClaimTrt.insuranceShare || 0) - claimPaidAmt - claimDeductionAmt)
-                    )}
-                  </strong>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">کد لیست / سند</label>
+                  <input
+                    type="text"
+                    value={claimBatchCode}
+                    onChange={(e) => setClaimBatchCode(e.target.value)}
+                    placeholder="کد..."
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums"
+                  />
                 </div>
               </div>
-            </>
-          )}
 
-          <ClinicalStepHeader
-            step={1}
-            title="وضعیت پرونده و کد لیست ارسال بیمه"
-            hint="سند / معرفی‌نامه"
-            tone="blue"
-          />
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت مطالبه</label>
-              <RadioSelectField
-                title="وضعیت مطالبه بیمه"
-                stackLevel={2}
-                value={claimNextStatus}
-                onChange={(val) =>
-                  setClaimNextStatus(
-                    val as NonNullable<Treatment['insuranceClaimStatus']>
-                  )
-                }
-                options={[
-                  { value: 'pending', label: 'در انتظار ارسال' },
-                  { value: 'submitted', label: 'ارسال‌شده' },
-                  { value: 'settled', label: 'تسویه‌شده' },
-                  { value: 'rejected', label: 'ردشده' },
-                ]}
-                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
+              <ClinicalStepHeader
+                step={2}
+                title="مبلغ واریزی، کسورات و تاریخ تسویه"
+                hint="ثبت در صندوق"
+                tone="emerald"
               />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">کد لیست / سند</label>
-              <input
-                type="text"
-                value={claimBatchCode}
-                onChange={(e) => setClaimBatchCode(e.target.value)}
-                placeholder="کد..."
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold tabular-nums"
-              />
-            </div>
-          </div>
 
-          <ClinicalStepHeader
-            step={2}
-            title="مبلغ واریزی، کسورات و تاریخ تسویه"
-            hint="ثبت در صندوق"
-            tone="emerald"
-          />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    مبلغ واریزی بیمه <span className="text-rose-600">*</span>
+                  </label>
+                  <TomanAmountInput
+                    value={claimPaidAmt}
+                    onChange={(v) => {
+                      setClaimPaidAmt(v);
+                      if (settlingClaimTrt) {
+                        const share = settlingClaimTrt.insuranceShare || 0;
+                        setClaimDeductionAmt(Math.max(0, share - v));
+                      }
+                    }}
+                    inputClassName="rounded-2xl py-2.5 text-xs bg-white dark:bg-white/5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">کسورات بیمه</label>
+                  <TomanAmountInput
+                    value={claimDeductionAmt}
+                    onChange={setClaimDeductionAmt}
+                    inputClassName="rounded-2xl py-2.5 text-xs bg-white dark:bg-white/5"
+                  />
+                </div>
+              </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ واریزی بیمه</label>
-              <TomanAmountInput
-                value={claimPaidAmt}
-                onChange={(v) => {
-                  setClaimPaidAmt(v);
-                  if (settlingClaimTrt) {
-                    const share = settlingClaimTrt.insuranceShare || 0;
-                    setClaimDeductionAmt(Math.max(0, share - v));
-                  }
-                }}
-                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">کسورات بیمه</label>
-              <TomanAmountInput
-                value={claimDeductionAmt}
-                onChange={setClaimDeductionAmt}
-                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
-              />
-            </div>
-          </div>
+              <JalaliDatePicker label="تاریخ واریز *" value={claimDateKey} onChange={setClaimDateKey} modal />
 
-          <JalaliDatePicker label="تاریخ واریز" value={claimDateKey} onChange={setClaimDateKey} modal />
-
-          <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={claimRecordReceipt}
-              onChange={(e) => setClaimRecordReceipt(e.target.checked)}
-              className="rounded accent-sky-600"
-            />
-            <span>ثبت خودکار واریزی در صندوق و درآمد</span>
-          </label>
-        </form>
-      </GlassBottomSheet>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={claimRecordReceipt}
+                  onChange={(e) => setClaimRecordReceipt(e.target.checked)}
+                  className="rounded accent-sky-600"
+                />
+                <span>ثبت خودکار واریزی در صندوق و درآمد</span>
+              </label>
+            </form>
+          </GlassBottomSheet>
+        );
+      })()}
 
       {/* ==================== MODAL: WALLET DEPOSIT / REFUND ==================== */}
       <GlassBottomSheet
@@ -3191,22 +3274,25 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
         footer={
           <div className="space-y-1.5 w-full">
             {(!walletPatientId || walletAmount <= 0 || !walletMethod) && (
-              <p className="text-[11px] font-bold text-slate-500 text-center">
-                برای ثبت تکمیل کنید:{' '}
-                {[
-                  !walletPatientId ? 'بیمار' : null,
-                  walletAmount <= 0 ? 'مبلغ' : null,
-                  !walletMethod ? 'روش پرداخت' : null,
-                ]
-                  .filter(Boolean)
-                  .join('، ')}
-              </p>
+              <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  برای ثبت تکمیل کنید:{' '}
+                  {[
+                    !walletPatientId ? 'بیمار' : null,
+                    walletAmount <= 0 ? 'مبلغ' : null,
+                    !walletMethod ? 'روش پرداخت' : null,
+                  ]
+                    .filter(Boolean)
+                    .join('، ')}
+                </span>
+              </div>
             )}
             <button
               type="submit"
               form="wallet-action-form"
               disabled={!walletPatientId || walletAmount <= 0 || !walletMethod}
-              className={`w-full py-3 rounded-2xl text-white text-sm font-black shadow-md disabled:bg-slate-300 ${
+              className={`w-full min-h-[44px] py-3 rounded-2xl text-white text-sm font-black shadow-md disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 ${
                 walletActionMode === 'refund'
                   ? 'bg-rose-600 hover:bg-rose-700'
                   : 'bg-emerald-600 hover:bg-emerald-700'
@@ -3219,7 +3305,9 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
       >
         <form id="wallet-action-form" onSubmit={handleSaveWalletAction} className="space-y-3">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">بیمار</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              بیمار <span className="text-rose-600">*</span>
+            </label>
             <RadioSelectField
               title="انتخاب بیمار"
               stackLevel={2}
@@ -3234,17 +3322,62 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
+
+          {selectedWalletPatientInfo && (
+            <div className="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 flex items-center justify-between gap-2 text-xs tabular-nums">
+              <div>
+                <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">بستانکاری فعلی</span>
+                <strong className="font-black text-emerald-700 dark:text-emerald-400">
+                  {shortToman(selectedWalletPatientInfo.info.creditBalance)}
+                </strong>
+              </div>
+              <div className="text-left">
+                <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">بدهی فعلی</span>
+                <strong className="font-black text-rose-600 dark:text-rose-400">
+                  {shortToman(selectedWalletPatientInfo.info.totalDebt)}
+                </strong>
+              </div>
+            </div>
+          )}
+
+          {walletActionMode === 'refund' &&
+            selectedWalletPatientInfo &&
+            walletAmount > selectedWalletPatientInfo.info.creditBalance && (
+              <div className="flex items-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>مبلغ استرداد از مانده بستانکاری فعلی بیمار بیشتر است.</span>
+              </div>
+            )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">مبلغ (تومان)</label>
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  مبلغ (تومان) <span className="text-rose-600">*</span>
+                </label>
+                {walletActionMode === 'refund' &&
+                  (selectedWalletPatientInfo?.info.creditBalance ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWalletAmount(selectedWalletPatientInfo?.info.creditBalance ?? 0)
+                      }
+                      className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/40 hover:bg-emerald-200 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-[10px] font-black"
+                    >
+                      کل بستانکاری
+                    </button>
+                  )}
+              </div>
               <TomanAmountInput
                 value={walletAmount}
                 onChange={setWalletAmount}
-                inputClassName="rounded-2xl py-2.5 text-xs bg-white"
+                inputClassName="rounded-2xl py-2.5 text-xs bg-white dark:bg-white/5"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">روش</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                روش <span className="text-rose-600">*</span>
+              </label>
               <RadioSelectField
                 title="روش پرداخت"
                 stackLevel={2}
@@ -3266,7 +3399,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             value={walletReason}
             onChange={(e) => setWalletReason(e.target.value)}
             placeholder={walletActionMode === 'refund' ? 'علت استرداد...' : 'شرح بستانکاری...'}
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+            className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
           />
         </form>
       </GlassBottomSheet>
@@ -3302,11 +3435,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
           >
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
-                <label className="block font-bold text-slate-600 mb-1">تاریخ</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">تاریخ</label>
                 <JalaliDatePicker value={attDateKey} onChange={setAttDateKey} />
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">وضعیت</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">وضعیت</label>
                 <RadioSelectField
                   title="وضعیت حضور"
                   stackLevel={2}
@@ -3322,7 +3455,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">ساعت ورود</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">ساعت ورود</label>
                 <PersianTimeSelect
                   value={attClockIn}
                   onChange={setAttClockIn}
@@ -3332,11 +3465,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   allowEmpty
                   emptyLabel="—"
                   ariaLabel="ساعت ورود پرسنل"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black tabular-nums"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 font-black text-slate-900 dark:text-slate-100 tabular-nums"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">ساعت خروج</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">ساعت خروج</label>
                 <PersianTimeSelect
                   value={attClockOut}
                   onChange={setAttClockOut}
@@ -3346,11 +3479,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   allowEmpty
                   emptyLabel="—"
                   ariaLabel="ساعت خروج پرسنل"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black tabular-nums"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 font-black text-slate-900 dark:text-slate-100 tabular-nums"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">تأخیر (دقیقه)</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">تأخیر (دقیقه)</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -3359,11 +3492,11 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
                     setAttLateMinutes(Math.min(600, Math.max(0, parsed || 0)));
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black text-center tabular-nums"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 font-black text-center text-slate-900 dark:text-slate-100 tabular-nums"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-600 mb-1">اضافه‌کاری (دقیقه)</label>
+                <label className="block font-bold text-slate-600 dark:text-slate-300 mb-1">اضافه‌کاری (دقیقه)</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -3372,13 +3505,13 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
                     setAttOvertimeMinutes(Math.min(600, Math.max(0, parsed || 0)));
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-black text-center tabular-nums"
+                  className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 font-black text-center text-slate-900 dark:text-slate-100 tabular-nums"
                 />
               </div>
             </div>
             <button
               type="submit"
-              className="w-full py-3 rounded-2xl bg-sky-600 text-white text-xs font-black shadow-md"
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-md"
             >
               ثبت حضور و به‌روزرسانی حقوق
             </button>
@@ -3440,34 +3573,49 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
             <WorkflowProgressionRail workflowId="lab_settlement" compact currentStepIndex={2} />
             <ClinicalStepHeader step={1} title="مبلغ، روش پرداخت و تاریخ" tone="pink" />
 
+            {apSettleAmount > apSettleTarget.balanceDue && (
+              <div className="flex items-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>مبلغ واردشده از مانده بدهی فعلی این طرف‌حساب ({shortToman(apSettleTarget.balanceDue)}) بیشتر است.</span>
+              </div>
+            )}
+
             <div>
               <div className="flex items-center justify-between gap-2 mb-1">
-                <label className="block text-xs font-bold text-slate-600">مبلغ پرداختی (تومان)</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+                  مبلغ پرداختی (تومان) <span className="text-rose-600">*</span>
+                </label>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
                       setApSettleAmount(Math.round(apSettleTarget.balanceDue / 2))
                     }
-                    className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-[10px] font-black"
                   >
                     ۵۰٪ مانده
                   </button>
                   <button
                     type="button"
                     onClick={() => setApSettleAmount(apSettleTarget.balanceDue)}
-                    className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/40 hover:bg-amber-200 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-[10px] font-black"
                   >
                     کل مانده ({shortToman(apSettleTarget.balanceDue)})
                   </button>
                 </div>
               </div>
-              <TomanAmountInput value={apSettleAmount} onChange={setApSettleAmount} />
+              <TomanAmountInput
+                value={apSettleAmount}
+                onChange={setApSettleAmount}
+                inputClassName="rounded-2xl py-2.5 text-xs bg-white dark:bg-white/5"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">روش پرداخت</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  روش پرداخت <span className="text-rose-600">*</span>
+                </label>
                 <RadioSelectField
                   title="روش پرداخت تسویه"
                   stackLevel={2}
@@ -3484,14 +3632,16 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ پرداخت</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  تاریخ پرداخت <span className="text-rose-600">*</span>
+                </label>
                 <JalaliDatePicker value={apSettleDateKey} onChange={setApSettleDateKey} />
               </div>
             </div>
 
             {bankAccounts.length > 0 && apSettleMethod !== 'cash' && (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   برداشت از حساب یا پوز مطب (اختیاری)
                 </label>
                 <RadioSelectField
@@ -3516,23 +3666,26 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
               value={apSettleNotes}
               onChange={(e) => setApSettleNotes(e.target.value)}
               placeholder="شماره فاکتور، کد پیگیری یا یادداشت..."
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
             />
             {(apSettleAmount <= 0 || !apSettleMethod) && (
-              <p className="text-[11px] font-bold text-slate-500 px-1">
-                برای ثبت پرداخت تکمیل کنید:{' '}
-                {[
-                  apSettleAmount <= 0 ? 'مبلغ' : null,
-                  !apSettleMethod ? 'روش پرداخت' : null,
-                ]
-                  .filter(Boolean)
-                  .join('، ')}
-              </p>
+              <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  برای ثبت پرداخت تکمیل کنید:{' '}
+                  {[
+                    apSettleAmount <= 0 ? 'مبلغ' : null,
+                    !apSettleMethod ? 'روش پرداخت' : null,
+                  ]
+                    .filter(Boolean)
+                    .join('، ')}
+                </span>
+              </div>
             )}
             <button
               type="submit"
               disabled={apSettleAmount <= 0 || !apSettleMethod}
-              className="w-full min-h-[44px] py-3 rounded-2xl bg-amber-600 text-white text-xs font-black shadow-md disabled:opacity-50"
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-xs font-black shadow-md"
             >
               ثبت پرداخت و کاهش مانده بدهکار
             </button>

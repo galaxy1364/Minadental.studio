@@ -368,8 +368,8 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
   const isCbct = req.kind === 'cbct';
   const accentBarCls = isCbct ? 'bg-cyan-600' : 'bg-amber-600';
   const iconBoxCls = isCbct
-    ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
-    : 'bg-amber-50 text-amber-800 border-amber-200';
+    ? 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-800 dark:text-cyan-200 border-cyan-200 dark:border-cyan-800/70'
+    : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/70';
   const timingUrgent = currentItem.daysLeft <= 1;
 
   const popupNode = (
@@ -383,13 +383,13 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-[440px] max-h-[88dvh] overflow-y-auto rounded-[24px] bg-white border border-slate-200 shadow-2xl text-slate-900 outline-none overflow-hidden"
+        className="w-full max-w-[440px] max-h-[88dvh] overflow-y-auto rounded-[24px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl text-slate-900 dark:text-slate-100 outline-none overflow-hidden"
       >
         <div className={`h-1.5 w-full ${accentBarCls}`} />
 
         <div className="p-4 space-y-3">
           {/* Header */}
-          <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${iconBoxCls}`}
@@ -399,11 +399,11 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
               <div className="min-w-0">
                 <h2
                   id="rad-popup-title"
-                  className="text-sm font-black text-slate-900 leading-snug"
+                  className="text-sm font-black text-slate-900 dark:text-slate-100 leading-snug"
                 >
                   {req.shortTag}
                 </h2>
-                <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5">
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5">
                   {req.labelFa}
                 </p>
               </div>
@@ -413,7 +413,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
               type="button"
               onClick={closeOrDeferCurrent}
               aria-label="بستن یادآور"
-              className="min-h-[44px] w-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition"
+              className="min-h-[44px] w-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 transition"
             >
               <X className="w-4 h-4" />
             </button>
@@ -421,25 +421,25 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
 
           {/* Queue Switcher when multiple patients need follow-up */}
           {visibleItems.length > 1 && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 flex items-center justify-between gap-2">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-1.5 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() =>
                   setActiveIndex((prev) => (prev - 1 + visibleItems.length) % visibleItems.length)
                 }
                 aria-label="بیمار قبلی"
-                className="min-h-[36px] min-w-[36px] rounded-lg bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100"
+                className="min-h-[38px] min-w-[38px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
-              <span className="text-[11px] font-black text-slate-700 tabular-nums">
+              <span className="text-[11px] font-black text-slate-700 dark:text-slate-200 tabular-nums">
                 مورد {toPersianDigits(safeIndex + 1)} از {toPersianDigits(visibleItems.length)} نیازمند پیگیری
               </span>
               <button
                 type="button"
                 onClick={() => setActiveIndex((prev) => (prev + 1) % visibleItems.length)}
                 aria-label="بیمار بعدی"
-                className="min-h-[36px] min-w-[36px] rounded-lg bg-white border border-slate-200 text-slate-700 flex items-center justify-center hover:bg-slate-100"
+                className="min-h-[38px] min-w-[38px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -447,11 +447,11 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
           )}
 
           {/* Patient & Appointment Clinical Summary */}
-          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+          <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-sm font-black text-slate-900 truncate">{apt.patientName}</p>
-                <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                <p className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">{apt.patientName}</p>
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                   {matchedPatient?.fileNumber ? `پرونده ${toPersianDigits(matchedPatient.fileNumber)} · ` : ''}
                   {contactPhone ? toPersianDigits(contactPhone) : 'بدون شماره ثبت‌شده'}
                 </p>
@@ -460,7 +460,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                 {contactPhone && (
                   <a
                     href={buildTelHref(contactPhone)}
-                    className="min-h-[44px] w-[44px] rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center transition"
+                    className="min-h-[44px] w-[44px] rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 flex items-center justify-center transition"
                     title="تماس مستقیم با بیمار"
                     aria-label="تماس مستقیم با بیمار"
                   >
@@ -491,7 +491,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                               )}؛ لطفاً عکس OPG جدید را پیش از مراجعه تهیه و همراه داشته باشید.`,
                       })
                     }
-                    className="min-h-[44px] w-[44px] rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 flex items-center justify-center transition"
+                    className="min-h-[44px] w-[44px] rounded-xl bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/70 flex items-center justify-center transition"
                     title="ارسال پیامک به بیمار"
                     aria-label="ارسال پیامک به بیمار"
                   >
@@ -501,32 +501,32 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70 text-[11px]">
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-700 text-[11px]">
               <div>
-                <span className="text-slate-500 font-bold block">تاریخ و ساعت نوبت</span>
-                <span className="font-black text-slate-900 tabular-nums">
+                <span className="text-slate-500 dark:text-slate-400 font-bold block">تاریخ و ساعت نوبت</span>
+                <span className="font-black text-slate-900 dark:text-slate-100 tabular-nums">
                   {formatJalaliDisplay(apt.dateKey)} · {toPersianDigits(apt.time)}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 font-bold block">زمان باقی‌مانده</span>
+                <span className="text-slate-500 dark:text-slate-400 font-bold block">زمان باقی‌مانده</span>
                 <span
                   className={`font-black tabular-nums ${
-                    timingUrgent ? 'text-rose-700' : 'text-amber-800'
+                    timingUrgent ? 'text-rose-700 dark:text-rose-400' : 'text-amber-800 dark:text-amber-300'
                   }`}
                 >
                   {formatRadiographyDaysLeftLabel(currentItem.daysLeft)}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 font-bold block">پزشک و خدمت</span>
-                <span className="font-black text-slate-800 truncate block">
+                <span className="text-slate-500 dark:text-slate-400 font-bold block">پزشک و خدمت</span>
+                <span className="font-black text-slate-800 dark:text-slate-200 truncate block">
                   {apt.doctorName} · {apt.reason}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 font-bold block">برنامه یادآوری خودکار</span>
-                <span className="font-black text-slate-700 tabular-nums">
+                <span className="text-slate-500 dark:text-slate-400 font-bold block">برنامه یادآوری خودکار</span>
+                <span className="font-black text-slate-700 dark:text-slate-300 tabular-nums">
                   {formatJalaliDisplay(currentItem.twoDaysBeforeKey)} و{' '}
                   {formatJalaliDisplay(currentItem.oneDayBeforeKey)}
                 </span>
@@ -535,7 +535,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
 
             {currentItem.record?.status === 'confirmed' &&
               currentItem.record.appointmentDateKey === apt.dateKey && (
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] font-black text-emerald-800 flex items-center gap-1.5">
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 px-3 py-2 text-[11px] font-black text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>
                     پیش‌تر توسط {currentItem.record.confirmedBy || 'پرسنل'} در تاریخ{' '}
@@ -550,7 +550,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
             {currentItem.record?.status === 'postponed' &&
               currentItem.record.appointmentDateKey === apt.dateKey &&
               currentItem.record.nextFollowupDateKey && (
-                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-black text-amber-900 flex items-center gap-1.5">
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-[11px] font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                   <Clock className="w-4 h-4 shrink-0" />
                   <span>
                     یادآور قبلی موکول‌شده به{' '}
@@ -565,8 +565,8 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
           <div
             className={`rounded-2xl border p-3 ${
               timingUrgent
-                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
-                : 'bg-amber-50/90 border-amber-200 text-amber-950'
+                ? 'bg-rose-50/90 dark:bg-rose-950/45 border-rose-200 dark:border-rose-800/70 text-rose-950 dark:text-rose-100'
+                : 'bg-amber-50/90 dark:bg-amber-950/45 border-amber-200 dark:border-amber-800/70 text-amber-950 dark:text-amber-100'
             }`}
           >
             <div className="flex items-start gap-2">
@@ -584,7 +584,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
             <div
               role="alert"
               aria-live="assertive"
-              className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-black text-rose-800"
+              className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 px-3 py-2 text-xs font-black text-rose-800 dark:text-rose-200"
             >
               {errorMsg}
             </div>
@@ -622,7 +622,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
               <button
                 type="button"
                 onClick={closeOrDeferCurrent}
-                className="w-full min-h-[44px] px-4 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                className="w-full min-h-[44px] px-4 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black transition"
               >
                 {manualAppointmentId ? 'بستن پنجره' : 'بعداً در همین نشست بررسی می‌کنم'}
               </button>
@@ -632,7 +632,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
           {/* Stage 2: Explicit Confirmation Step */}
           {stage === 'confirm' && (
             <div className="space-y-3 pt-1">
-              <label className="min-h-[48px] rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 flex items-start gap-2.5 cursor-pointer">
+              <label className="min-h-[48px] rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/40 p-3 flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={confirmChecked}
@@ -642,7 +642,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                   }}
                   className="mt-0.5 w-5 h-5 rounded accent-emerald-600 shrink-0"
                 />
-                <span className="text-xs font-black text-emerald-950 leading-relaxed">
+                <span className="text-xs font-black text-emerald-950 dark:text-emerald-100 leading-relaxed">
                   {req.kind === 'cbct'
                     ? 'تأیید می‌کنم هماهنگی گرفتن اسکن CBCT و عکس OPG با بیمار انجام شده و هر دو برای نوبت کاشت ایمپلنت آماده است.'
                     : 'تأیید می‌کنم هماهنگی گرفتن عکس OPG جدید با بیمار انجام شده و برای جلسه هیلینگ آماده است.'}
@@ -650,7 +650,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
               </label>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   یادداشت پیگیری (اختیاری)
                 </label>
                 <input
@@ -662,7 +662,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                       ? 'مثلاً: فایل CBCT و عکس OPG جدید بیمار دریافت و آماده شد'
                       : 'مثلاً: عکس OPG جدید آماده شد و در پرونده ثبت شد'
                   }
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -683,7 +683,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                     setErrorMsg('');
                     setStage('ask');
                   }}
-                  className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black flex items-center justify-center gap-1 transition"
+                  className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center justify-center gap-1 transition"
                 >
                   <ArrowRight className="w-4 h-4" />
                   <span>بازگشت</span>
@@ -695,7 +695,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
           {/* Stage 3: Not Followed Up — Change Follow-up Time OR Reschedule Appointment */}
           {stage === 'reschedule' && (
             <div className="space-y-3 pt-1">
-              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 p-1">
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800 p-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -704,8 +704,8 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                   }}
                   className={`min-h-[44px] px-2.5 py-2 rounded-xl text-[11px] font-black transition ${
                     rescheduleKind === 'followup'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   تغییر زمان یادآور پیگیری
@@ -718,8 +718,8 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                   }}
                   className={`min-h-[44px] px-2.5 py-2 rounded-xl text-[11px] font-black transition ${
                     rescheduleKind === 'appointment'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   تغییر تاریخ و ساعت نوبت
@@ -736,7 +736,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                         setFollowupTime(addMinutesToHHMM(nowTimeHHMM, 120));
                         setErrorMsg('');
                       }}
-                      className="min-h-[44px] px-2 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-black text-amber-900"
+                      className="min-h-[44px] px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/45 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/70 text-[11px] font-black text-amber-900 dark:text-amber-200"
                     >
                       ۲ ساعت دیگر
                     </button>
@@ -747,7 +747,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                         setFollowupTime('09:30');
                         setErrorMsg('');
                       }}
-                      className="min-h-[44px] px-2 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-black text-amber-900"
+                      className="min-h-[44px] px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/45 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/70 text-[11px] font-black text-amber-900 dark:text-amber-200"
                     >
                       فردا ۰۹:۳۰
                     </button>
@@ -758,7 +758,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                         setFollowupTime('16:00');
                         setErrorMsg('');
                       }}
-                      className="min-h-[44px] px-2 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[11px] font-black text-amber-900"
+                      className="min-h-[44px] px-2 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/45 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200 dark:border-amber-800/70 text-[11px] font-black text-amber-900 dark:text-amber-200"
                     >
                       فردا ۱۶:۰۰
                     </button>
@@ -774,7 +774,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                       onChange={setFollowupDateKey}
                     />
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                         ساعت یادآور <span className="text-rose-500 font-black">*</span>
                       </label>
                       <PersianTimeSelect
@@ -787,7 +787,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                       علت یا توضیح پیگیری مجدد (اختیاری)
                     </label>
                     <input
@@ -795,7 +795,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                       value={followupNote}
                       onChange={(e) => setFollowupNote(e.target.value)}
                       placeholder="مثلاً: تماس پاسخ نداد، عصر مجدد پیگیری شود"
-                      className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-amber-500"
+                      className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:border-amber-500"
                     />
                   </div>
 
@@ -816,7 +816,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                         setErrorMsg('');
                         setStage('ask');
                       }}
-                      className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black flex items-center justify-center gap-1 transition"
+                      className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center justify-center gap-1 transition"
                     >
                       <ArrowRight className="w-4 h-4" />
                       <span>بازگشت</span>
@@ -825,7 +825,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <p className="text-[11px] font-bold text-slate-600 leading-relaxed">
+                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-relaxed">
                     با تغییر تاریخ نوبت، یادآورهای ۲ روز و ۱ روز قبل به‌صورت خودکار برای تاریخ جدید بیمار تنظیم می‌شوند.
                   </p>
                   <div className="grid grid-cols-2 gap-2">
@@ -838,7 +838,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                       onChange={setAptNewDateKey}
                     />
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                         ساعت جدید نوبت <span className="text-rose-500 font-black">*</span>
                       </label>
                       <PersianTimeSelect
@@ -851,7 +851,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                   </div>
 
                   {!appointmentRuleCheck.ok && (
-                    <div className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-[11px] font-black text-rose-800">
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200">
                       {appointmentRuleCheck.message}
                     </div>
                   )}
@@ -861,7 +861,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                       type="button"
                       disabled={submitting || !appointmentRuleCheck.ok}
                       onClick={handleRescheduleAppointment}
-                      className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-sm transition"
+                      className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-cyan-600 hover:bg-slate-800 dark:hover:bg-cyan-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black flex items-center justify-center gap-2 shadow-sm transition"
                     >
                       <CalendarClock className="w-4.5 h-4.5 shrink-0" />
                       <span>{submitting ? 'در حال تغییر...' : 'تغییر زمان نوبت'}</span>
@@ -873,7 +873,7 @@ export const ImplantRadiographyReminderPopup: React.FC = () => {
                         setErrorMsg('');
                         setStage('ask');
                       }}
-                      className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black flex items-center justify-center gap-1 transition"
+                      className="min-h-[48px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black flex items-center justify-center gap-1 transition"
                     >
                       <ArrowRight className="w-4 h-4" />
                       <span>بازگشت</span>

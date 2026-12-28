@@ -81,23 +81,23 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
       {spActionError && (
         <div
           role="alert"
-          className="rounded-2xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-black text-rose-700 flex items-center justify-between gap-2"
+          className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3.5 py-2.5 text-xs font-black text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2"
         >
           <span>{spActionError}</span>
           <button
             type="button"
             onClick={() => setSpActionError('')}
-            className="text-rose-500 hover:text-rose-700 shrink-0"
+            className="text-rose-500 dark:text-rose-300 hover:text-rose-700 dark:hover:text-rose-100 shrink-0"
             aria-label="بستن پیام خطا"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
-      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2 text-xs tabular-nums">
+      <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2 text-xs tabular-nums">
         <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500">هزینه کل ایمپلنت‌ها</span>
-          <span className="font-black text-cyan-600">
+          <span className="font-bold text-slate-500 dark:text-slate-400">هزینه کل ایمپلنت‌ها</span>
+          <span className="font-black text-cyan-600 dark:text-cyan-400">
             {shortToman(
               implants.reduce(
                 (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPatientFee,
@@ -107,8 +107,8 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-slate-500">دریافتی واقعی مطب</span>
-          <span className="font-black text-emerald-600">
+          <span className="font-bold text-slate-500 dark:text-slate-400">دریافتی واقعی مطب</span>
+          <span className="font-black text-emerald-600 dark:text-emerald-400">
             {shortToman(
               implants.reduce(
                 (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalPaidByPatient,
@@ -117,9 +117,9 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
             )}
           </span>
         </div>
-        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100">
-          <span className="font-bold text-slate-500">مانده بدهی بیماران به مطب</span>
-          <span className="font-black text-rose-600">
+        <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-slate-800">
+          <span className="font-bold text-slate-500 dark:text-slate-400">مانده بدهی بیماران به مطب</span>
+          <span className="font-black text-rose-600 dark:text-rose-400">
             {shortToman(
               implants.reduce(
                 (s, im) =>
@@ -191,7 +191,7 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditImplant(im)}
-                        className="h-9 px-3 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-black flex items-center justify-center gap-1 shrink-0"
+                        className="h-9 px-3 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-400/30 text-[11px] font-black flex items-center justify-center gap-1 shrink-0"
                         aria-label="ویرایش کامل ایمپلنت (مدیر)"
                         title="ویرایش کامل ایمپلنت (مدیر)"
                       >
@@ -204,9 +204,9 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
               }
             >
               <div className="space-y-2 text-xs tabular-nums">
-                <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 flex items-center justify-between">
-                  <span className="font-bold text-slate-500">جمع کل تعرفه پرونده</span>
-                  <span className="font-black text-cyan-700">{shortToman(econ.totalPatientFee)}</span>
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 px-3 py-2 flex items-center justify-between">
+                  <span className="font-bold text-slate-500 dark:text-slate-400">جمع کل تعرفه پرونده</span>
+                  <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(econ.totalPatientFee)}</span>
                 </div>
                 {im.sessionPayments && im.sessionPayments.length > 0 ? (
                   <div className="space-y-1.5">
@@ -220,16 +220,16 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                           onClick={() => {
                             if (canEditRow) startEditSp(im, sp);
                           }}
-                          className={`rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums transition ${
-                            canEditRow ? 'cursor-pointer hover:border-indigo-300' : ''
+                          className={`rounded-xl bg-emerald-50/60 dark:bg-emerald-950/35 border border-emerald-200/60 dark:border-emerald-800/60 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] tabular-nums transition ${
+                            canEditRow ? 'cursor-pointer hover:border-indigo-300 dark:hover:border-indigo-400/60' : ''
                           }`}
                         >
-                          <span className="font-bold text-slate-700 truncate">
+                          <span className="font-bold text-slate-700 dark:text-slate-200 truncate">
                             {IMPLANT_STEPS.find((s) => s.id === stageKey)?.shortLabel || stageKey} ·{' '}
                             {formatJalaliDisplay(sp.dateKey)}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
-                            <span className="font-black text-emerald-700">
+                            <span className="font-black text-emerald-700 dark:text-emerald-300">
                               {shortToman(sp.amount)} · {PAYMENT_METHOD_LABELS[methodKey]}
                             </span>
                             {isAdminUser && onUpdateSessionPayment && (
@@ -239,11 +239,11 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                                   e.stopPropagation();
                                   startEditSp(im, sp);
                                 }}
-                                className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center justify-center"
+                                className="w-9 h-9 rounded-lg bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 flex items-center justify-center"
                                 aria-label="ویرایش پرداخت مرحله‌ای (مدیر)"
                                 title="ویرایش پرداخت مرحله‌ای (مدیر)"
                               >
-                                <Edit3 className="w-3 h-3" />
+                                <Edit3 className="w-3.5 h-3.5" />
                               </button>
                             )}
                             {isAdminUser && onDeleteSessionPayment && (
@@ -264,11 +264,11 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                                     spActionLockRef.current = false;
                                   }
                                 }}
-                                className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 flex items-center justify-center"
+                                className="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 flex items-center justify-center"
                                 aria-label="حذف پرداخت مرحله‌ای (مدیر)"
                                 title="حذف پرداخت مرحله‌ای (مدیر)"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
                           </div>
@@ -277,7 +277,7 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
                     })}
                   </div>
                 ) : (
-                  <p className="text-[11px] font-bold text-slate-400 text-center py-1">
+                  <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 text-center py-1">
                     هنوز پرداخت مرحله‌ای ثبت نشده است
                   </p>
                 )}
@@ -298,46 +298,58 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
         accentHex="#4F46E5"
         icon={<Edit3 className="w-5 h-5" />}
         footer={
-          <div className="flex items-center gap-2 w-full">
-            <button
-              type="button"
-              onClick={async () => {
-                if (!editingSp || !onUpdateSessionPayment || spAmount <= 0 || spActionLockRef.current) return;
-                spActionLockRef.current = true;
-                setSpActionError('');
-                try {
-                  await onUpdateSessionPayment(editingSp.implant, {
-                    ...editingSp.payment,
-                    amount: Math.round(spAmount),
-                    dateKey: spDate || editingSp.payment.dateKey,
-                    paymentMethod: spMethod,
-                    method: spMethod,
-                    stageTag: spStage as ImplantSessionPayment['stageTag'],
-                    stage: spStage as ImplantSessionPayment['stage'],
-                    note: spNotes.trim() || undefined,
-                  });
-                  triggerHaptic('success');
-                  setEditingSp(null);
-                } catch (err) {
-                  if (err instanceof Error && err.message === 'CANCELLED') return;
-                  triggerHaptic('error');
-                  setSpActionError('ذخیره تغییر پرداخت مرحله‌ای انجام نشد؛ دسترسی یا قفل رمز مدیر را بررسی کنید.');
-                } finally {
-                  spActionLockRef.current = false;
-                }
-              }}
-              className="flex-1 h-11 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-black flex items-center justify-center gap-1.5"
-            >
-              <Check className="w-4 h-4" />
-              <span>ذخیره تغییر</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditingSp(null)}
-              className="h-11 px-4 rounded-2xl bg-white border border-slate-200 text-slate-700 text-sm font-black flex items-center justify-center"
-            >
-              <X className="w-4 h-4" />
-            </button>
+          <div className="w-full space-y-2">
+            {spAmount <= 0 && (
+              <p
+                role="alert"
+                className="rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200 text-center"
+              >
+                مبلغ دریافتی باید بیشتر از ۰ تومان باشد.
+              </p>
+            )}
+            <div className="flex items-center gap-2 w-full">
+              <button
+                type="button"
+                disabled={spAmount <= 0}
+                onClick={async () => {
+                  if (!editingSp || !onUpdateSessionPayment || spAmount <= 0 || spActionLockRef.current) return;
+                  spActionLockRef.current = true;
+                  setSpActionError('');
+                  try {
+                    await onUpdateSessionPayment(editingSp.implant, {
+                      ...editingSp.payment,
+                      amount: Math.round(spAmount),
+                      dateKey: spDate || editingSp.payment.dateKey,
+                      paymentMethod: spMethod,
+                      method: spMethod,
+                      stageTag: spStage as ImplantSessionPayment['stageTag'],
+                      stage: spStage as ImplantSessionPayment['stage'],
+                      note: spNotes.trim() || undefined,
+                    });
+                    triggerHaptic('success');
+                    setEditingSp(null);
+                  } catch (err) {
+                    if (err instanceof Error && err.message === 'CANCELLED') return;
+                    triggerHaptic('error');
+                    setSpActionError('ذخیره تغییر پرداخت مرحله‌ای انجام نشد؛ دسترسی یا قفل رمز مدیر را بررسی کنید.');
+                  } finally {
+                    spActionLockRef.current = false;
+                  }
+                }}
+                className="flex-1 min-h-[44px] h-11 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black flex items-center justify-center gap-1.5 transition"
+              >
+                <Check className="w-4 h-4" />
+                <span>ذخیره تغییر</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingSp(null)}
+                aria-label="بستن"
+                className="min-h-[44px] h-11 px-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-black flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         }
       >
@@ -345,7 +357,7 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
           <TomanAmountInput
             value={spAmount}
             onChange={setSpAmount}
-            label="مبلغ دریافتی (تومان) — دستی"
+            label="مبلغ دریافتی (تومان) * — دستی"
             showReadableHint
           />
           <JalaliDatePicker
@@ -382,7 +394,7 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
               یادداشت پرداخت (اختیاری)
             </label>
             <input
@@ -390,7 +402,7 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
               value={spNotes}
               onChange={(e) => setSpNotes(e.target.value)}
               placeholder="یادداشت پرداخت..."
-              className="w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs font-bold"
+              className="w-full min-h-[40px] rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2.5 text-xs font-bold"
             />
           </div>
         </div>
@@ -510,12 +522,12 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
 
       {/* Live Remaining Fixture Stock by Brand & Size */}
       {implantStockByBrand.length > 0 && (
-        <div className="rounded-[22px] bg-white/95 border border-indigo-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-indigo-200/80 dark:border-indigo-400/30 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-black text-indigo-950">
+            <span className="text-xs font-black text-indigo-950 dark:text-indigo-200">
               موجودی لحظه‌ای فیکسچرها (برند و سایز)
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 text-[10.5px] font-black tabular-nums">
+            <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 text-[10.5px] font-black tabular-nums">
               کل مانده: {toPersianDigits(implantStockByBrand.reduce((s, g) => s + g.totalQty, 0))} عدد
             </span>
           </div>
@@ -523,17 +535,17 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
             {implantStockByBrand.map((g) => (
               <div
                 key={g.brand}
-                className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5"
+                className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 p-2.5 space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11.5px] font-black text-slate-900 dir-ltr truncate">
+                  <span className="text-[11.5px] font-black text-slate-900 dark:text-slate-100 dir-ltr truncate">
                     {g.brand}
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${
                       g.lowStock
-                        ? 'bg-rose-100 text-rose-700'
-                        : 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-200'
+                        : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
                     }`}
                   >
                     مانده: {toPersianDigits(g.totalQty)} عدد
@@ -545,8 +557,8 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                       key={sz.size}
                       className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border tabular-nums ${
                         sz.low
-                          ? 'bg-amber-50 border-amber-200 text-amber-800'
-                          : 'bg-white border-slate-200 text-slate-700'
+                          ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-400/30 text-amber-800 dark:text-amber-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       <span dir="ltr">{sz.size}</span> · {toPersianDigits(sz.qty)}
@@ -603,7 +615,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenImplantPassportSlip(im)}
-                    className="h-9 px-3 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-black flex items-center gap-1"
+                    className="h-9 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-black flex items-center gap-1"
                   >
                     <ShieldCheck className="w-3.5 h-3.5" />
                     <span>پاسپورت</span>
@@ -612,7 +624,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     <button
                       type="button"
                       onClick={() => void onReturnFixtureToInventory(im)}
-                      className="h-9 px-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-black"
+                      className="h-9 px-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-400/30 text-amber-800 dark:text-amber-200 text-[11px] font-black"
                     >
                       برگشت
                     </button>
@@ -621,7 +633,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditImplant(im)}
-                      className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 flex items-center justify-center shrink-0"
+                      className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-400/30 flex items-center justify-center shrink-0"
                       aria-label="ویرایش کامل ایمپلنت (مدیر)"
                       title="ویرایش کامل ایمپلنت (مدیر)"
                     >
@@ -631,30 +643,30 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                 </div>
               }
             >
-              <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 space-y-1 text-[11px] tabular-nums">
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 px-3 py-2 space-y-1 text-[11px] tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">کد REF</span>
-                  <span className="font-black text-slate-800 dir-ltr">{im.fixtureRefCode || '—'}</span>
+                  <span className="font-bold text-slate-500 dark:text-slate-400">کد REF</span>
+                  <span className="font-black text-slate-800 dark:text-slate-100 dir-ltr">{im.fixtureRefCode || '—'}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">سایز ایمپلنت</span>
-                  <span className="font-black text-slate-800 dir-ltr">{im.implantSize || '—'}</span>
+                  <span className="font-bold text-slate-500 dark:text-slate-400">سایز ایمپلنت</span>
+                  <span className="font-black text-slate-800 dark:text-slate-100 dir-ltr">{im.implantSize || '—'}</span>
                 </div>
                 {im.extraUnits && im.extraUnits.length > 0 && (
-                  <div className="pt-1.5 border-t border-slate-200/70 space-y-1.5">
+                  <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-700 space-y-1.5">
                     {im.extraUnits.map((ex) => (
                       <div
                         key={ex.id}
-                        className="rounded-lg bg-white border border-slate-200/70 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                        className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <PalmerBadge code={ex.toothPalmer} accentHex="#0891B2" size="xs" />
                           <div className="min-w-0">
-                            <span className="block font-black text-indigo-800 truncate dir-ltr text-right">
+                            <span className="block font-black text-indigo-800 dark:text-indigo-300 truncate dir-ltr text-right">
                               {ex.brand || im.brand}
                             </span>
                             {(ex.doctorName || ex.surgeryDateKey) && (
-                              <span className="block text-[10px] font-bold text-slate-500 truncate">
+                              <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
                                 {[ex.doctorName, ex.surgeryDateKey ? formatJalaliDisplay(ex.surgeryDateKey) : '']
                                   .filter(Boolean)
                                   .join(' · ')}
@@ -662,7 +674,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                             )}
                           </div>
                         </div>
-                        <span className="font-bold text-slate-600 dir-ltr shrink-0">
+                        <span className="font-bold text-slate-600 dark:text-slate-300 dir-ltr shrink-0">
                           {ex.fixtureBarcode || ex.implantSize}
                         </span>
                       </div>
@@ -675,9 +687,9 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
         })}
       </div>
 
-      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+      <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="block text-xs font-black text-slate-800">
+          <span className="block text-xs font-black text-slate-800 dark:text-slate-100">
             تعرفه و بارکد برندها ({toPersianDigits(allBrands.length)} برند)
           </span>
           {onSaveCustomBrand && (
@@ -688,7 +700,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                 setBrandToEdit(null);
                 setBrandManagerOpen(true);
               }}
-              className="h-7 px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap"
+              className="min-h-[36px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>برند جدید</span>
@@ -729,26 +741,26 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                 key={b.id}
                 className={`rounded-2xl border p-3 space-y-2 text-xs ${
                   isCustom
-                    ? 'bg-indigo-50/50 border-indigo-200/80'
-                    : 'bg-slate-50 border-slate-200/70'
+                    ? 'bg-indigo-50/50 dark:bg-indigo-950/35 border-indigo-200/80 dark:border-indigo-400/30'
+                    : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200/70 dark:border-slate-700'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-black text-slate-900 dir-ltr truncate">{b.brand}</span>
+                    <span className="font-black text-slate-900 dark:text-slate-100 dir-ltr truncate">{b.brand}</span>
                     {isCustom && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-black shrink-0">
+                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 text-[10px] font-black shrink-0">
                         تنظیم‌شده
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {invMatch && (
                       <span
                         className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
                           invMatch.quantity <= invMatch.minQuantity
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-emerald-100 text-emerald-700'
+                            ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-200'
+                            : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-200'
                         }`}
                       >
                         {toPersianDigits(invMatch.quantity)}
@@ -758,7 +770,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                       <button
                         type="button"
                         onClick={handleEditBrandPrice}
-                        className="h-7 px-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1"
+                        className="min-h-[36px] px-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-400/30 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-black flex items-center gap-1"
                       >
                         <Edit3 className="w-3 h-3" />
                         <span>قیمت</span>
@@ -768,35 +780,35 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onQuickCreatePreset(b.brand)}
-                        className="h-7 px-2.5 rounded-lg bg-cyan-600 text-white text-[10.5px] font-black"
+                        className="min-h-[36px] px-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-black"
                       >
                         + ثبت
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-200/60 text-[10.5px] tabular-nums">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-700 text-[10.5px] tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">پکیج بیمار</span>
-                    <span className="font-black text-cyan-700">
+                    <span className="font-bold text-slate-500 dark:text-slate-400">پکیج بیمار</span>
+                    <span className="font-black text-cyan-700 dark:text-cyan-300">
                       {shortToman(b.defaultSurgeryPatientFee)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">فیکسچر مطب</span>
-                    <span className="font-black text-amber-700">
+                    <span className="font-bold text-slate-500 dark:text-slate-400">فیکسچر مطب</span>
+                    <span className="font-black text-amber-700 dark:text-amber-300">
                       {shortToman(b.defaultFixtureOwnerCost)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">روکش</span>
-                    <span className="font-black text-violet-700">
+                    <span className="font-bold text-slate-500 dark:text-slate-400">روکش</span>
+                    <span className="font-black text-violet-700 dark:text-violet-300">
                       {shortToman(b.defaultCrownPatientFee)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">لابراتوار</span>
-                    <span className="font-black text-pink-700">
+                    <span className="font-bold text-slate-500 dark:text-slate-400">لابراتوار</span>
+                    <span className="font-black text-pink-700 dark:text-pink-300">
                       {shortToman(b.defaultLabCost)}
                     </span>
                   </div>
@@ -809,8 +821,8 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
 
       {/* Unified Adjunct / Biomaterial / Component Price Catalog */}
       {onSaveAdjunctOverride && (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
-          <span className="block text-xs font-black text-slate-800">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
+          <span className="block text-xs font-black text-slate-800 dark:text-slate-100">
             تعرفه قطعات و مواد ({toPersianDigits(allAdjuncts.length)} مورد)
           </span>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -828,24 +840,24 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   }}
                   className={`w-full rounded-2xl border p-2.5 flex items-center justify-between gap-2 text-right transition active:scale-[0.99] ${
                     isOverridden
-                      ? 'bg-emerald-50/60 border-emerald-200'
-                      : 'bg-slate-50 border-slate-200/80'
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-700/60'
+                      : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-700'
                   }`}
                 >
                   <div className="min-w-0">
-                    <span className="block text-xs font-black text-slate-900 truncate">
+                    <span className="block text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                       {adj.shortTitle}
                     </span>
-                    <span className="block text-[10.5px] font-bold text-slate-500 tabular-nums">
+                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                       {adj.unit}
                       {isOverridden ? ' · تنظیم‌شده' : ''}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="text-xs font-black text-cyan-700 tabular-nums">
+                    <span className="text-xs font-black text-cyan-700 dark:text-cyan-300 tabular-nums">
                       {shortToman(adj.defaultPatientFee)}
                     </span>
-                    <Edit3 className="w-3.5 h-3.5 text-slate-400" />
+                    <Edit3 className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
                   </div>
                 </button>
               );
@@ -900,27 +912,27 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                 setAdjSaving(false);
               }
             }}
-            className="w-full py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md transition"
+            className="w-full min-h-[44px] py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition"
           >
             {adjSaving ? 'در حال ذخیره...' : 'ذخیره در کل مطب'}
           </button>
         }
       >
         {activeAdjunct && (
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-3">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 p-3 space-y-3">
             <TomanAmountInput
-              label={`تعرفه بیمار (هر ${activeAdjunct.unit})`}
+              label={`تعرفه بیمار * (هر ${activeAdjunct.unit})`}
               value={adjFeeDraft}
               onChange={setAdjFeeDraft}
               showReadableHint
-              inputClassName="bg-slate-50 border-cyan-200 text-sm"
+              inputClassName="bg-slate-50 dark:bg-white/5 border-cyan-200 dark:border-cyan-400/30 text-sm"
             />
             {activeAdjunct.category === 'prosthetic_stage' && (
               <TomanAmountInput
                 label="هزینه لابراتوار پیش‌فرض (تومان)"
                 value={adjLabDraft}
                 onChange={setAdjLabDraft}
-                inputClassName="bg-slate-50 border-pink-200 text-xs"
+                inputClassName="bg-slate-50 dark:bg-white/5 border-pink-200 dark:border-pink-400/30 text-xs"
               />
             )}
           </div>
@@ -947,13 +959,13 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
 }) => {
   return (
     <div className="space-y-3">
-      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-4 space-y-2 text-xs tabular-nums">
-        <span className="block font-black text-slate-800 pb-1">
+      <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-4 space-y-2 text-xs tabular-nums">
+        <span className="block font-black text-slate-800 dark:text-slate-100 pb-1">
           کارکرد انجام‌شده و سهم پزشکان (مستقل از بدهی بیمار)
         </span>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-cyan-700">کارکرد انجام‌شده</span>
-          <span className="font-black text-cyan-700">
+          <span className="font-bold text-cyan-700 dark:text-cyan-300">کارکرد انجام‌شده</span>
+          <span className="font-black text-cyan-700 dark:text-cyan-300">
             {shortToman(
               implants.reduce(
                 (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).performedPatientFee,
@@ -963,8 +975,8 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-amber-600">هزینه فیکسچر (مختص مطب)</span>
-          <span className="font-black text-amber-600">
+          <span className="font-bold text-amber-600 dark:text-amber-400">هزینه فیکسچر (مختص مطب)</span>
+          <span className="font-black text-amber-600 dark:text-amber-400">
             {shortToman(
               implants.reduce(
                 (s, im) =>
@@ -975,8 +987,8 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span className="font-bold text-emerald-600">سهم قطعی پزشکان</span>
-          <span className="font-black text-emerald-600">
+          <span className="font-bold text-emerald-600 dark:text-emerald-400">سهم قطعی پزشکان</span>
+          <span className="font-black text-emerald-600 dark:text-emerald-400">
             {shortToman(
               implants.reduce(
                 (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalDoctorsShare,
@@ -985,9 +997,9 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
             )}
           </span>
         </div>
-        <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-          <span className="font-bold text-indigo-700">خالص مطب</span>
-          <span className="font-black text-indigo-700">
+        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+          <span className="font-bold text-indigo-700 dark:text-indigo-300">خالص مطب</span>
+          <span className="font-black text-indigo-700 dark:text-indigo-300">
             {shortToman(
               implants.reduce(
                 (s, im) => s + computeImplantCaseEconomics(im, doctorShareRules).totalOwnerNetShare,
@@ -1033,7 +1045,7 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditImplant(im)}
-                    className="w-full h-9 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-black flex items-center justify-center gap-1.5"
+                    className="w-full h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-400/30 text-[11px] font-black flex items-center justify-center gap-1.5"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>ویرایش کامل پرونده ایمپلنت (مدیر)</span>
@@ -1042,24 +1054,24 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
               }
             >
               <div className="space-y-2 text-xs tabular-nums">
-                <div className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 space-y-1">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700 px-3 py-2 space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">هزینه فیکسچر (با مطب)</span>
-                    <span className="font-black text-amber-600">
+                    <span className="font-bold text-slate-500 dark:text-slate-400">هزینه فیکسچر (با مطب)</span>
+                    <span className="font-black text-amber-600 dark:text-amber-400">
                       {shortToman(econ.totalFixtureOwnerCost)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">سهم خالص مطب</span>
-                    <span className="font-black text-indigo-600">
+                    <span className="font-bold text-slate-500 dark:text-slate-400">سهم خالص مطب</span>
+                    <span className="font-black text-indigo-600 dark:text-indigo-300">
                       {shortToman(econ.totalOwnerNetShare)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
-                    <span className="font-bold text-slate-500">مانده بدهی بیمار به مطب</span>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 dark:border-slate-700">
+                    <span className="font-bold text-slate-500 dark:text-slate-400">مانده بدهی بیمار به مطب</span>
                     <span
                       className={`font-black ${
-                        econ.remainingPatientBalance > 0 ? 'text-rose-600' : 'text-emerald-600'
+                        econ.remainingPatientBalance > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'
                       }`}
                     >
                       {econ.remainingPatientBalance > 0
@@ -1073,20 +1085,20 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
                   {perDocList.map((d) => (
                     <div
                       key={d.doctorName}
-                      className="rounded-xl bg-emerald-50/60 border border-emerald-200/60 px-3 py-2 space-y-1 text-[11px] tabular-nums"
+                      className="rounded-xl bg-emerald-50/60 dark:bg-emerald-950/35 border border-emerald-200/60 dark:border-emerald-800/60 px-3 py-2 space-y-1 text-[11px] tabular-nums"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-black text-slate-900">{d.doctorName}</span>
-                        <span className="font-black text-emerald-700">
+                        <span className="font-black text-slate-900 dark:text-slate-100">{d.doctorName}</span>
+                        <span className="font-black text-emerald-700 dark:text-emerald-300">
                           سهم: {shortToman(d.doctorShare)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500">
+                      <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
                         <span>کارکرد انجام‌شده</span>
                         <span>{shortToman(d.grossRevenue)}</span>
                       </div>
                       {d.labDeduction > 0 && (
-                        <div className="flex items-center justify-between text-[10.5px] font-bold text-pink-600">
+                        <div className="flex items-center justify-between text-[10.5px] font-bold text-pink-600 dark:text-pink-300">
                           <span>کسر لابراتوار</span>
                           <span>{shortToman(d.labDeduction)}</span>
                         </div>

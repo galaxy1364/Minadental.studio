@@ -7,7 +7,7 @@ import { TomanAmountInput } from '../../components/TomanAmountInput';
 import { ImplantCase, ImplantStage, StaffMember } from '../../types/clinic';
 import { computeImplantCaseEconomics } from '../../utils/implantShareCalc';
 import { isValidSayadiIdFormat, normalizeSayadiId } from '../../utils/iranValidation';
-import { toEnglishDigits, toPersianDigits } from '../../utils/jalali';
+import { isValidJalaliDateOrder, toEnglishDigits, toPersianDigits } from '../../utils/jalali';
 import {
   IMPLANT_STEPS,
   PAYMENT_METHOD_LABELS,
@@ -91,11 +91,14 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
     (docKind === 'check' || docKind === 'guarantee_check') &&
     cleanSayadi.length > 0 &&
     !isValidSayadiIdFormat(cleanSayadi);
+  const dateOrderInvalid =
+    docKind !== 'payment' && Boolean(date && dueDate && !isValidJalaliDateOrder(date, dueDate));
   const canSubmit =
     amount > 0 &&
     Boolean(doctor) &&
     (docKind !== 'payment' || Boolean(method)) &&
-    !sayadiInvalid;
+    !sayadiInvalid &&
+    !dateOrderInvalid;
 
   return (
     <GlassBottomSheet
@@ -136,7 +139,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-              نوع سند
+              نوع سند <span className="text-rose-600 dark:text-rose-400">*</span>
             </label>
             <RadioSelectField
               title="نوع سند دریافتی"
@@ -196,7 +199,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                پزشک
+                پزشک <span className="text-rose-600 dark:text-rose-400">*</span>
               </label>
               <RadioSelectField
                 title="پزشک دریافتی"
@@ -214,7 +217,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                مبلغ (تومان)
+                مبلغ (تومان) <span className="text-rose-600 dark:text-rose-400">*</span>
               </label>
               <TomanAmountInput
                 value={amount}
@@ -333,7 +336,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                تاریخ
+                تاریخ <span className="text-rose-600 dark:text-rose-400">*</span>
               </label>
               <JalaliDatePicker value={date} onChange={setDate} />
             </div>
@@ -342,7 +345,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
               <>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    سررسید
+                    سررسید <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <JalaliDatePicker value={dueDate} onChange={setDueDate} />
                 </div>
@@ -380,22 +383,24 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
 
           {!canSubmit && (
             <p
-              role={sayadiInvalid ? 'alert' : 'status'}
-              className={`text-[11px] font-bold text-center ${
-                sayadiInvalid
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-slate-500 dark:text-slate-400'
+              role={sayadiInvalid || dateOrderInvalid ? 'alert' : 'status'}
+              className={`rounded-xl border px-3 py-2 text-[11px] font-bold text-center ${
+                sayadiInvalid || dateOrderInvalid
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200'
               }`}
             >
               {sayadiInvalid
                 ? 'شناسه صیادی باید دقیقاً ۱۶ رقم معتبر و غیرتکراری باشد.'
+                : dateOrderInvalid
+                ? 'تاریخ سررسید نمی‌تواند قبل از تاریخ ثبت سند باشد.'
                 : 'برای ثبت، مبلغ، پزشک و روش پرداخت (در پرداخت نقدی) را مشخص کنید.'}
             </p>
           )}
           <button
             type="submit"
             disabled={!canSubmit}
-            className="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            className="w-full min-h-[44px] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           >
             ثبت
           </button>

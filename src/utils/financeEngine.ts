@@ -2679,7 +2679,8 @@ export function computePosLedgerSummary(params: {
       (f.subType === 'refund' && f.status === 'paid')
     ) {
       if (isExplicitOtherAcc) return;
-      const isPosPay = isExplicitPosAcc || f.paymentMethod === 'pos';
+      const isPosPay =
+        isExplicitPosAcc || f.paymentMethod === 'pos' || f.paymentMethod === 'card';
       if (!isPosPay) return;
       const bucket = resolvePosBucket(f.bankAccountId, f.bankAccountName);
       rawEvents.push({

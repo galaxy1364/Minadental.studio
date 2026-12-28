@@ -383,15 +383,16 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
   /* ==================== RENDER 1: BANK ACCOUNTS & POS ==================== */
   if (activeTab === 'bank_accounts') {
+    const isBankShebaInvalid = Boolean(accSheba.trim()) && !isValidIranianSheba(accSheba);
     return (
       <div className="space-y-3">
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/40 text-sky-600 dark:text-sky-400 flex items-center justify-center">
                 <Landmark className="w-5 h-5" />
               </div>
-              <span className="text-sm font-black text-slate-900">حساب‌ها و کارتخوان</span>
+              <span className="text-sm font-black text-slate-900 dark:text-slate-100">حساب‌ها و کارتخوان</span>
             </div>
             {canManageFinance && (
               <button
@@ -406,7 +407,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   setAccSheba('');
                   setBankModalOpen(true);
                 }}
-                className="px-3 py-2 rounded-xl bg-sky-600 text-white text-xs font-black flex items-center gap-1"
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
                 حساب و کارتخوان
@@ -459,7 +460,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     ])
                   )
                 }
-                className="rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-2 text-xs font-black flex items-center justify-center gap-1"
+                className="min-h-[40px] rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/40 px-3 py-2 text-xs font-black flex items-center justify-center gap-1"
               >
                 <Download className="w-3.5 h-3.5" />
                 خروجی اکسل
@@ -467,35 +468,35 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             )}
           </div>
 
-          <div className="rounded-2xl bg-slate-50/90 border border-slate-200/70 p-3 space-y-1.5 text-xs tabular-nums">
+          <div className="rounded-2xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 p-3 space-y-1.5 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">جمع واریزی‌ها</span>
-              <span className="font-black text-emerald-700">{shortToman(bankRecon.totalInflow)}</span>
+              <span className="font-bold text-slate-600 dark:text-slate-400">جمع واریزی‌ها</span>
+              <span className="font-black text-emerald-700 dark:text-emerald-400">{shortToman(bankRecon.totalInflow)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">جمع خروجی / عودت</span>
-              <span className="font-black text-rose-600">{shortToman(bankRecon.totalOutflow)}</span>
+              <span className="font-bold text-slate-600 dark:text-slate-400">جمع خروجی / عودت</span>
+              <span className="font-black text-rose-600 dark:text-rose-400">{shortToman(bankRecon.totalOutflow)}</span>
             </div>
-            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
-              <span className="font-black text-slate-900">تراز خالص بانکی</span>
-              <span className="font-black text-cyan-700">{shortToman(bankRecon.totalNet)}</span>
+            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-white/10">
+              <span className="font-black text-slate-900 dark:text-slate-100">تراز خالص بانکی</span>
+              <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(bankRecon.totalNet)}</span>
             </div>
           </div>
         </div>
 
         {bankRecon.rows.length === 0 ? (
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-500">
+          <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
             حساب بانکی یا کارتخوانی تعریف نشده است
           </div>
         ) : (
           bankRecon.rows.map((row) => (
             <div
               key={row.accountId}
-              className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]"
+              className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-sky-50 text-sky-700 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-2xl bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
                     {row.kind === 'pos' ? (
                       <CreditCard className="w-5 h-5" />
                     ) : (
@@ -503,8 +504,8 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h4 className="text-sm font-black text-slate-900 truncate">{row.label}</h4>
-                    <p className="text-[11px] font-bold text-slate-500 tabular-nums">
+                    <h4 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">{row.label}</h4>
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                       {row.bankName}
                       {row.terminalId ? ` · پایانه ${toPersianDigits(row.terminalId)}` : ''}
                       {row.cardLast4 ? ` · ****${toPersianDigits(row.cardLast4)}` : ''}
@@ -512,7 +513,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-black tabular-nums">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-black tabular-nums">
                     {toPersianDigits(row.txCount)} تراکنش
                   </span>
                   {isAdminUser && row.kind !== 'unassigned' && (
@@ -520,7 +521,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditBankAccount(row.accountId)}
-                        className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50"
+                        className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
                         aria-label="ویرایش حساب (مدیر)"
                         title="ویرایش حساب (مدیر)"
                       >
@@ -529,7 +530,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleDeleteBankAccount(row.accountId)}
-                        className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-rose-500 hover:text-rose-700 hover:bg-rose-50"
+                        className="min-w-[44px] min-h-[44px] -m-1.5 inline-flex items-center justify-center rounded-xl text-rose-500 dark:text-rose-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                         aria-label="حذف حساب"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -539,18 +540,18 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-slate-50/80 border border-slate-100 px-3 py-2 space-y-1 text-xs tabular-nums">
+              <div className="rounded-xl bg-slate-50/80 dark:bg-white/5 border border-slate-100 dark:border-white/10 px-3 py-2 space-y-1 text-xs tabular-nums">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">واریزی (تطبیق کارتخوان)</span>
-                  <span className="font-black text-emerald-700">{shortToman(row.inflow)}</span>
+                  <span className="font-bold text-slate-500 dark:text-slate-400">واریزی (تطبیق کارتخوان)</span>
+                  <span className="font-black text-emerald-700 dark:text-emerald-400">{shortToman(row.inflow)}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-500">پرداختی / هزینه</span>
-                  <span className="font-black text-rose-600">{shortToman(row.outflow)}</span>
+                  <span className="font-bold text-slate-500 dark:text-slate-400">پرداختی / هزینه</span>
+                  <span className="font-black text-rose-600 dark:text-rose-400">{shortToman(row.outflow)}</span>
                 </div>
-                <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
-                  <span className="font-black text-slate-800">خالص حساب</span>
-                  <span className="font-black text-cyan-700">{shortToman(row.net)}</span>
+                <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 dark:border-white/10">
+                  <span className="font-black text-slate-800 dark:text-slate-200">خالص حساب</span>
+                  <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(row.net)}</span>
                 </div>
               </div>
             </div>
@@ -570,23 +571,27 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           icon={<Landmark className="w-5 h-5" />}
           footer={
             <div className="space-y-1.5 w-full">
-              {(!accLabel.trim() || !accKind || !accBankName.trim()) && (
-                <p className="text-[11px] font-bold text-slate-500 text-center">
-                  برای ذخیره تکمیل کنید:{' '}
-                  {[
-                    !accLabel.trim() ? 'عنوان' : null,
-                    !accKind ? 'نوع حساب' : null,
-                    !accBankName.trim() ? 'نام بانک' : null,
-                  ]
-                    .filter(Boolean)
-                    .join('، ')}
-                </p>
+              {(!accLabel.trim() || !accKind || !accBankName.trim() || isBankShebaInvalid) && (
+                <div className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700/40 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    برای ذخیره تکمیل / اصلاح کنید:{' '}
+                    {[
+                      !accLabel.trim() ? 'عنوان' : null,
+                      !accKind ? 'نوع حساب' : null,
+                      !accBankName.trim() ? 'نام بانک' : null,
+                      isBankShebaInvalid ? 'شماره شبا نامعتبر' : null,
+                    ]
+                      .filter(Boolean)
+                      .join('، ')}
+                  </span>
+                </div>
               )}
               <button
                 type="submit"
                 form="add-bank-account-form"
-                disabled={!accLabel.trim() || !accKind || !accBankName.trim()}
-                className="w-full py-3 rounded-2xl bg-sky-600 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md"
+                disabled={!accLabel.trim() || !accKind || !accBankName.trim() || isBankShebaInvalid}
+                className="w-full min-h-[44px] py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md"
               >
                 ذخیره حساب
               </button>
@@ -595,7 +600,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
         >
           <form id="add-bank-account-form" onSubmit={handleSaveBankAccount} className="space-y-3">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 عنوان <span className="text-rose-600">*</span>
               </label>
               <input
@@ -604,12 +609,12 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 value={accLabel}
                 onChange={(e) => setAccLabel(e.target.value)}
                 placeholder="مثال: کارتخوان ۱ (پذیرش)"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+                className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
               />
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   نوع <span className="text-rose-600">*</span>
                 </label>
                 <RadioSelectField
@@ -629,7 +634,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   نام بانک <span className="text-rose-600">*</span>
                 </label>
                 <input
@@ -638,22 +643,22 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   value={accBankName}
                   onChange={(e) => setAccBankName(e.target.value)}
                   placeholder="ملت، سامان، ملی..."
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3.5 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">شماره پایانه کارتخوان</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">شماره پایانه کارتخوان</label>
                 <input
                   type="text"
                   dir={accTerminalId ? 'ltr' : 'rtl'}
                   value={accTerminalId}
                   onChange={(e) => setAccTerminalId(toEnglishDigits(e.target.value))}
                   placeholder="اختیاری"
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-right tabular-nums"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-sm text-right text-slate-900 dark:text-slate-100 tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">۴ رقم آخر کارت</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">۴ رقم آخر کارت</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -664,15 +669,15 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     setAccCardLast4(toEnglishDigits(e.target.value).replace(/[^0-9]/g, '').slice(0, 4))
                   }
                   placeholder="۱۲۳۴"
-                  className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-right tabular-nums"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-2.5 text-sm text-right text-slate-900 dark:text-slate-100 tabular-nums"
                 />
               </div>
             </div>
-            <p className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] font-bold text-slate-600">
+            <p className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3 py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
               اتصال مستقیم دستگاه کارتخوان از طریق تنظیمات سرور انجام می‌شود.
             </p>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 شماره شبا (اختیاری — ۲۴ رقم با پیشوند IR)
               </label>
               <input
@@ -681,18 +686,18 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 value={accSheba}
                 onChange={(e) => setAccSheba(e.target.value)}
                 placeholder="IR00 0000 0000 0000 0000 0000 00"
-                className={`w-full rounded-2xl border bg-white px-3 py-2.5 text-xs font-mono tabular-nums ${
+                className={`w-full rounded-2xl border bg-white dark:bg-white/5 px-3 py-2.5 text-xs font-mono text-slate-900 dark:text-slate-100 tabular-nums ${
                   accSheba.trim()
                     ? isValidIranianSheba(accSheba)
                       ? 'border-emerald-400 focus:border-emerald-500'
                       : 'border-rose-400 focus:border-rose-500'
-                    : 'border-slate-200 focus:border-sky-500'
+                    : 'border-slate-200 dark:border-white/10 focus:border-sky-500'
                 }`}
               />
               {accSheba.trim() && (
                 <p
                   className={`mt-1 text-[11px] font-bold ${
-                    isValidIranianSheba(accSheba) ? 'text-emerald-700' : 'text-rose-600'
+                    isValidIranianSheba(accSheba) ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
                   {isValidIranianSheba(accSheba)
@@ -711,15 +716,15 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   if (activeTab === 'aging') {
     return (
       <div className="space-y-3">
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-900">عمر بدهی (Aging)</h3>
-                <span className="text-[11px] font-bold text-rose-600 tabular-nums">
+                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">عمر بدهی (Aging)</h3>
+                <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 tabular-nums">
                   {toPersianDigits(agingReport.highRiskCount)} بدحساب (+۶۰ روز / چک برگشتی)
                 </span>
               </div>
@@ -741,49 +746,49 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   ])
                 )
               }
-              className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black flex items-center gap-1"
+              className="min-h-[38px] px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/40 text-[11px] font-black flex items-center gap-1"
             >
               <Download className="w-3.5 h-3.5" />
               اکسل
             </button>
           </div>
 
-          <div className="rounded-2xl bg-slate-50/90 border border-slate-200/70 p-3 space-y-1.5 text-xs tabular-nums">
+          <div className="rounded-2xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 p-3 space-y-1.5 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">
+              <span className="font-bold text-slate-600 dark:text-slate-400">
                 ۰ تا ۳۰ روز ({toPersianDigits(agingReport.bucket0_30Count)} نفر)
               </span>
-              <span className="font-black text-emerald-700">
+              <span className="font-black text-emerald-700 dark:text-emerald-400">
                 {shortToman(agingReport.bucket0_30Total)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">
+              <span className="font-bold text-slate-600 dark:text-slate-400">
                 ۳۱ تا ۶۰ روز ({toPersianDigits(agingReport.bucket31_60Count)} نفر)
               </span>
-              <span className="font-black text-amber-600">
+              <span className="font-black text-amber-600 dark:text-amber-400">
                 {shortToman(agingReport.bucket31_60Total)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">
+              <span className="font-bold text-slate-600 dark:text-slate-400">
                 ۶۱ تا ۹۰ روز ({toPersianDigits(agingReport.bucket61_90Count)} نفر)
               </span>
-              <span className="font-black text-orange-600">
+              <span className="font-black text-orange-600 dark:text-orange-400">
                 {shortToman(agingReport.bucket61_90Total)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">
+              <span className="font-bold text-slate-600 dark:text-slate-400">
                 بالای ۹۰ روز ({toPersianDigits(agingReport.bucket90PlusCount)} نفر)
               </span>
-              <span className="font-black text-rose-600">
+              <span className="font-black text-rose-600 dark:text-rose-400">
                 {shortToman(agingReport.bucket90PlusTotal)}
               </span>
             </div>
-            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
-              <span className="font-black text-slate-900">جمع کل بدهی معوق</span>
-              <span className="font-black text-rose-700">{shortToman(agingReport.totalDebt)}</span>
+            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-white/10">
+              <span className="font-black text-slate-900 dark:text-slate-100">جمع کل بدهی معوق</span>
+              <span className="font-black text-rose-700 dark:text-rose-400">{shortToman(agingReport.totalDebt)}</span>
             </div>
           </div>
 
@@ -811,7 +816,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           items={filteredAgingRows}
           pageSize={25}
           emptyState={
-            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-500">
+            <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
               بدهکاری در این بازه یافت نشد
             </div>
           }
@@ -820,21 +825,21 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             return (
               <div
                 key={row.patientId}
-                className={`rounded-[22px] bg-white/95 border p-3.5 space-y-2.5 ${
-                  row.isHighRisk ? 'border-rose-300/90' : 'border-slate-200/80'
+                className={`rounded-[22px] bg-white/95 dark:bg-slate-900/90 border p-3.5 space-y-2.5 ${
+                  row.isHighRisk ? 'border-rose-300/90 dark:border-rose-700/50' : 'border-slate-200/80 dark:border-white/10'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <h4 className="text-sm font-black text-slate-900 truncate">
+                      <h4 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">
                         {row.patientName}
                       </h4>
-                      <span className="text-[11px] font-bold text-slate-400">
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
                         {row.fileNumber}
                       </span>
                     </div>
-                    <p className="text-[11px] font-bold text-slate-500 tabular-nums mt-0.5">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                       قدیمی‌ترین بدهی: {formatJalaliDisplay(row.oldestUnpaidDateKey)} (
                       {toPersianDigits(row.overdueDays)} روز)
                     </p>
@@ -843,12 +848,12 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     <span
                       className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
                         row.bucket === '90_plus'
-                          ? 'bg-rose-100 text-rose-700'
+                          ? 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
                           : row.bucket === '61_90'
-                          ? 'bg-orange-100 text-orange-700'
+                          ? 'bg-orange-100 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300'
                           : row.bucket === '31_60'
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-emerald-100 text-emerald-700'
+                          ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                          : 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                       }`}
                     >
                       {row.bucket === '90_plus'
@@ -867,18 +872,18 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-slate-50/80 border border-slate-100 px-3 py-2 space-y-1 text-xs tabular-nums">
+                <div className="rounded-xl bg-slate-50/80 dark:bg-white/5 border border-slate-100 dark:border-white/10 px-3 py-2 space-y-1 text-xs tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">کل کارکرد</span>
-                    <span className="font-black text-cyan-700">{shortToman(row.totalCharges)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">کل کارکرد</span>
+                    <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(row.totalCharges)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">پرداختی</span>
-                    <span className="font-black text-emerald-700">{shortToman(row.totalPaid)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">پرداختی</span>
+                    <span className="font-black text-emerald-700 dark:text-emerald-400">{shortToman(row.totalPaid)}</span>
                   </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
-                    <span className="font-black text-slate-900">مانده بدهی</span>
-                    <span className="font-black text-rose-600">{shortToman(row.debtAmount)}</span>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 dark:border-white/10">
+                    <span className="font-black text-slate-900 dark:text-slate-100">مانده بدهی</span>
+                    <span className="font-black text-rose-600 dark:text-rose-400">{shortToman(row.debtAmount)}</span>
                   </div>
                 </div>
 
@@ -886,14 +891,14 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   <div className="flex items-center gap-1.5">
                     <a
                       href={buildTelHref(row.patientPhone)}
-                      className="flex-1 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-[11px] font-black flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[38px] py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-black flex items-center justify-center gap-1"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       تماس
                     </a>
                     <a
                       href={buildSmsHref(row.patientPhone, reminderText)}
-                      className="flex-1 py-2 rounded-xl bg-sky-50 text-sky-700 text-[11px] font-black flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[38px] py-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-[11px] font-black flex items-center justify-center gap-1"
                     >
                       <MessageSquareText className="w-3.5 h-3.5" />
                       پیامک
@@ -902,7 +907,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                       href={buildWhatsAppHref(row.patientPhone, reminderText)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 py-2 rounded-xl bg-teal-50 text-teal-700 text-[11px] font-black flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[38px] py-2 rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-[11px] font-black flex items-center justify-center gap-1"
                     >
                       <Send className="w-3.5 h-3.5" />
                       واتساپ
@@ -921,15 +926,15 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   if (activeTab === 'profitability') {
     return (
       <div className="space-y-3">
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
                 <TrendingUp className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-900">بهای تمام‌شده و سود درمان</h3>
-                <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">بهای تمام‌شده و سود درمان</h3>
+                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                   حاشیه سود: {toPersianDigits(profReport.avgMarginPercent)}٪
                 </span>
               </div>
@@ -954,7 +959,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                   ])
                 )
               }
-              className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black flex items-center gap-1"
+              className="min-h-[38px] px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/40 text-[11px] font-black flex items-center gap-1"
             >
               <Download className="w-3.5 h-3.5" />
               اکسل
@@ -1015,32 +1020,32 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             )}
           </div>
 
-          <div className="rounded-2xl bg-slate-50/90 border border-slate-200/70 p-3 space-y-1.5 text-xs tabular-nums">
+          <div className="rounded-2xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 p-3 space-y-1.5 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">درآمد کل خدمات</span>
-              <span className="font-black text-cyan-700">{shortToman(profReport.totalRevenue)}</span>
+              <span className="font-bold text-slate-600 dark:text-slate-400">درآمد کل خدمات</span>
+              <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(profReport.totalRevenue)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">هزینه لابراتوار</span>
-              <span className="font-black text-amber-600">{shortToman(profReport.totalLabCost)}</span>
+              <span className="font-bold text-slate-600 dark:text-slate-400">هزینه لابراتوار</span>
+              <span className="font-black text-amber-600 dark:text-amber-400">{shortToman(profReport.totalLabCost)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">هزینه مواد و فیکسچر</span>
-              <span className="font-black text-violet-700">
+              <span className="font-bold text-slate-600 dark:text-slate-400">هزینه مواد و فیکسچر</span>
+              <span className="font-black text-violet-700 dark:text-violet-400">
                 {shortToman(profReport.totalMaterialCost)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">سهم پزشکان همکار</span>
-              <span className="font-black text-pink-600">
+              <span className="font-bold text-slate-600 dark:text-slate-400">سهم پزشکان همکار</span>
+              <span className="font-black text-pink-600 dark:text-pink-400">
                 {shortToman(profReport.totalDoctorShare)}
               </span>
             </div>
-            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
-              <span className="font-black text-slate-900">سود خالص درمان‌ها</span>
+            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-white/10">
+              <span className="font-black text-slate-900 dark:text-slate-100">سود خالص درمان‌ها</span>
               <span
                 className={`font-black ${
-                  profReport.totalNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  profReport.totalNetProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {shortToman(profReport.totalNetProfit)}
@@ -1069,35 +1074,35 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
         {profView === 'category' ? (
           profReport.byCategory.length === 0 ? (
-            <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-500">
+            <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
               درمانی در این بازه ثبت نشده است
             </div>
           ) : (
             profReport.byCategory.map((cat) => (
               <div
                 key={cat.category}
-                className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2"
+                className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-black text-slate-900">{cat.category}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-black tabular-nums">
+                  <span className="text-sm font-black text-slate-900 dark:text-slate-100">{cat.category}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-black tabular-nums">
                     {toPersianDigits(cat.count)} مورد · سود {toPersianDigits(cat.marginPercent)}٪
                   </span>
                 </div>
-                <div className="rounded-xl bg-slate-50/80 border border-slate-100 px-3 py-2 space-y-1 text-xs tabular-nums">
+                <div className="rounded-xl bg-slate-50/80 dark:bg-white/5 border border-slate-100 dark:border-white/10 px-3 py-2 space-y-1 text-xs tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">درآمد</span>
-                    <span className="font-black text-cyan-700">{shortToman(cat.revenue)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">درآمد</span>
+                    <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(cat.revenue)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">بهای تمام‌شده (لاب + مواد + پزشک)</span>
-                    <span className="font-black text-amber-600">{shortToman(cat.totalDirectCost)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">بهای تمام‌شده (لاب + مواد + پزشک)</span>
+                    <span className="font-black text-amber-600 dark:text-amber-400">{shortToman(cat.totalDirectCost)}</span>
                   </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
-                    <span className="font-black text-slate-900">سود خالص</span>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 dark:border-white/10">
+                    <span className="font-black text-slate-900 dark:text-slate-100">سود خالص</span>
                     <span
                       className={`font-black ${
-                        cat.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                        cat.netProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
                       {shortToman(cat.netProfit)}
@@ -1112,59 +1117,59 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
             items={filteredProfRows}
             pageSize={25}
             emptyState={
-              <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-500">
+              <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
                 موردی یافت نشد
               </div>
             }
             renderItem={(row) => (
               <div
                 key={row.id}
-                className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2"
+                className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <h4 className="text-sm font-black text-slate-900 truncate">{row.title}</h4>
+                      <h4 className="text-sm font-black text-slate-900 dark:text-slate-100 truncate">{row.title}</h4>
                       {row.toothPalmer && <PalmerBadge code={row.toothPalmer} size="sm" />}
                     </div>
-                    <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
                       {row.patientName} · {row.doctorName} · {formatJalaliDisplay(row.dateKey)}
                     </p>
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
                       row.marginPercent >= 35
-                        ? 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
                         : row.marginPercent >= 15
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-rose-100 text-rose-700'
+                        ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                        : 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
                     }`}
                   >
                     حاشیه {toPersianDigits(row.marginPercent)}٪
                   </span>
                 </div>
-                <div className="rounded-xl bg-slate-50/80 border border-slate-100 px-3 py-2 space-y-1 text-xs tabular-nums">
+                <div className="rounded-xl bg-slate-50/80 dark:bg-white/5 border border-slate-100 dark:border-white/10 px-3 py-2 space-y-1 text-xs tabular-nums">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">تعرفه بیمار</span>
-                    <span className="font-black text-cyan-700">{shortToman(row.revenue)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">تعرفه بیمار</span>
+                    <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(row.revenue)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">لابراتوار</span>
-                    <span className="font-black text-amber-600">{shortToman(row.labCost)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">لابراتوار</span>
+                    <span className="font-black text-amber-600 dark:text-amber-400">{shortToman(row.labCost)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">مواد / فیکسچر</span>
-                    <span className="font-black text-violet-700">{shortToman(row.materialCost)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">مواد / فیکسچر</span>
+                    <span className="font-black text-violet-700 dark:text-violet-400">{shortToman(row.materialCost)}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-500">سهم پزشک</span>
-                    <span className="font-black text-pink-600">{shortToman(row.doctorShare)}</span>
+                    <span className="font-bold text-slate-500 dark:text-slate-400">سهم پزشک</span>
+                    <span className="font-black text-pink-600 dark:text-pink-400">{shortToman(row.doctorShare)}</span>
                   </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
-                    <span className="font-black text-slate-900">سود خالص</span>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70 dark:border-white/10">
+                    <span className="font-black text-slate-900 dark:text-slate-100">سود خالص</span>
                     <span
                       className={`font-black ${
-                        row.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                        row.netProfit >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
                       {shortToman(row.netProfit)}
@@ -1211,15 +1216,15 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
 
     return (
       <div className="space-y-3">
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-3">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-400 flex items-center justify-center">
                 <FileSpreadsheet className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-black text-slate-900">مالیات و معاملات فصلی</h3>
-                <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">مالیات و معاملات فصلی</h3>
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                   {toPersianDigits(taxReport.transactions.length)} سند در فصل
                 </span>
               </div>
@@ -1241,7 +1246,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                     ])
                   )
                 }
-                className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black flex items-center gap-1"
+                className="min-h-[38px] px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/40 text-[11px] font-black flex items-center gap-1"
               >
                 <Download className="w-3.5 h-3.5" />
                 اکسل حسابدار
@@ -1250,7 +1255,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 <button
                   type="button"
                   onClick={handlePrintTaxSummary}
-                  className="p-2 rounded-xl bg-slate-100 text-slate-700"
+                  className="min-w-[38px] min-h-[38px] p-2 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 inline-flex items-center justify-center"
                   aria-label="چاپ خلاصه فصلی"
                 >
                   <Printer className="w-4 h-4" />
@@ -1285,45 +1290,45 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
           </div>
 
           {/* Fixed-Position Vertical Colored Financial Breakdown */}
-          <div className="rounded-2xl bg-slate-50/90 border border-slate-200/70 p-3 space-y-1.5 text-xs tabular-nums">
+          <div className="rounded-2xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 p-3 space-y-1.5 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">فروش ناخالص فصل</span>
-              <span className="font-black text-cyan-700">{shortToman(taxReport.grossSales)}</span>
+              <span className="font-bold text-slate-600 dark:text-slate-400">فروش ناخالص فصل</span>
+              <span className="font-black text-cyan-700 dark:text-cyan-300">{shortToman(taxReport.grossSales)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-600">تخفیف و عودت وجه</span>
-              <span className="font-black text-rose-600">
+              <span className="font-bold text-slate-600 dark:text-slate-400">تخفیف و عودت وجه</span>
+              <span className="font-black text-rose-600 dark:text-rose-400">
                 {shortToman(taxReport.discountsTotal + taxReport.refundsTotal)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-black text-slate-800">فروش خالص فصلی</span>
-              <span className="font-black text-emerald-700">{shortToman(taxReport.netTaxableSales)}</span>
+              <span className="font-black text-slate-800 dark:text-slate-200">فروش خالص فصلی</span>
+              <span className="font-black text-emerald-700 dark:text-emerald-400">{shortToman(taxReport.netTaxableSales)}</span>
             </div>
-            <div className="pt-1.5 border-t border-slate-200/80 space-y-1">
+            <div className="pt-1.5 border-t border-slate-200/80 dark:border-white/10 space-y-1">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">سهم پزشکان همکار</span>
-                <span className="font-black text-pink-600">
+                <span className="font-bold text-slate-500 dark:text-slate-400">سهم پزشکان همکار</span>
+                <span className="font-black text-pink-600 dark:text-pink-400">
                   {shortToman(taxReport.deductibleAssociateShares)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">لابراتوار</span>
-                <span className="font-black text-amber-600">{shortToman(taxReport.deductibleLabCosts)}</span>
+                <span className="font-bold text-slate-500 dark:text-slate-400">لابراتوار</span>
+                <span className="font-black text-amber-600 dark:text-amber-400">{shortToman(taxReport.deductibleLabCosts)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">مواد مصرفی و فیکسچر</span>
-                <span className="font-black text-violet-700">
+                <span className="font-bold text-slate-500 dark:text-slate-400">مواد مصرفی و فیکسچر</span>
+                <span className="font-black text-violet-700 dark:text-violet-400">
                   {shortToman(taxReport.deductibleMaterialsAndFixtures)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">حقوق پرسنل</span>
-                <span className="font-black text-orange-600">{shortToman(taxReport.deductiblePayroll)}</span>
+                <span className="font-bold text-slate-500 dark:text-slate-400">حقوق پرسنل</span>
+                <span className="font-black text-orange-600 dark:text-orange-400">{shortToman(taxReport.deductiblePayroll)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-500">اجاره، قبوض و سایر هزینه‌ها</span>
-                <span className="font-black text-rose-600">
+                <span className="font-bold text-slate-500 dark:text-slate-400">اجاره، قبوض و سایر هزینه‌ها</span>
+                <span className="font-black text-rose-600 dark:text-rose-400">
                   {shortToman(
                     taxReport.deductibleRentUtilities +
                       taxReport.deductibleEquipmentAndTax +
@@ -1332,32 +1337,32 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 </span>
               </div>
             </div>
-            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
-              <span className="font-black text-slate-900">سود برآوردی مشمول مالیات</span>
-              <span className="font-black text-teal-700">
+            <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-white/10">
+              <span className="font-black text-slate-900 dark:text-slate-100">سود برآوردی مشمول مالیات</span>
+              <span className="font-black text-teal-700 dark:text-teal-300">
                 {shortToman(taxReport.estimatedTaxableIncome)}
               </span>
             </div>
           </div>
 
-          <div className="rounded-2xl bg-slate-50/70 border border-slate-200/60 p-3 space-y-1 text-xs tabular-nums">
+          <div className="rounded-2xl bg-slate-50/70 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 p-3 space-y-1 text-xs tabular-nums">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-500">کارتخوان</span>
-              <span className="font-black text-sky-700">{shortToman(taxReport.posCollected)}</span>
+              <span className="font-bold text-slate-500 dark:text-slate-400">کارتخوان</span>
+              <span className="font-black text-sky-700 dark:text-sky-300">{shortToman(taxReport.posCollected)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-500">کارت‌به‌کارت و واریز</span>
-              <span className="font-black text-indigo-700">{shortToman(taxReport.transferCollected)}</span>
+              <span className="font-bold text-slate-500 dark:text-slate-400">کارت‌به‌کارت و واریز</span>
+              <span className="font-black text-indigo-700 dark:text-indigo-300">{shortToman(taxReport.transferCollected)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-500">نقدی و چک وصولی</span>
-              <span className="font-black text-emerald-700">
+              <span className="font-bold text-slate-500 dark:text-slate-400">نقدی و چک وصولی</span>
+              <span className="font-black text-emerald-700 dark:text-emerald-400">
                 {shortToman(taxReport.cashCollected + taxReport.checkCollected)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-500">واریزی بیمه‌ها</span>
-              <span className="font-black text-violet-700">{shortToman(taxReport.insuranceCollected)}</span>
+              <span className="font-bold text-slate-500 dark:text-slate-400">واریزی بیمه‌ها</span>
+              <span className="font-black text-violet-700 dark:text-violet-400">{shortToman(taxReport.insuranceCollected)}</span>
             </div>
           </div>
         </div>
@@ -1369,14 +1374,14 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
   return (
     <div className="space-y-3">
       {isAdminUser && (
-        <div className="rounded-[22px] bg-white/95 border border-rose-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-rose-200/80 dark:border-rose-700/40 p-3.5 space-y-2.5">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 flex items-center justify-center">
               <Lock className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-black text-slate-900">قفل بستن ماه مالی (Period Lock)</h3>
-              <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+              <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">قفل بستن ماه مالی (Period Lock)</h3>
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                 {toPersianDigits(lockedMonths.length)} ماه قفل‌شده
               </span>
             </div>
@@ -1412,7 +1417,7 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 const mk = `${lockYear}-${String(lockMonth).padStart(2, '0')}`;
                 void handleToggleLockMonth(mk, true);
               }}
-              className="rounded-xl bg-rose-600 text-white text-xs font-black flex items-center justify-center gap-1"
+              className="min-h-[38px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1"
             >
               <Lock className="w-3.5 h-3.5" />
               قفل ماه
@@ -1427,15 +1432,15 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 return (
                   <div
                     key={mk}
-                    className="rounded-xl bg-rose-50/70 border border-rose-200/80 px-3 py-2 flex items-center justify-between gap-2"
+                    className="rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-700/40 px-3 py-2 flex items-center justify-between gap-2"
                   >
-                    <span className="text-xs font-black text-rose-800 tabular-nums">
+                    <span className="text-xs font-black text-rose-800 dark:text-rose-300 tabular-nums">
                       🔒 {mName} {toPersianDigits(yStr)} ({toPersianDigits(mk)})
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleToggleLockMonth(mk, false)}
-                      className="px-2.5 py-1 rounded-lg bg-white text-slate-700 border border-slate-200 text-[11px] font-black flex items-center gap-1"
+                      className="min-h-[34px] px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-white/10 text-[11px] font-black flex items-center gap-1"
                     >
                       <Unlock className="w-3 h-3" />
                       باز کردن
@@ -1449,12 +1454,12 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
       )}
 
       {isAdminUser && (
-        <div className="rounded-[22px] bg-white/95 border border-indigo-200/80 p-3.5 space-y-2.5">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-indigo-200/80 dark:border-indigo-700/40 p-3.5 space-y-2.5">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-400 flex items-center justify-center">
               <ShieldCheck className="w-5 h-5" />
             </div>
-            <span className="text-sm font-black text-slate-900">سقف تخفیف مجاز منشی</span>
+            <span className="text-sm font-black text-slate-900 dark:text-slate-100">سقف تخفیف مجاز منشی</span>
           </div>
           <div className="flex items-center gap-2">
             <input
@@ -1465,13 +1470,13 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                 setDiscountCapDraft(d ? Math.max(0, Math.min(100, Number(d))) : 0);
               }}
-              className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black tabular-nums"
+              className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2 text-sm font-black text-slate-900 dark:text-slate-100 tabular-nums"
             />
-            <span className="text-xs font-black text-slate-600">درصد</span>
+            <span className="text-xs font-black text-slate-600 dark:text-slate-400">درصد</span>
             <button
               type="button"
               onClick={() => void handleSaveDiscountCap()}
-              className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black"
+              className="min-h-[38px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black"
             >
               ذخیره
             </button>
@@ -1479,13 +1484,13 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
         </div>
       )}
 
-      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-2.5">
+      <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 flex items-center justify-center">
               <ShieldAlert className="w-5 h-5" />
             </div>
-            <span className="text-sm font-black text-slate-900">گزارش حسابرسی مالی (Audit)</span>
+            <span className="text-sm font-black text-slate-900 dark:text-slate-100">گزارش حسابرسی مالی (Audit)</span>
           </div>
           <button
             type="button"
@@ -1505,25 +1510,25 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                 ])
               )
             }
-            className="px-2.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-black flex items-center gap-1"
+            className="min-h-[38px] px-2.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/40 text-[11px] font-black flex items-center gap-1"
           >
             <Download className="w-3.5 h-3.5" />
             اکسل
           </button>
         </div>
 
-        <div className="rounded-2xl bg-slate-50/90 border border-slate-200/70 p-3 space-y-1.5 text-xs tabular-nums">
+        <div className="rounded-2xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 p-3 space-y-1.5 text-xs tabular-nums">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-600">جمع تخفیف‌های ثبت‌شده</span>
-            <span className="font-black text-amber-600">{shortToman(totalAuditDiscounts)}</span>
+            <span className="font-bold text-slate-600 dark:text-slate-400">جمع تخفیف‌های ثبت‌شده</span>
+            <span className="font-black text-amber-600 dark:text-amber-400">{shortToman(totalAuditDiscounts)}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-600">جمع عودت وجه</span>
-            <span className="font-black text-rose-600">{shortToman(totalAuditRefunds)}</span>
+            <span className="font-bold text-slate-600 dark:text-slate-400">جمع عودت وجه</span>
+            <span className="font-black text-rose-600 dark:text-rose-400">{shortToman(totalAuditRefunds)}</span>
           </div>
-          <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
-            <span className="font-black text-slate-900">کل وقایع حسابرسی</span>
-            <span className="font-black text-indigo-700">
+          <div className="flex items-center justify-between pt-1.5 border-t border-slate-200 dark:border-white/10">
+            <span className="font-black text-slate-900 dark:text-slate-100">کل وقایع حسابرسی</span>
+            <span className="font-black text-indigo-700 dark:text-indigo-400">
               {toPersianDigits(auditLogs.length)} مورد
             </span>
           </div>
@@ -1549,14 +1554,14 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
         items={filteredAuditLogs}
         pageSize={30}
         emptyState={
-          <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-500">
+          <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
             واقعه‌ای در تاریخچه حسابرسی ثبت نشده است
           </div>
         }
         renderItem={(l) => (
           <div
             key={l.id}
-            className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 space-y-1.5"
+            className="rounded-[22px] bg-white/95 dark:bg-slate-900/90 border border-slate-200/80 dark:border-white/10 p-3.5 space-y-1.5"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -1566,38 +1571,38 @@ export const FinanceAdvancedTabs: React.FC<FinanceAdvancedTabsProps> = ({
                       l.action === 'refund_issued' ||
                       l.action === 'payment_deleted' ||
                       l.action === 'check_bounced'
-                        ? 'bg-rose-100 text-rose-700'
+                        ? 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
                         : l.action === 'discount_applied'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-indigo-100 text-indigo-700'
+                        ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                        : 'bg-indigo-100 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
                     }`}
                   >
                     {FINANCE_AUDIT_ACTION_LABELS[l.action]}
                   </span>
-                  <span className="text-xs font-black text-slate-900 truncate">
+                  <span className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                     {l.patientName}
                   </span>
                 </div>
-                <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
                   {l.title} · توسط {l.staffName}
                 </p>
               </div>
               <div className="text-left shrink-0 tabular-nums">
-                <span className="block text-xs font-black text-rose-600">
+                <span className="block text-xs font-black text-rose-600 dark:text-rose-400">
                   {shortToman(l.amount)}
                 </span>
                 {typeof l.discountPercent === 'number' && (
-                  <span className="text-[11px] font-black text-amber-700">
+                  <span className="text-[11px] font-black text-amber-700 dark:text-amber-400">
                     {toPersianDigits(l.discountPercent)}٪
                   </span>
                 )}
               </div>
             </div>
-            <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-[11px] font-bold text-slate-400 tabular-nums">
+            <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-white/10 text-[11px] font-bold text-slate-400 dark:text-slate-500 tabular-nums">
               <span>
                 {formatJalaliDisplay(l.dateKey)} · {toPersianDigits(l.time)}
               </span>
-              {l.reason && <span className="text-slate-600 truncate max-w-[60%]">{l.reason}</span>}
+              {l.reason && <span className="text-slate-600 dark:text-slate-300 truncate max-w-[60%]">{l.reason}</span>}
             </div>
           </div>
         )}

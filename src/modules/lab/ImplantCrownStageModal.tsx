@@ -171,7 +171,7 @@ export const ImplantCrownStageModal: React.FC<ImplantCrownStageModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
+            className="min-h-[44px] px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
           >
             انصراف
           </button>
@@ -179,7 +179,7 @@ export const ImplantCrownStageModal: React.FC<ImplantCrownStageModalProps> = ({
             type="submit"
             form="implant-crown-stage-form"
             disabled={saving}
-            className="flex-1 py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md transition"
+            className="flex-1 min-h-[44px] py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition"
           >
             {saving ? 'در حال ثبت...' : `ثبت و انتقال به «${stageLabel}»`}
           </button>
@@ -210,14 +210,14 @@ export const ImplantCrownStageModal: React.FC<ImplantCrownStageModalProps> = ({
               </div>
               <div className="col-span-5">
                 <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  تعداد روکش
+                  تعداد روکش <span className="text-rose-600">*</span>
                 </label>
                 <div className="min-h-[44px] rounded-xl border border-violet-200 dark:border-violet-400/30 bg-violet-50/60 dark:bg-violet-500/10 flex items-center justify-between px-1">
                   <button
                     type="button"
                     aria-label="کاهش تعداد روکش"
                     onClick={() => setCrownUnitCount((c) => Math.max(1, c - 1))}
-                    className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 text-violet-700 font-black text-base shadow-xs flex items-center justify-center"
+                    className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 font-black text-base shadow-xs flex items-center justify-center"
                   >
                     −
                   </button>
@@ -228,7 +228,7 @@ export const ImplantCrownStageModal: React.FC<ImplantCrownStageModalProps> = ({
                     type="button"
                     aria-label="افزایش تعداد روکش"
                     onClick={() => setCrownUnitCount((c) => Math.min(28, c + 1))}
-                    className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 text-violet-700 font-black text-base shadow-xs flex items-center justify-center"
+                    className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 font-black text-base shadow-xs flex items-center justify-center"
                   >
                     +
                   </button>
@@ -246,7 +246,7 @@ export const ImplantCrownStageModal: React.FC<ImplantCrownStageModalProps> = ({
             )}
 
             <TomanAmountInput
-              label={`قیمت جمعی روکش (${toPersianDigits(crownUnitCount)} واحد)`}
+              label={`قیمت جمعی روکش * (${toPersianDigits(crownUnitCount)} واحد)`}
               value={crownTotalFee}
               onChange={setCrownTotalFee}
               showReadableHint
@@ -298,7 +298,7 @@ export const ImplantCrownStageModal: React.FC<ImplantCrownStageModalProps> = ({
               <p
                 role="alert"
                 aria-live="assertive"
-                className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-700"
+                className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-black text-rose-700 dark:text-rose-200"
               >
                 {validationErr}
               </p>
@@ -417,7 +417,7 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
                 void onDelete(item.id);
                 onClose();
               }}
-              className="px-3.5 py-3 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-black"
+              className="min-h-[44px] px-3.5 py-3 rounded-2xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 text-xs font-black"
             >
               حذف
             </button>
@@ -425,7 +425,7 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
+            className="min-h-[44px] px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
           >
             بستن
           </button>
@@ -433,7 +433,7 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
             type="submit"
             form="implant-item-edit-popup-form"
             disabled={saving}
-            className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md transition"
+            className="flex-1 min-h-[44px] py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition"
           >
             {saving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
           </button>
@@ -904,7 +904,7 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
+            className="min-h-[44px] px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
           >
             انصراف
           </button>
@@ -912,7 +912,7 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
             type="submit"
             form="implant-quick-pricing-form"
             disabled={saving}
-            className="flex-1 py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md transition"
+            className="flex-1 min-h-[44px] py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition"
           >
             {saving ? 'در حال ذخیره...' : 'ذخیره قیمت‌های پرونده'}
           </button>
@@ -1000,10 +1000,10 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setExtDiscount(0)}
-                    className={`py-2 rounded-xl border text-xs font-black transition ${
+                    className={`min-h-[38px] py-2 rounded-xl border text-xs font-black transition ${
                       safeExtDisc === 0
                         ? 'bg-cyan-600 text-white border-cyan-600'
-                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                     }`}
                   >
                     دریافت کامل
@@ -1011,10 +1011,10 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setExtDiscount(Math.round(safeExtOrig / 2))}
-                    className={`py-2 rounded-xl border text-xs font-black transition ${
+                    className={`min-h-[38px] py-2 rounded-xl border text-xs font-black transition ${
                       safeExtDisc > 0 && !isExtFree
                         ? 'bg-amber-500 text-white border-amber-500'
-                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                     }`}
                   >
                     تخفیف ۵۰٪
@@ -1022,10 +1022,10 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setExtDiscount(safeExtOrig)}
-                    className={`py-2 rounded-xl border text-xs font-black transition ${
+                    className={`min-h-[38px] py-2 rounded-xl border text-xs font-black transition ${
                       isExtFree
                         ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200'
+                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                     }`}
                   >
                     رایگان (۱۰۰٪)
@@ -1037,7 +1037,7 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
                   onChange={(v) => setExtDiscount(Math.min(Math.max(0, Math.round(v)), safeExtOrig))}
                   inputClassName="rounded-xl bg-amber-50/40 dark:bg-amber-500/10 border-amber-200 text-xs"
                 />
-                <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200/80 px-3 py-2 flex items-center justify-between text-xs tabular-nums">
+                <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-500/10 border border-emerald-200/80 dark:border-emerald-400/30 px-3 py-2 flex items-center justify-between text-xs tabular-nums">
                   <span className="font-bold text-emerald-900 dark:text-emerald-200">
                     خالص کشیدن همزمان
                   </span>
@@ -1053,16 +1053,16 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-violet-200/90 dark:border-violet-400/30 p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-black text-violet-900 dark:text-violet-200 flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-violet-600" />
+                <Crown className="w-4 h-4 text-violet-600 dark:text-violet-400" />
                 <span>۳. روکش / بریج (قیمت جداگانه)</span>
               </span>
-              <span className="text-[11px] font-black text-violet-600 tabular-nums">
+              <span className="text-[11px] font-black text-violet-600 dark:text-violet-300 tabular-nums">
                 {toPersianDigits(crownUnitCount)} واحد
               </span>
             </div>
             <div className="grid grid-cols-12 gap-2 items-end">
               <div className="col-span-7">
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                   دندان‌های روکش
                 </label>
                 <input
@@ -1075,26 +1075,30 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
                     if (c > 0) setCrownUnitCount(c);
                   }}
                   placeholder="مثلاً ۳، ۴، ۵، ۶، ۷"
-                  className="w-full min-h-[38px] rounded-xl border border-violet-200 dark:border-violet-400/30 bg-slate-50 dark:bg-white/5 px-2.5 py-1.5 text-xs font-black"
+                  className="w-full min-h-[42px] rounded-xl border border-violet-200 dark:border-violet-400/30 bg-slate-50 dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100"
                 />
               </div>
               <div className="col-span-5">
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">تعداد</label>
-                <div className="min-h-[38px] rounded-xl border border-violet-200 bg-violet-50/60 flex items-center justify-between px-1">
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                  تعداد <span className="text-rose-600">*</span>
+                </label>
+                <div className="min-h-[42px] rounded-xl border border-violet-200 dark:border-violet-400/30 bg-violet-50/60 dark:bg-violet-500/10 flex items-center justify-between px-1">
                   <button
                     type="button"
+                    aria-label="کاهش تعداد روکش"
                     onClick={() => setCrownUnitCount((c) => Math.max(1, c - 1))}
-                    className="w-7 h-7 rounded-lg bg-white text-violet-700 font-black text-sm shadow-xs"
+                    className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 font-black text-sm shadow-xs flex items-center justify-center"
                   >
                     −
                   </button>
-                  <span className="text-xs font-black text-violet-900 tabular-nums">
+                  <span className="text-xs font-black text-violet-900 dark:text-violet-200 tabular-nums">
                     {toPersianDigits(crownUnitCount)}
                   </span>
                   <button
                     type="button"
+                    aria-label="افزایش تعداد روکش"
                     onClick={() => setCrownUnitCount((c) => Math.min(28, c + 1))}
-                    className="w-7 h-7 rounded-lg bg-white text-violet-700 font-black text-sm shadow-xs"
+                    className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 text-violet-700 dark:text-violet-300 font-black text-sm shadow-xs flex items-center justify-center"
                   >
                     +
                   </button>
@@ -1120,10 +1124,10 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
                 triggerHaptic('selection');
                 setCrownDone((p) => !p);
               }}
-              className={`w-full rounded-xl border px-3 py-2 text-xs font-black flex items-center justify-between transition ${
+              className={`w-full min-h-[42px] rounded-xl border px-3 py-2 text-xs font-black flex items-center justify-between transition ${
                 crownDone
-                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 text-emerald-800 dark:text-emerald-200'
-                  : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 text-amber-800 dark:text-amber-200'
+                  ? 'bg-emerald-50 dark:bg-emerald-500/15 border-emerald-200 dark:border-emerald-400/30 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-400/30 text-amber-800 dark:text-amber-200'
               }`}
             >
               <span>
@@ -1136,7 +1140,7 @@ export const ImplantPricingModal: React.FC<ImplantPricingModalProps> = ({
           </div>
 
           {/* 4. Live Totals */}
-          <div className="rounded-2xl bg-slate-900 text-white p-3 space-y-1.5 text-xs tabular-nums">
+          <div className="rounded-2xl bg-slate-900 dark:bg-slate-800/95 border border-slate-700 text-white p-3 space-y-1.5 text-xs tabular-nums">
             {adjunctsFee > 0 && (
               <div className="flex items-center justify-between text-slate-300">
                 <span>جراحی‌های تکمیلی</span>

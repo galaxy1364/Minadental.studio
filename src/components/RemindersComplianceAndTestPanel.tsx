@@ -64,12 +64,12 @@ export const CALL_OUTCOME_LABELS: Record<ReminderCallOutcome, string> = {
 };
 
 export const CALL_OUTCOME_TONE: Record<ReminderCallOutcome, string> = {
-  no_answer: 'bg-amber-50 text-amber-800 border-amber-200',
-  promised_pay: 'bg-sky-50 text-sky-800 border-sky-200',
-  booked: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  callback: 'bg-violet-50 text-violet-800 border-violet-200',
-  resolved: 'bg-teal-50 text-teal-800 border-teal-200',
-  other: 'bg-slate-100 text-slate-700 border-slate-200',
+  no_answer: 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/70',
+  promised_pay: 'bg-sky-50 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200 border-sky-200 dark:border-sky-800/70',
+  booked: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/70',
+  callback: 'bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-800/70',
+  resolved: 'bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 border-teal-200 dark:border-teal-800/70',
+  other: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700',
 };
 
 const COMPLIANCE_CATEGORY_LABELS: Record<ClinicComplianceCategory, string> = {
@@ -232,17 +232,17 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
   return (
     <div className="space-y-3">
       {/* 24/7 Always-On Phone Push & Wake Lock Card */}
-      <div className="rounded-2xl bg-gradient-to-br from-rose-50/90 via-violet-50/70 to-amber-50/70 p-3.5 border border-rose-200/80 space-y-2.5">
+      <div className="rounded-2xl bg-gradient-to-br from-rose-50/90 via-violet-50/70 to-amber-50/70 dark:from-rose-950/40 dark:via-violet-950/40 dark:to-amber-950/30 p-3.5 border border-rose-200/80 dark:border-rose-800/60 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-600 to-violet-600 text-white flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-600 to-violet-600 text-white flex items-center justify-center shrink-0">
               <Radio className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-xs font-black text-slate-900 block">
+              <span className="text-xs font-black text-slate-900 dark:text-slate-100 block">
                 حالت همیشه فعال گوشی (۲۴ ساعته حتی قفل صفحه)
               </span>
-              <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                 زمان‌بند سرور هر {toPersianDigits(pushServer?.schedulerIntervalMin ?? 1)} دقیقه ·{' '}
                 {toPersianDigits(pushServer?.subscribedDevicesCount ?? (isPushConnected ? 1 : 0))} دستگاه متصل
                 {pushServer?.durableStoreActive ? ' · ذخیره دائمی ✓' : ''}
@@ -252,30 +252,32 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
           <button
             type="button"
             onClick={() => void refreshDiagnostics()}
-            className="p-1.5 rounded-lg bg-white/80 text-slate-600 border border-slate-200"
+            className="min-w-[44px] min-h-[44px] rounded-xl bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center hover:bg-white dark:hover:bg-slate-800"
             aria-label="به‌روزرسانی وضعیت"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-4 h-4" />
           </button>
         </div>
 
         {/* Always-Awake Keepalive Toggle */}
-        <div className="rounded-xl bg-white/85 border border-slate-200/80 px-3 py-2 flex items-center justify-between gap-2">
+        <div className="rounded-xl bg-white/85 dark:bg-slate-900/85 border border-slate-200/80 dark:border-slate-700/80 px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Smartphone className="w-4 h-4 text-violet-600 shrink-0" />
-            <span className="text-[11px] font-black text-slate-800 truncate">
+            <Smartphone className="w-4 h-4 text-violet-600 dark:text-violet-400 shrink-0" />
+            <span className="text-[11px] font-black text-slate-800 dark:text-slate-100 truncate">
               بیدارماندن مطب (Wake Lock + همگام‌سازی پس‌زمینه)
             </span>
           </div>
           <button
             type="button"
+            role="switch"
+            aria-checked={alwaysOn}
             onClick={handleToggleAlwaysOn}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0"
             aria-label="تغییر حالت همیشه فعال"
           >
             <span
               className={`w-10 h-6 rounded-full transition-colors relative block ${
-                alwaysOn ? 'bg-emerald-500' : 'bg-slate-300'
+                alwaysOn ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
               }`}
             >
               <span
@@ -292,8 +294,8 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
             <div
               className={`rounded-xl px-2.5 py-1.5 text-center border ${
                 status.permission === 'granted'
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-rose-100 text-rose-700 border-rose-200'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200 border-rose-200 dark:border-rose-800/70'
               }`}
             >
               نوتیفیکیشن گوشی:{' '}
@@ -306,8 +308,8 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
             <div
               className={`rounded-xl px-2.5 py-1.5 text-center border ${
                 isPushConnected
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-violet-50 text-violet-800 border-violet-200'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  : 'bg-violet-50 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 border-violet-200 dark:border-violet-800/70'
               }`}
             >
               پوش ۲۴ ساعته سرور: {isPushConnected ? 'متصل ✓' : 'آماده اتصال'}
@@ -315,8 +317,8 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
             <div
               className={`rounded-xl px-2.5 py-1.5 text-center border ${
                 status.swActive
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/70'
               }`}
             >
               سرویس‌ورکر: {status.swActive ? 'فعال ✓' : 'در انتظار'}
@@ -324,8 +326,8 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
             <div
               className={`rounded-xl px-2.5 py-1.5 text-center border ${
                 status.persistentStorage
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-white text-slate-600 border-slate-200'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/70'
+                  : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
               }`}
             >
               حافظه دائمی: {status.persistentStorage ? 'قفل‌شده ✓' : status.isStandalonePwa ? 'نصب PWA ✓' : 'مرورگر'}
@@ -339,7 +341,7 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
               type="button"
               disabled={testingNow}
               onClick={() => void handleActivateAllAlwaysOn()}
-              className="col-span-2 py-2.5 rounded-xl bg-gradient-to-l from-rose-600 to-violet-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+              className="col-span-2 min-h-[44px] py-2.5 rounded-xl bg-gradient-to-l from-rose-600 to-violet-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-60"
             >
               <Sparkles className="w-4 h-4" />
               اتصال کامل همیشه فعال (پوش ۲۴ ساعته + گوشی)
@@ -352,7 +354,7 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
                 type="button"
                 disabled={testingNow}
                 onClick={() => void handleImmediateTest()}
-                className="py-2.5 px-3 rounded-xl bg-rose-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-60"
               >
                 <BellRing className="w-3.5 h-3.5" />
                 تست فوری گوشی
@@ -361,7 +363,7 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
                 type="button"
                 disabled={testingNow}
                 onClick={() => void handleDelayedServerPushTest()}
-                className="py-2.5 px-3 rounded-xl bg-indigo-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+                className="min-h-[44px] py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-60"
               >
                 <Clock className="w-3.5 h-3.5" />
                 تست پوش ۵ ثانیه‌ای قفل
@@ -371,17 +373,19 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
         </div>
 
         {/* Ultra-compact OS Battery / iOS Home Screen Keepalive Checklist */}
-        <div className="rounded-xl bg-white/75 border border-slate-200/70 px-3 py-2 text-[11px] font-bold text-slate-600 space-y-0.5">
+        <div className="rounded-xl bg-white/75 dark:bg-slate-900/75 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 space-y-0.5">
           <div>• اندروید: تنظیمات برنامه ← باتری ← «بدون محدودیت / Unrestricted»</div>
           <div>• آیفون: حتماً از آیکون نصب‌شده روی هوم‌اسکرین باز کنید (اعلان قفل صفحه)</div>
         </div>
 
         {testResult && (
           <div
+            role={testResult.ok ? 'status' : 'alert'}
+            aria-live={testResult.ok ? 'polite' : 'assertive'}
             className={`rounded-xl px-3 py-2 text-[11px] font-black border ${
               testResult.ok
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-amber-50 text-amber-800 border-amber-200'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/70'
+                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/70'
             }`}
           >
             {testResult.msg}
@@ -390,17 +394,17 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
       </div>
 
       {/* Server Iranian SMS Panel Gateway Status & Test */}
-      <div className="rounded-2xl bg-slate-50 p-3.5 border border-slate-200/80 space-y-2.5">
+      <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/90 p-3.5 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <MessageSquareText className="w-4 h-4 text-sky-600" />
-            <span className="text-xs font-black text-slate-900">پنل پیامک سرور (خودکار)</span>
+            <MessageSquareText className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+            <span className="text-xs font-black text-slate-900 dark:text-slate-100">پنل پیامک سرور (خودکار)</span>
           </div>
           <span
             className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
               smsStatus?.configured
-                ? 'bg-emerald-100 text-emerald-800'
-                : 'bg-slate-200 text-slate-700'
+                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
             }`}
           >
             {SMS_PROVIDER_LABELS[smsStatus?.provider || 'device'] || smsStatus?.provider || 'پیامک گوشی'}
@@ -412,15 +416,18 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
             type="tel"
             dir={smsTestPhone ? 'ltr' : 'rtl'}
             value={smsTestPhone}
-            onChange={(e) => setSmsTestPhone(e.target.value)}
+            onChange={(e) => {
+              setSmsTestPhone(e.target.value);
+              setSmsTestResult(null);
+            }}
             placeholder="۰۹۱۲..."
-            className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold tabular-nums text-right"
+            className="flex-1 min-w-0 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-xs font-bold tabular-nums text-right focus:outline-none focus:border-sky-500"
           />
           <button
             type="button"
             disabled={smsTestBusy}
             onClick={() => void handleTestServerSms()}
-            className="px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-black flex items-center gap-1 shrink-0"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center gap-1 shrink-0 disabled:opacity-60"
           >
             <Send className="w-3.5 h-3.5" />
             تست پیامک
@@ -429,10 +436,12 @@ export const PhoneNotifAndSmsTestPanel: React.FC<{
 
         {smsTestResult && (
           <div
+            role={smsTestResult.ok ? 'status' : 'alert'}
+            aria-live={smsTestResult.ok ? 'polite' : 'assertive'}
             className={`rounded-xl px-3 py-2 text-[11px] font-black border ${
               smsTestResult.ok
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-amber-50 text-amber-800 border-amber-200'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800/70'
+                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-200 dark:border-amber-800/70'
             }`}
           >
             {smsTestResult.msg}
@@ -475,10 +484,16 @@ export const ClinicComplianceTab: React.FC<{
 
   const saveLockRef = useRef(false);
 
+  const [compFormError, setCompFormError] = useState('');
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saveLockRef.current) return;
-    if (!title.trim()) return;
+    if (!title.trim()) {
+      setCompFormError('عنوان مجوز یا سرویس تجهیز الزامی است.');
+      return;
+    }
+    setCompFormError('');
     const entry: ClinicComplianceItem = {
       id: securePrefixedId('comp', 10),
       title: title.trim(),
@@ -498,12 +513,13 @@ export const ClinicComplianceTab: React.FC<{
       });
       setTitle('');
       setProvider('');
+      setCompFormError('');
       setModalOpen(false);
       triggerHaptic('success');
       onFeedback(`یادآور «${entry.title}» ثبت شد.`);
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        onFeedback('ثبت یادآور انجام نشد. لطفاً دوباره تلاش کنید.');
+      if (!(err instanceof Error && (err.message === 'CANCELLED' || err.message === 'CANCELLED_BY_USER'))) {
+        setCompFormError('ثبت یادآور انجام نشد. لطفاً دوباره تلاش کنید.');
       }
     } finally {
       saveLockRef.current = false;
@@ -513,47 +529,62 @@ export const ClinicComplianceTab: React.FC<{
   const handleRenew = async (item: ClinicComplianceItem) => {
     const months = item.repeatMonths || 12;
     const nextDue = addJalaliMonths(item.dueDateKey >= today ? item.dueDateKey : today, months);
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        complianceItems: items.map((x) =>
-          x.id === item.id ? { ...x, dueDateKey: nextDue } : x
-        ),
-      },
-    });
-    triggerHaptic('success');
-    onFeedback(`موعد «${item.title}» تا ${formatJalaliDisplay(nextDue)} تمدید شد.`);
+    try {
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          complianceItems: items.map((x) =>
+            x.id === item.id ? { ...x, dueDateKey: nextDue } : x
+          ),
+        },
+      });
+      triggerHaptic('success');
+      onFeedback(`موعد «${item.title}» تا ${formatJalaliDisplay(nextDue)} تمدید شد.`);
+    } catch (err) {
+      if (!(err instanceof Error && (err.message === 'CANCELLED' || err.message === 'CANCELLED_BY_USER'))) {
+        onFeedback('تمدید موعد انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    }
   };
 
   const handleDelete = async (id: string) => {
-    await updateClinicCatalogs({
-      reminderPrefs: {
-        ...reminderPrefs,
-        complianceItems: items.filter((x) => x.id !== id),
-      },
-    });
-    triggerHaptic('light');
-    onFeedback('مورد حذف شد.');
+    try {
+      await updateClinicCatalogs({
+        reminderPrefs: {
+          ...reminderPrefs,
+          complianceItems: items.filter((x) => x.id !== id),
+        },
+      });
+      triggerHaptic('light');
+      onFeedback('مورد حذف شد.');
+    } catch (err) {
+      if (!(err instanceof Error && (err.message === 'CANCELLED' || err.message === 'CANCELLED_BY_USER'))) {
+        onFeedback('حذف مورد انجام نشد. لطفاً دوباره تلاش کنید.');
+      }
+    }
   };
 
   return (
     <div className="space-y-2.5">
-      <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between gap-2">
+      <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-sm font-black text-slate-900">مجوزها، بیمه و سرویس تجهیزات</h3>
-            <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+            <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">مجوزها، بیمه و سرویس تجهیزات</h3>
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
               {toPersianDigits(items.length)} مورد فعال
             </span>
           </div>
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
-          className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black flex items-center gap-1"
+          onClick={() => {
+            setCompFormError('');
+            setModalOpen(true);
+          }}
+          className="min-h-[44px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1"
         >
           <Plus className="w-3.5 h-3.5" />
           افزودن
@@ -561,7 +592,7 @@ export const ClinicComplianceTab: React.FC<{
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-6 text-center text-xs font-bold text-slate-400">
+        <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-6 text-center text-xs font-bold text-slate-400 dark:text-slate-500">
           موردی برای مجوز یا سرویس تجهیزات ثبت نشده است
         </div>
       ) : (
@@ -572,21 +603,21 @@ export const ClinicComplianceTab: React.FC<{
           return (
             <div
               key={item.id}
-              className={`rounded-[22px] bg-white/95 border p-3.5 space-y-2.5 ${
+              className={`rounded-[22px] bg-white/95 dark:bg-slate-900/95 border p-3.5 space-y-2.5 ${
                 isOverdue
-                  ? 'border-rose-300'
+                  ? 'border-rose-300 dark:border-rose-800/80'
                   : isSoon
-                  ? 'border-amber-300'
-                  : 'border-slate-200/80'
+                  ? 'border-amber-300 dark:border-amber-700/80'
+                  : 'border-slate-200/80 dark:border-slate-700/80'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-black">
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-black">
                     {COMPLIANCE_CATEGORY_LABELS[item.category]}
                   </span>
-                  <h4 className="text-sm font-black text-slate-900 mt-1 truncate">{item.title}</h4>
-                  <p className="text-[11px] font-bold text-slate-500 tabular-nums mt-0.5">
+                  <h4 className="text-sm font-black text-slate-900 dark:text-slate-100 mt-1 truncate">{item.title}</h4>
+                  <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
                     سررسید: {formatJalaliDisplay(item.dueDateKey)}
                     {item.provider ? ` · ${item.provider}` : ''}
                   </p>
@@ -594,10 +625,10 @@ export const ClinicComplianceTab: React.FC<{
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
                     isOverdue
-                      ? 'bg-rose-100 text-rose-700'
+                      ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200'
                       : isSoon
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-emerald-50 text-emerald-700'
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200'
+                      : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
                   }`}
                 >
                   {isOverdue
@@ -612,7 +643,7 @@ export const ClinicComplianceTab: React.FC<{
                 <button
                   type="button"
                   onClick={() => void handleRenew(item)}
-                  className="flex-1 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black flex items-center justify-center gap-1"
+                  className="flex-1 min-h-[44px] py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 text-xs font-black flex items-center justify-center gap-1"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   تمدید ({toPersianDigits(item.repeatMonths || 12)} ماه)
@@ -621,10 +652,10 @@ export const ClinicComplianceTab: React.FC<{
                   <button
                     type="button"
                     onClick={() => void handleDelete(item.id)}
-                    className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0"
+                    className="min-w-[44px] min-h-[44px] rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200/70 dark:border-rose-800/60 flex items-center justify-center shrink-0"
                     aria-label="حذف"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 )}
               </div>
@@ -635,25 +666,48 @@ export const ClinicComplianceTab: React.FC<{
 
       <GlassBottomSheet
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setCompFormError('');
+          setModalOpen(false);
+        }}
         confirmOnClose={Boolean(title.trim() || provider.trim())}
         confirmCloseMessage="اطلاعات یادآور هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
         title="ثبت مجوز / بیمه / سرویس دستگاه"
         accentHex="#4F46E5"
         icon={<ShieldCheck className="w-5 h-5" />}
         footer={
-          <button
-            type="submit"
-            form="add-compliance-form"
-            className="w-full py-3 rounded-2xl bg-indigo-600 text-white text-sm font-black shadow-md"
-          >
-            ذخیره یادآور
-          </button>
+          <div className="space-y-1.5 w-full">
+            {!title.trim() && (
+              <p
+                role="status"
+                className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-3 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200 text-center"
+              >
+                برای ذخیره تکمیل کنید: عنوان مجوز یا سرویس
+              </p>
+            )}
+            <button
+              type="submit"
+              form="add-compliance-form"
+              disabled={!title.trim()}
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-black shadow-md"
+            >
+              ذخیره یادآور
+            </button>
+          </div>
         }
       >
         <form id="add-compliance-form" onSubmit={handleSave} className="space-y-3">
+          {compFormError && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-200"
+            >
+              {compFormError}
+            </div>
+          )}
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">دسته‌بندی</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">دسته‌بندی</label>
             <RadioSelectField
               title="دسته‌بندی"
               stackLevel={2}
@@ -663,27 +717,32 @@ export const ClinicComplianceTab: React.FC<{
                 value: k,
                 label: COMPLIANCE_CATEGORY_LABELS[k],
               }))}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+              className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">عنوان</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+              عنوان <span className="text-rose-500 font-black">*</span>
+            </label>
             <input
               type="text"
               required
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setCompFormError('');
+              }}
               placeholder="مثال: تمدید بیمه مسئولیت دکتر / سرویس اتوکلاو"
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+              className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3.5 py-2.5 text-sm font-bold focus:outline-none focus:border-indigo-500"
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ سررسید</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تاریخ سررسید</label>
               <JalaliDatePicker value={dueDateKey} onChange={setDueDateKey} />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">دوره تمدید (ماه)</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">دوره تمدید (ماه)</label>
               <RadioSelectField
                 title="دوره تمدید"
                 stackLevel={2}
@@ -695,11 +754,11 @@ export const ClinicComplianceTab: React.FC<{
                   { value: '12', label: 'سالانه (۱۲ ماه)' },
                   { value: '24', label: 'هر ۲ سال' },
                 ]}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+                className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">هشدار (روز قبل)</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">هشدار (روز قبل)</label>
               <input
                 type="text"
                 inputMode="numeric"
@@ -708,17 +767,17 @@ export const ClinicComplianceTab: React.FC<{
                   const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                   setReminderDaysBefore(d ? Math.max(1, Math.min(90, Number(d))) : 1);
                 }}
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
+                className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums focus:outline-none focus:border-indigo-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">شرکت / مرجع</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">شرکت / مرجع</label>
               <input
                 type="text"
                 value={provider}
                 onChange={(e) => setProvider(e.target.value)}
                 placeholder="اختیاری"
-                className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2.5 text-xs font-bold focus:outline-none focus:border-indigo-500"
               />
             </div>
           </div>
@@ -739,6 +798,7 @@ export const ReminderFollowupLogModal: React.FC<{
   const [outcome, setOutcome] = useState<ReminderCallOutcome>('no_answer');
   const [note, setNote] = useState('');
   const [snoozeDays, setSnoozeDays] = useState<number>(0);
+  const [logError, setLogError] = useState('');
 
   const history: ReminderFollowupLog[] = target
     ? reminderPrefs.reminderFollowups?.[target.id] ?? []
@@ -749,6 +809,7 @@ export const ReminderFollowupLogModal: React.FC<{
   const handleSaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!target || logLockRef.current) return;
+    setLogError('');
     const entry: ReminderFollowupLog = {
       id: securePrefixedId('flog', 10),
       dateKey: getTodayJalaliKey(),
@@ -776,12 +837,13 @@ export const ReminderFollowupLogModal: React.FC<{
       }
       setNote('');
       setSnoozeDays(0);
+      setLogError('');
       triggerHaptic('success');
       onFeedback(`نتیجه تماس (${CALL_OUTCOME_LABELS[outcome]}) ثبت شد.`);
       onClose();
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        onFeedback('ثبت نتیجه پیگیری انجام نشد.');
+      if (!(err instanceof Error && (err.message === 'CANCELLED' || err.message === 'CANCELLED_BY_USER'))) {
+        setLogError('ثبت نتیجه پیگیری انجام نشد. لطفاً دوباره تلاش کنید.');
       }
     } finally {
       logLockRef.current = false;
@@ -791,7 +853,10 @@ export const ReminderFollowupLogModal: React.FC<{
   return (
     <GlassBottomSheet
       open={Boolean(target)}
-      onClose={onClose}
+      onClose={() => {
+        setLogError('');
+        onClose();
+      }}
       confirmOnClose={Boolean(note.trim())}
       confirmCloseMessage="یادداشت تماس هنوز ذخیره نشده است. می‌خواهید ببندید؟"
       title="ثبت نتیجه پیگیری / تماس"
@@ -802,13 +867,22 @@ export const ReminderFollowupLogModal: React.FC<{
         <button
           type="submit"
           form="reminder-followup-log-form"
-          className="w-full py-3 rounded-2xl bg-sky-600 text-white text-sm font-black shadow-md"
+          className="w-full min-h-[44px] py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-black shadow-md"
         >
           ذخیره نتیجه پیگیری
         </button>
       }
     >
       <form id="reminder-followup-log-form" onSubmit={handleSaveLog} className="space-y-3">
+        {logError && (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-200"
+          >
+            {logError}
+          </div>
+        )}
         <ClinicalStepHeader
           step={1}
           title="نتیجه تماس با بیمار و یادداشت کوتاه"
@@ -817,7 +891,7 @@ export const ReminderFollowupLogModal: React.FC<{
         />
 
         <div>
-          <label className="block text-xs font-bold text-slate-600 mb-1">نتیجه تماس</label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">نتیجه تماس</label>
           <RadioSelectField
             title="نتیجه تماس"
             stackLevel={2}
@@ -827,18 +901,18 @@ export const ReminderFollowupLogModal: React.FC<{
               value: k,
               label: CALL_OUTCOME_LABELS[k],
             }))}
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-black text-slate-900"
+            className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-600 mb-1">یادداشت کوتاه</label>
+          <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">یادداشت کوتاه</label>
           <input
             type="text"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="مثال: قرار شد شنبه تسویه کند / ساعت ۵ تماس بگیریم"
-            className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-bold"
+            className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3.5 py-2.5 text-xs font-bold focus:outline-none focus:border-sky-500"
           />
         </div>
 
@@ -850,7 +924,7 @@ export const ReminderFollowupLogModal: React.FC<{
               hint="بستن یا تعویق"
               tone="emerald"
             />
-            <label className="block text-xs font-bold text-slate-600 mb-1">تعویق خودکار پس از ثبت</label>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تعویق خودکار پس از ثبت</label>
             <RadioSelectField
               title="تعویق خودکار"
               stackLevel={2}
@@ -862,27 +936,27 @@ export const ReminderFollowupLogModal: React.FC<{
                 { value: '3', label: 'تعویق ۳ روزه' },
                 { value: '7', label: 'تعویق ۱ هفته‌ای' },
               ]}
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-900"
+              className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
             />
           </div>
         )}
 
         {history.length > 0 && (
-          <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
-            <span className="text-[11px] font-black text-slate-500">سوابق پیگیری قبلی</span>
+          <div className="space-y-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-700/80">
+            <span className="text-[11px] font-black text-slate-500 dark:text-slate-400">سوابق پیگیری قبلی</span>
             {history.map((h) => (
               <div
                 key={h.id}
-                className="rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 text-[11px] space-y-0.5"
+                className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70 px-3 py-2 text-[11px] space-y-0.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-slate-800">{CALL_OUTCOME_LABELS[h.outcome]}</span>
-                  <span className="font-bold text-slate-400 tabular-nums">
+                  <span className="font-black text-slate-800 dark:text-slate-100">{CALL_OUTCOME_LABELS[h.outcome]}</span>
+                  <span className="font-bold text-slate-400 dark:text-slate-500 tabular-nums">
                     {formatJalaliDisplay(h.dateKey)} · {toPersianDigits(h.time)}
                   </span>
                 </div>
-                {h.note && <p className="font-bold text-slate-600">{h.note}</p>}
-                <p className="text-[11px] font-bold text-slate-400">ثبت: {h.staffName}</p>
+                {h.note && <p className="font-bold text-slate-600 dark:text-slate-300">{h.note}</p>}
+                <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500">ثبت: {h.staffName}</p>
               </div>
             ))}
           </div>

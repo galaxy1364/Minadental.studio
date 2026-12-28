@@ -19,12 +19,13 @@ import { useClinic } from '../context/ClinicContext';
 import { getFirebaseIdToken } from '../firebase';
 import { triggerHaptic } from '../utils/haptics';
 import { buildSmsHref, buildWhatsAppHref } from '../utils/iosCapabilities';
-import { buildTelHref } from '../utils/iranValidation';
+import { buildTelHref, isValidIranMobile } from '../utils/iranValidation';
 import {
   diffJalaliDays,
   formatJalaliDisplay,
   formatToman,
   getTodayJalaliKey,
+  toEnglishDigits,
   toPersianDigits,
 } from '../utils/jalali';
 
@@ -123,7 +124,7 @@ export const SmartSmsModal: React.FC<{
     );
   }, [target, patients]);
 
-  const phone = target?.patientPhone || resolvedPatient?.phone || '09120000000';
+  const initialPhone = (target?.patientPhone || resolvedPatient?.phone || '').trim();
   const patientId = target?.patientId || resolvedPatient?.id || '';
   const patientName = target?.patientName || resolvedPatient?.fullName || 'بیمار گرامی';
 
@@ -341,6 +342,7 @@ export const SmartSmsModal: React.FC<{
   ]);
 
   const [selectedId, setSelectedId] = useState<string>('');
+  const [phoneInput, setPhoneInput] = useState<string>(initialPhone);
   const [messageBody, setMessageBody] = useState<string>('');
   const [sentNotice, setSentNotice] = useState<{ text: string; tone: 'success' | 'warning' } | null>(null);
   const [sendingSms, setSendingSms] = useState(false);
@@ -348,27 +350,32 @@ export const SmartSmsModal: React.FC<{
   const templatesRef = useRef(templates);
   templatesRef.current = templates;
   const targetKey = target
-    ? `${patientId}|${patientName}|${phone}|${target.preferredContext ?? ''}`
+    ? `${patientId}|${patientName}|${initialPhone}|${target.preferredContext ?? ''}`
     : '';
 
   useEffect(() => {
     if (!targetKey) return;
+    setPhoneInput(initialPhone);
     const latestTemplates = templatesRef.current;
     if (latestTemplates.length > 0) {
       setSelectedId(latestTemplates[0].id);
       setMessageBody(latestTemplates[0].body);
       setSentNotice(null);
     }
-  }, [targetKey]);
+  }, [targetKey, initialPhone]);
 
   if (!target) return null;
 
+  const cleanPhone = toEnglishDigits(phoneInput).trim();
+  const phoneMissing = cleanPhone.length === 0;
+  const phoneValid = !phoneMissing && isValidIranMobile(cleanPhone);
+  const messageValid = messageBody.trim().length > 0;
   const selectedTemplate = templates.find((t) => t.id === selectedId) ?? templates[0];
 
   const recordSmsHistory = async (channelLabel: string) => {
     await upsertMessage({
       targetName: patientName,
-      targetPhone: phone,
+      targetPhone: cleanPhone,
       category:
         selectedId === 'financial_due' || selectedId === 'treatment_debt' ? 'reminder' : 'sms',
       title: `${channelLabel}: ${selectedTemplate?.title || patientName}`,
@@ -379,8 +386,17 @@ export const SmartSmsModal: React.FC<{
   };
 
   const handleSendPanelSms = async () => {
-    if (!phone) {
-      setSentNotice({ text: 'شماره موبایل برای این بیمار ثبت نشده است.', tone: 'warning' });
+    if (!phoneValid) {
+      setSentNotice({
+        text: phoneMissing
+          ? 'شماره موبایل برای این بیمار ثبت نشده است. لطفاً شماره معتبر وارد کنید.'
+          : 'شماره موبایل واردشده معتبر نیست (مثال: ۰۹۱۲۳۴۵۶۷۸۹).',
+        tone: 'warning',
+      });
+      return;
+    }
+    if (!messageValid) {
+      setSentNotice({ text: 'متن پیامک نمی‌تواند خالی باشد.', tone: 'warning' });
       return;
     }
     setSendingSms(true);
@@ -393,7 +409,7 @@ export const SmartSmsModal: React.FC<{
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ receptor: phone, message: messageBody }),
+        body: JSON.stringify({ receptor: cleanPhone, message: messageBody }),
       });
       const data = (await resp.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -422,8 +438,17 @@ export const SmartSmsModal: React.FC<{
   };
 
   const handleSendDirectLineSms = async () => {
-    if (!phone) {
-      setSentNotice({ text: 'شماره موبایل برای این بیمار ثبت نشده است.', tone: 'warning' });
+    if (!phoneValid) {
+      setSentNotice({
+        text: phoneMissing
+          ? 'شماره موبایل برای این بیمار ثبت نشده است. لطفاً شماره معتبر وارد کنید.'
+          : 'شماره موبایل واردشده معتبر نیست (مثال: ۰۹۱۲۳۴۵۶۷۸۹).',
+        tone: 'warning',
+      });
+      return;
+    }
+    if (!messageValid) {
+      setSentNotice({ text: 'متن پیامک نمی‌تواند خالی باشد.', tone: 'warning' });
       return;
     }
     triggerHaptic('success');
@@ -432,7 +457,7 @@ export const SmartSmsModal: React.FC<{
       text: 'پیام در سوابق ثبت و برنامه پیامک خط مستقیم گوشی باز شد ✓',
       tone: 'success',
     });
-    window.location.href = buildSmsHref(phone, messageBody);
+    window.location.href = buildSmsHref(cleanPhone, messageBody);
   };
 
   const modalNode = (
@@ -440,7 +465,7 @@ export const SmartSmsModal: React.FC<{
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="ارسال پیامک هوشمند به بیمار"
+        aria-label="ارسال پیامک به بیمار"
         className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-3 sm:p-4"
       >
         <motion.div
@@ -456,40 +481,83 @@ export const SmartSmsModal: React.FC<{
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 30, scale: 0.96 }}
           transition={{ type: 'spring', stiffness: 390, damping: 29 }}
-          className="relative z-10 w-full max-w-lg rounded-3xl bg-white p-5 shadow-2xl border border-violet-100 space-y-4 max-h-[88vh] overflow-y-auto"
+          className="relative z-10 w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-2xl border border-violet-100 dark:border-white/10 space-y-4 max-h-[88vh] overflow-y-auto"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <span className="text-[11px] font-extrabold text-violet-700">ارسال پیامک</span>
-              <h3 className="text-base font-black text-slate-900 truncate mt-0.5">
-                {patientName} · <bdi dir="ltr" className="tabular-nums text-xs text-slate-500">{toPersianDigits(phone)}</bdi>
+              <span className="text-[11px] font-extrabold text-violet-700 dark:text-violet-400">ارسال پیامک</span>
+              <h3 className="text-base font-black text-slate-900 dark:text-slate-100 truncate mt-0.5">
+                {patientName}
+                {cleanPhone ? (
+                  <>
+                    {' · '}
+                    <bdi dir="ltr" className="tabular-nums text-xs text-slate-500 dark:text-slate-400">
+                      {toPersianDigits(cleanPhone)}
+                    </bdi>
+                  </>
+                ) : null}
               </h3>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <a
-                href={buildTelHref(phone)}
-                onClick={() => triggerHaptic('light')}
-                className="w-9 h-9 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center"
-                title="تماس تلفنی"
-              >
-                <PhoneCall className="w-4 h-4" />
-              </a>
+              {phoneValid && (
+                <a
+                  href={buildTelHref(cleanPhone)}
+                  onClick={() => triggerHaptic('light')}
+                  className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 flex items-center justify-center"
+                  title="تماس تلفنی"
+                >
+                  <PhoneCall className="w-4 h-4" />
+                </a>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   triggerHaptic('light');
                   onClose();
                 }}
-                className="w-9 h-9 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center"
+                aria-label="بستن"
+                className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-slate-200 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
+          {/* Recipient Mobile Input */}
+          <div className="space-y-1">
+            <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-200">
+              شماره موبایل گیرنده *
+            </label>
+            <input
+              type="tel"
+              dir="ltr"
+              value={phoneInput}
+              onChange={(e) => {
+                setPhoneInput(e.target.value);
+                if (sentNotice) setSentNotice(null);
+              }}
+              placeholder="09123456789"
+              className={`w-full min-h-[44px] rounded-2xl border px-3.5 py-2 text-sm font-black tabular-nums text-left transition ${
+                phoneValid
+                  ? 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100'
+                  : 'border-amber-300 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 text-slate-900 dark:text-slate-100'
+              }`}
+            />
+            {!phoneValid && (
+              <p
+                role="alert"
+                className="text-[11px] font-bold text-amber-800 dark:text-amber-300"
+              >
+                {phoneMissing
+                  ? 'برای ارسال پیامک یا واتساپ، وارد کردن شماره موبایل معتبر الزامی است.'
+                  : 'شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.'}
+              </p>
+            )}
+          </div>
+
           {/* Condition-Based Pre-Determined Templates */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-extrabold text-slate-600">
+            <label className="block text-xs font-extrabold text-slate-600 dark:text-slate-300">
               انتخاب الگوی تشخیص داده‌شده برای این بیمار:
             </label>
             <div className="flex flex-wrap gap-1.5">
@@ -499,22 +567,22 @@ export const SmartSmsModal: React.FC<{
                   tpl.tone === 'red'
                     ? active
                       ? 'bg-red-600 text-white border-red-600'
-                      : 'bg-red-50 text-red-700 border-red-200'
+                      : 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800/60'
                     : tpl.tone === 'sky'
                     ? active
                       ? 'bg-sky-600 text-white border-sky-600'
-                      : 'bg-sky-50 text-sky-800 border-sky-200'
+                      : 'bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800/60'
                     : tpl.tone === 'teal'
                     ? active
                       ? 'bg-teal-600 text-white border-teal-600'
-                      : 'bg-teal-50 text-teal-800 border-teal-200'
+                      : 'bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-300 border-teal-200 dark:border-teal-800/60'
                     : tpl.tone === 'amber'
                     ? active
                       ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
                     : active
                     ? 'bg-violet-600 text-white border-violet-600'
-                    : 'bg-violet-50 text-violet-800 border-violet-200';
+                    : 'bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-300 border-violet-200 dark:border-violet-800/60';
 
                 return (
                   <button
@@ -525,7 +593,7 @@ export const SmartSmsModal: React.FC<{
                       setSelectedId(tpl.id);
                       setMessageBody(tpl.body);
                     }}
-                    className={`px-3 py-2 rounded-2xl border text-xs font-extrabold flex items-center gap-1.5 transition active:scale-95 ${toneClasses}`}
+                    className={`min-h-[38px] px-3 py-2 rounded-2xl border text-xs font-extrabold flex items-center gap-1.5 transition active:scale-95 ${toneClasses}`}
                   >
                     {tpl.icon}
                     <span>{tpl.badge}</span>
@@ -538,84 +606,102 @@ export const SmartSmsModal: React.FC<{
           {/* Editable Pre-Filled Message Text */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-extrabold text-slate-700">{selectedTemplate?.title}</span>
-              <span className="text-[11px] font-bold text-slate-400">قابل ویرایش پیش از ارسال</span>
+              <span className="font-extrabold text-slate-700 dark:text-slate-200">
+                {selectedTemplate?.title} *
+              </span>
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                قابل ویرایش پیش از ارسال
+              </span>
             </div>
             <textarea
               rows={5}
               value={messageBody}
               onChange={(e) => setMessageBody(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs sm:text-sm font-semibold text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-violet-300"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/5 p-3.5 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-violet-300 dark:focus:ring-violet-700"
             />
           </div>
 
           {sentNotice && (
             <div
+              role="alert"
               className={`rounded-2xl border px-3.5 py-2.5 text-xs font-bold flex items-center gap-1.5 ${
                 sentNotice.tone === 'warning'
-                  ? 'bg-amber-50 border-amber-200 text-amber-900'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-700/60 text-amber-900 dark:text-amber-200'
+                  : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-200'
               }`}
             >
               {sentNotice.tone === 'warning' ? (
-                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-400" />
               ) : (
-                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               )}
               <span>{sentNotice.text}</span>
             </div>
           )}
 
           {(() => {
-            const waHref = buildWhatsAppHref(phone, messageBody);
+            const waHref = phoneValid ? buildWhatsAppHref(cleanPhone, messageBody) : undefined;
+            const sendDisabled = !phoneValid || !messageValid;
             return (
               <div className="space-y-2">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={sendingSms}
+                    disabled={sendingSms || sendDisabled}
                     onClick={handleSendPanelSms}
-                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98 whitespace-nowrap"
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-violet-700 hover:bg-violet-800 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98 whitespace-nowrap"
                   >
                     <Send className="w-4 h-4 shrink-0" />
                     <span>{sendingSms ? 'در حال ارسال...' : 'ارسال با پنل پیامکی'}</span>
                   </button>
                   <button
                     type="button"
+                    disabled={sendDisabled}
                     onClick={handleSendDirectLineSms}
-                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98 whitespace-nowrap"
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-sky-700 hover:bg-sky-800 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98 whitespace-nowrap"
                   >
                     <Smartphone className="w-4 h-4 shrink-0" />
                     <span>ارسال با خط مستقیم گوشی</span>
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <a
-                    href={waHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => {
-                      triggerHaptic('success');
-                      void upsertMessage({
-                        targetName: patientName,
-                        targetPhone: phone,
-                        category: 'sms',
-                        title: `واتساپ: ${selectedTemplate?.title || patientName}`,
-                        body: messageBody,
-                        sentDateKey: todayKey,
-                        status: 'sent',
-                      });
-                      setSentNotice({ text: 'پیام در سوابق ثبت و واتساپ باز شد.', tone: 'success' });
-                    }}
-                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition whitespace-nowrap"
-                  >
-                    <MessageSquareText className="w-4 h-4 shrink-0" />
-                    <span>ارسال واتساپ</span>
-                  </a>
+                  {waHref ? (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        triggerHaptic('success');
+                        void upsertMessage({
+                          targetName: patientName,
+                          targetPhone: cleanPhone,
+                          category: 'sms',
+                          title: `واتساپ: ${selectedTemplate?.title || patientName}`,
+                          body: messageBody,
+                          sentDateKey: todayKey,
+                          status: 'sent',
+                        });
+                        setSentNotice({ text: 'پیام در سوابق ثبت و واتساپ باز شد.', tone: 'success' });
+                      }}
+                      className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition whitespace-nowrap"
+                    >
+                      <MessageSquareText className="w-4 h-4 shrink-0" />
+                      <span>ارسال واتساپ</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 text-xs font-black flex items-center justify-center gap-1.5 whitespace-nowrap cursor-not-allowed"
+                    >
+                      <MessageSquareText className="w-4 h-4 shrink-0" />
+                      <span>ارسال واتساپ</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={onClose}
-                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition whitespace-nowrap"
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-800 dark:text-slate-100 text-xs font-bold transition whitespace-nowrap"
                   >
                     بستن
                   </button>

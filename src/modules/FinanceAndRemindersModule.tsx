@@ -395,6 +395,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const [endorseRecipient, setEndorseRecipient] = useState('');
   const [endorseLabOrderId, setEndorseLabOrderId] = useState<string>('');
   const [expandedPlans, setExpandedPlans] = useState<Record<string, boolean>>({});
+  const [instPayMethod, setInstPayMethod] = useState<'pos' | 'transfer' | 'cash'>('pos');
 
   // New Custom Reminder Sheet State (starts unselected)
   const [remModalOpen, setRemModalOpen] = useState(false);
@@ -1026,9 +1027,31 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     }));
   }, [finKind, finInstTotal, netInstallmentPrincipal, finDueDate]);
 
+  const splitPaymentTotal = useMemo(
+    () => splitPosAmount + splitTransferAmount + splitCashAmount + splitCheckAmount,
+    [splitPosAmount, splitTransferAmount, splitCashAmount, splitCheckAmount]
+  );
+
   const liveFinValidationError = useMemo(() => {
+    const isSplitPayment = finKind === 'payment' && finSplitMode === 'split';
     if (finKind !== 'expense' && !finPatientId) {
       return 'انتخاب بیمار الزامی است.';
+    }
+    if (finKind !== 'expense' && !finDoctorName.trim()) {
+      return 'انتخاب پزشک معالج الزامی است.';
+    }
+    if (isSplitPayment) {
+      if (splitPaymentTotal <= 0) {
+        return 'در پرداخت ترکیبی، مبلغ حداقل یکی از روش‌ها باید بیشتر از صفر باشد.';
+      }
+      if (splitCheckAmount > 0 && (!splitCheckBank.trim() || !splitCheckNo.trim())) {
+        return 'برای بخش چک در پرداخت ترکیبی، نام بانک و شماره چک الزامی است.';
+      }
+      const cleanSplitSayadi = normalizeSayadiId(splitCheckSayadiId);
+      if (cleanSplitSayadi.length > 0 && !isValidSayadiIdFormat(cleanSplitSayadi)) {
+        return 'شناسه صیادی چک ترکیبی باید دقیقاً ۱۶ رقم معتبر باشد.';
+      }
+      return '';
     }
     if (!finTitle.trim()) {
       return 'وارد کردن عنوان سند الزامی است.';
@@ -1039,8 +1062,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     if ((finKind === 'check' || finKind === 'guarantee_check') && (!finBank.trim() || !finCheckNo.trim())) {
       return 'برای ثبت چک، وارد کردن نام بانک و شماره چک / صیاد الزامی است.';
     }
+    if (
+      (finKind === 'check' || finKind === 'guarantee_check') &&
+      normalizeSayadiId(finSayadiId).length > 0 &&
+      !isValidSayadiIdFormat(finSayadiId)
+    ) {
+      return 'شناسه صیادی در صورت ورود باید دقیقاً ۱۶ رقم معتبر باشد.';
+    }
     if (finKind === 'promissory_note' && (!finCheckNo.trim() || !finGuarantorName.trim())) {
       return 'برای ثبت سفته، وارد کردن شماره سفته و نام ضامن الزامی است.';
+    }
+    if (finKind === 'expense' && !finExpenseCategory) {
+      return 'انتخاب دسته‌بندی هزینه الزامی است.';
     }
     if (
       (finKind === 'payment' || finKind === 'expense') &&
@@ -1084,6 +1117,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       return '';
     }
     if (finKind === 'installment') {
+      if (netInstallmentPrincipal <= 0) {
+        return 'مانده خالص تقسیط (پس از کسر پیش‌پرداخت) باید بیشتر از صفر باشد؛ برای تسویه کامل سند را روی «دریافتی» بگذارید.';
+      }
       const checkRes = validateNewCommitmentAgainstGuarantee({
         coverage: selectedPatientCoverage,
         addedDebtOrInstallment: netInstallmentPrincipal,
@@ -1100,10 +1136,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   }, [
     finKind,
     finPatientId,
+    finDoctorName,
     finTitle,
     finBank,
     finCheckNo,
+    finSayadiId,
     finGuarantorName,
+    finExpenseCategory,
     selectedPatientCoverage,
     finBackedTotal,
     finAmount,
@@ -1112,6 +1151,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     finIsOnAccount,
     finPaymentMethod,
     finSplitMode,
+    splitPaymentTotal,
+    splitCheckAmount,
+    splitCheckBank,
+    splitCheckNo,
+    splitCheckSayadiId,
     finDueDate,
     financials,
     replacingCheckId,
@@ -1728,7 +1772,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             issueDateKey: today,
             dueDateKey: today,
             status: 'paid',
-            paymentMethod: 'card',
+            paymentMethod: 'pos',
             bankName: '',
             checkNumber: '',
             isOnAccount: finIsOnAccount || undefined,
@@ -1965,19 +2009,63 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     }
   };
 
-  const handlePayOneInstallment = async (f: FinancialItem) => {
+  const handlePayOneInstallment = async (
+    f: FinancialItem,
+    methodOverride?: 'pos' | 'transfer' | 'cash'
+  ) => {
     if (installmentPayLockRef.current) return;
     if (f.status === 'paid') {
       setErrorFeedback('این قسط قبلاً تسویه شده است.');
       return;
     }
+    const payMethod = methodOverride || instPayMethod || 'pos';
     installmentPayLockRef.current = true;
     try {
       if (f.installmentPlanId) {
+        await upsertFinancial({
+          ...f,
+          installmentPaidCount: 1,
+          status: 'paid',
+        });
+        const createdPay = await upsertFinancial(
+          {
+            patientId: f.patientId,
+            patientName: f.patientName,
+            doctorName: f.doctorName || defaultDoctorNameForStaff,
+            toothPalmer: f.toothPalmer || '',
+            kind: 'payment',
+            title: `پرداخت ${f.title}`,
+            amount: f.amount,
+            issueDateKey: today,
+            dueDateKey: today,
+            status: 'paid',
+            paymentMethod: payMethod,
+            bankName: '',
+            checkNumber: '',
+            reminderDaysBefore: 0,
+            notes: `وصول قسط سررسید ${formatJalaliDisplay(f.dueDateKey)} (${PAYMENT_METHOD_LABELS[payMethod]})`,
+          },
+          { skipConfirmation: true }
+        );
+        await syncClearedFinancialToImplant(f, f.amount, createdPay.id);
+        setFeedback(`${f.title} برای ${f.patientName} (${PAYMENT_METHOD_LABELS[payMethod]}) تسویه و در درآمد و پرونده همگام‌سازی شد.`);
+        return;
+      }
+
+      const totalCount = Math.max(1, f.installmentTotalCount ?? 1);
+      const paidCount = Math.min(totalCount, f.installmentPaidCount ?? 0);
+      const remBefore = getInstallmentRemainingAmount(f);
+      const nextPaid = Math.min(totalCount, paidCount + 1);
+      const stepAmount = Math.min(
+        remBefore,
+        f.installmentAmountEach ?? Math.round(remBefore / Math.max(1, totalCount - paidCount))
+      );
+      const isCompleted = nextPaid >= totalCount || remBefore - stepAmount <= 0;
       await upsertFinancial({
         ...f,
-        installmentPaidCount: 1,
-        status: 'paid',
+        installmentTotalCount: totalCount,
+        installmentPaidCount: nextPaid,
+        status: isCompleted ? 'paid' : 'pending',
       });
       const createdPay = await upsertFinancial(
         {
@@ -1986,60 +2074,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           doctorName: f.doctorName || defaultDoctorNameForStaff,
           toothPalmer: f.toothPalmer || '',
           kind: 'payment',
-          title: `پرداخت ${f.title}`,
-          amount: f.amount,
+          title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} (${f.title})`,
+          amount: stepAmount,
           issueDateKey: today,
           dueDateKey: today,
           status: 'paid',
-          paymentMethod: 'card',
+          paymentMethod: payMethod,
           bankName: '',
           checkNumber: '',
           reminderDaysBefore: 0,
-          notes: `وصول قسط سررسید ${formatJalaliDisplay(f.dueDateKey)}`,
+          notes: `وصول قسط ${f.title} (${PAYMENT_METHOD_LABELS[payMethod]})`,
         },
         { skipConfirmation: true }
       );
-      await syncClearedFinancialToImplant(f, f.amount, createdPay.id);
-      setFeedback(`${f.title} برای ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`);
-      return;
-    }
-
-    const totalCount = Math.max(1, f.installmentTotalCount ?? 1);
-    const paidCount = Math.min(totalCount, f.installmentPaidCount ?? 0);
-    const remBefore = getInstallmentRemainingAmount(f);
-    const nextPaid = Math.min(totalCount, paidCount + 1);
-    const stepAmount = Math.min(
-      remBefore,
-      f.installmentAmountEach ?? Math.round(remBefore / Math.max(1, totalCount - paidCount))
-    );
-    const isCompleted = nextPaid >= totalCount || remBefore - stepAmount <= 0;
-    await upsertFinancial({
-      ...f,
-      installmentTotalCount: totalCount,
-      installmentPaidCount: nextPaid,
-      status: isCompleted ? 'paid' : 'pending',
-    });
-    const createdPay = await upsertFinancial(
-      {
-        patientId: f.patientId,
-        patientName: f.patientName,
-        doctorName: f.doctorName || defaultDoctorNameForStaff,
-        toothPalmer: f.toothPalmer || '',
-        kind: 'payment',
-        title: `پرداخت قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} (${f.title})`,
-        amount: stepAmount,
-        issueDateKey: today,
-        dueDateKey: today,
-        status: 'paid',
-        paymentMethod: 'card',
-        bankName: '',
-        checkNumber: '',
-        reminderDaysBefore: 0,
-        notes: `وصول قسط ${f.title}`,
-      },
-      { skipConfirmation: true }
-    );
-    await syncClearedFinancialToImplant(f, stepAmount, createdPay.id);
+      await syncClearedFinancialToImplant(f, stepAmount, createdPay.id);
     setFeedback(
       isCompleted
         ? `تمام اقساط ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`
@@ -2761,7 +2809,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           <div className="space-y-3">
             {/* Hero Summary Banner */}
             <div
-              className={`rounded-[24px] bg-white/95 border border-slate-200/80 border-t-4 p-4 flex items-center justify-between gap-3 shadow-[0_4px_16px_rgba(15,23,42,0.04)] ${
+              className={`rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 border-t-4 p-4 flex items-center justify-between gap-3 shadow-[0_4px_16px_rgba(15,23,42,0.04)] ${
                 activeChip === 'installments'
                   ? 'border-t-emerald-500'
                   : activeChip === 'promissory'
@@ -2772,7 +2820,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               }`}
             >
               <div>
-                <span className="text-xs font-bold text-slate-500">
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                   {activeChip === 'installments'
                     ? 'مانده اقساط'
                     : activeChip === 'promissory'
@@ -2784,28 +2832,28 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <p
                   className={`text-xl font-black tabular-nums mt-0.5 ${
                     activeChip === 'installments'
-                      ? 'text-emerald-600'
+                      ? 'text-emerald-600 dark:text-emerald-400'
                       : activeChip === 'promissory'
-                      ? 'text-violet-600'
+                      ? 'text-violet-600 dark:text-violet-400'
                       : activeChip === 'guarantee'
-                      ? 'text-indigo-600'
-                      : 'text-amber-600'
+                      ? 'text-indigo-600 dark:text-indigo-400'
+                      : 'text-amber-600 dark:text-amber-400'
                   }`}
                 >
                   {shortToman(activeKindSummary.remaining)}
                 </p>
                 {activeChip === 'guarantee' && activeKindSummary.remaining > 0 && (
-                  <p className="text-[11px] font-extrabold text-cyan-700 mt-0.5 tabular-nums">
+                  <p className="text-[11px] font-extrabold text-cyan-700 dark:text-cyan-400 mt-0.5 tabular-nums">
                     سقف پوشش: {shortToman(maxWorkCeilingForGuarantee(activeKindSummary.remaining))}
                   </p>
                 )}
               </div>
               <div className="text-left text-[11px] font-bold space-y-1 tabular-nums">
-                <span className="block text-slate-500">
+                <span className="block text-slate-500 dark:text-slate-400">
                   تعداد: {toPersianDigits(activeKindSummary.count)}
                 </span>
                 {activeKindSummary.overdueCount > 0 && (
-                  <span className="inline-flex items-center gap-1 text-rose-600 font-black">
+                  <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-black">
                     <AlertTriangle className="w-3.5 h-3.5" />
                     {toPersianDigits(activeKindSummary.overdueCount)} معوق
                   </span>
@@ -2865,9 +2913,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             )}
 
             {/* Section Header + Monthly/Card Switch + Circular + */}
-            <div className="flex items-center justify-between gap-2 px-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-black text-slate-700 whitespace-nowrap">
+            <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <span className="text-xs font-black text-slate-700 dark:text-slate-200 whitespace-nowrap">
                   {activeChip === 'installments'
                     ? 'اقساط'
                     : activeChip === 'promissory'
@@ -2903,6 +2951,37 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     >
                       کارتی
                     </button>
+                  </div>
+                )}
+                {activeChip === 'installments' && canManageFinance && (
+                  <div
+                    className="inline-flex items-center rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/60 p-0.5 text-[10.5px] font-black"
+                    role="group"
+                    aria-label="روش پرداخت اقساط"
+                  >
+                    {(
+                      [
+                        { id: 'pos', label: 'کارتخوان' },
+                        { id: 'transfer', label: 'کارت‌به‌کارت' },
+                        { id: 'cash', label: 'نقدی' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('selection');
+                          setInstPayMethod(m.id);
+                        }}
+                        className={`px-2 py-1 rounded-lg transition whitespace-nowrap ${
+                          instPayMethod === m.id
+                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            : 'text-emerald-800 dark:text-emerald-300'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
                   </div>
                 )}
                 {activeChip === 'checks' && (
@@ -2944,7 +3023,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <button
                   type="button"
                   onClick={() => openNewFinancialSheet()}
-                  className={`w-9 h-9 rounded-full text-white flex items-center justify-center shadow-xs ${
+                  className={`w-10 h-10 rounded-full text-white flex items-center justify-center shadow-xs ${
                     activeChip === 'installments'
                       ? 'bg-green-600'
                       : activeChip === 'promissory'
@@ -3036,17 +3115,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 items={groupedInstallmentPlans}
                 pageSize={30}
                 emptyState={
-                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                    <div className="w-12 h-12 rounded-2xl bg-violet-50 text-violet-600 flex items-center justify-center mx-auto">
+                  <div className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300 flex items-center justify-center mx-auto">
                       <Repeat className="w-6 h-6" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-black text-slate-800">
+                      <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                         {searchQuery.trim()
                           ? 'طرح اقساطی با این جستجو یافت نشد'
                           : 'هنوز طرح اقساطی ثبت نشده است'}
                       </p>
-                      <p className="text-xs font-bold text-slate-500">
+                      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                         با ثبت طرح اقساط، سررسید ماهانه و یادآور پیامکی بیمار خودکار زمان‌بندی می‌شود.
                       </p>
                     </div>
@@ -3055,7 +3134,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                         >
                           پاک کردن جستجو
                         </button>
@@ -3064,7 +3143,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => openNewFinancialSheet('installment')}
-                          className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>ثبت طرح اقساط</span>
@@ -3203,8 +3282,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           }
                         />
                         {cov.isExceeded && (
-                          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-800 flex items-center gap-1.5">
-                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                          <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
+                            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                             <span>
                               هشدار سقف چک ضمانت: بدهی ({shortToman(cov.activeCommitment)}) از سقف پوشش ({shortToman(cov.maxCoveredPrincipal)}) بیشتر است.
                             </span>
@@ -3212,26 +3291,26 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         )}
 
                         {/* Plan Totals & Progress */}
-                        <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 p-2.5 space-y-1.5 text-[11px] font-bold tabular-nums">
+                        <div className="rounded-xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 p-2.5 space-y-1.5 text-[11px] font-bold tabular-nums">
                           <div className="flex items-center justify-between">
-                            <span className="text-slate-500">مبلغ کل طرح</span>
-                            <span className="font-black text-slate-900">{shortToman(grp.totalAmount)}</span>
+                            <span className="text-slate-500 dark:text-slate-400">مبلغ کل طرح</span>
+                            <span className="font-black text-slate-900 dark:text-slate-100">{shortToman(grp.totalAmount)}</span>
                           </div>
                           <div className="flex items-center justify-between">
-                            <span className="text-slate-500">
+                            <span className="text-slate-500 dark:text-slate-400">
                               دریافتی ({toPersianDigits(grp.paidSteps)} از {toPersianDigits(grp.totalSteps)} قسط)
                             </span>
-                            <span className="font-black text-emerald-700">{shortToman(grp.paidAmount)}</span>
+                            <span className="font-black text-emerald-700 dark:text-emerald-400">{shortToman(grp.paidAmount)}</span>
                           </div>
                           {nextInst && (
                             <div className="flex items-center justify-between">
-                              <span className="text-slate-500">قسط بعدی · {formatJalaliDisplay(nextInst.dueDateKey)}</span>
-                              <span className={`font-black ${nextInst.dueDateKey < today ? 'text-rose-600' : 'text-amber-700'}`}>
+                              <span className="text-slate-500 dark:text-slate-400">قسط بعدی · {formatJalaliDisplay(nextInst.dueDateKey)}</span>
+                              <span className={`font-black ${nextInst.dueDateKey < today ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}`}>
                                 {shortToman(nextInst.amount)}
                               </span>
                             </div>
                           )}
-                          <div className="h-1.5 rounded-full bg-slate-200/80 overflow-hidden pt-0">
+                          <div className="h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden pt-0">
                             <div
                               className="h-full rounded-full bg-emerald-500 transition-all"
                               style={{ width: `${pct}%` }}
@@ -3248,24 +3327,24 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               return (
                                 <div
                                   key={step.id}
-                                  className="rounded-xl bg-slate-50/90 border border-slate-200/70 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                                  className="rounded-xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
                                 >
                                   <div className="min-w-0">
-                                    <span className="font-black text-slate-800 block truncate">
+                                    <span className="font-black text-slate-800 dark:text-slate-100 block truncate">
                                       قسط {toPersianDigits(sIdx + 1)} · {formatJalaliDisplay(step.dueDateKey)}
                                     </span>
-                                    <span className="font-bold text-slate-500 tabular-nums">
+                                    <span className="font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                                       {shortToman(step.amount)}
                                     </span>
                                   </div>
                                   {stepDone ? (
-                                    <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-700 font-black shrink-0">
+                                    <span className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-black shrink-0">
                                       پرداخت شد
                                     </span>
                                   ) : (
                                     <div className="flex items-center gap-1.5 shrink-0">
                                       {stepOverdue && (
-                                        <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-700 font-black">
+                                        <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 font-black">
                                           معوق
                                         </span>
                                       )}
@@ -3276,9 +3355,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                             triggerHaptic('success');
                                             void handlePayOneInstallment(step);
                                           }}
-                                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black"
+                                          className="min-h-[34px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black"
                                         >
-                                          پرداخت
+                                          پرداخت ({PAYMENT_METHOD_LABELS[instPayMethod]})
                                         </button>
                                       )}
                                     </div>
@@ -3296,11 +3375,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               )
             ) : activeChip === 'checks' && checkViewMode === 'monthly' ? (
               groupedChecksByMonth.length === 0 ? (
-                <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                <div className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
                     <FileCheck2 className="w-6 h-6" />
                   </div>
-                  <p className="text-sm font-black text-slate-800">
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                     {searchQuery.trim() || checkStatusFilter !== 'all'
                       ? 'چکی با این فیلتر یافت نشد'
                       : 'هنوز چکی ثبت نشده است'}
@@ -3313,7 +3392,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           setSearchQuery('');
                           setCheckStatusFilter('all');
                         }}
-                        className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-black"
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-black"
                       >
                         نمایش همه
                       </button>
@@ -3322,7 +3401,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       <button
                         type="button"
                         onClick={() => openNewFinancialSheet('check')}
-                        className="px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-black flex items-center gap-1.5"
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-500 text-white text-xs font-black flex items-center gap-1.5"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>ثبت چک</span>
@@ -3679,12 +3758,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 items={filteredFinancials}
                 pageSize={30}
                 emptyState={
-                  <div className="rounded-[24px] bg-white/95 border border-slate-200/80 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
-                    <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+                  <div className="rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-white/10 shadow-[0_3px_14px_rgba(15,23,42,0.04)] p-6 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
                       <FileCheck2 className="w-6 h-6" />
                     </div>
                     <div className="space-y-1">
-                      <p className="text-sm font-black text-slate-800">
+                      <p className="text-sm font-black text-slate-800 dark:text-slate-100">
                         {searchQuery.trim()
                           ? 'سندی با این مشخصات یافت نشد'
                           : activeChip === 'guarantee'
@@ -3693,7 +3772,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           ? 'هنوز سفته‌ای ثبت نشده است'
                           : 'هنوز چک صیادی ثبت نشده است'}
                       </p>
-                      <p className="text-xs font-bold text-slate-500">
+                      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                         اسناد دریافتی با سررسید شمسی و شناسه صیادی در این بخش پیگیری می‌شوند.
                       </p>
                     </div>
@@ -3702,7 +3781,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setCheckColorFilter('none')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                         >
                           پاک کردن فیلتر رنگ
                         </button>
@@ -3711,7 +3790,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => setSearchQuery('')}
-                          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black transition"
+                          className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-xs font-black transition"
                         >
                           پاک کردن جستجو
                         </button>
@@ -3720,7 +3799,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         <button
                           type="button"
                           onClick={() => openNewFinancialSheet()}
-                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>ثبت سند جدید</span>
@@ -4035,8 +4114,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           );
                         })()}
                         {f.kind === 'promissory_note' && f.guarantorName && (
-                          <div className="flex items-center gap-1.5 text-slate-600">
-                            <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                            <UserCheck className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" />
                             <span className="truncate">
                               ضامن: {f.guarantorName}
                               {f.guarantorPhone ? ` (${toPersianDigits(f.guarantorPhone)})` : ''}
@@ -4045,17 +4124,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         )}
 
                         {(isCheck || isGuarantee) && (
-                          <div className="rounded-xl bg-slate-50/90 border border-slate-200/70 px-3 py-2 space-y-1 tabular-nums">
+                          <div className="rounded-xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 px-3 py-2 space-y-1 tabular-nums">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-slate-500">شناسه صیادی</span>
-                              <strong className="text-slate-900">
+                              <span className="text-slate-500 dark:text-slate-400">شناسه صیادی</span>
+                              <strong className="text-slate-900 dark:text-slate-100">
                                 {f.sayadiId ? toPersianDigits(f.sayadiId) : 'ثبت‌نشده'}
                               </strong>
                             </div>
                             {f.endorsedTo && (
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-500">خرج‌شده به</span>
-                                <strong className="text-teal-700">
+                                <span className="text-slate-500 dark:text-slate-400">خرج‌شده به</span>
+                                <strong className="text-teal-700 dark:text-teal-300">
                                   {f.endorsedTo}
                                   {f.spentDateKey ? ` (${formatJalaliDisplay(f.spentDateKey)})` : ''}
                                 </strong>
@@ -4063,30 +4142,30 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             )}
                             {f.depositedBank && (
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-500">واگذاری بانکی</span>
-                                <strong className="text-slate-800">{f.depositedBank}</strong>
+                                <span className="text-slate-500 dark:text-slate-400">واگذاری بانکی</span>
+                                <strong className="text-slate-800 dark:text-slate-200">{f.depositedBank}</strong>
                               </div>
                             )}
                             {f.bounceReason && (
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-500">علت برگشت</span>
-                                <strong className="text-rose-600">{f.bounceReason}</strong>
+                                <span className="text-slate-500 dark:text-slate-400">علت برگشت</span>
+                                <strong className="text-rose-600 dark:text-rose-400">{f.bounceReason}</strong>
                               </div>
                             )}
                           </div>
                         )}
 
                         {isGuarantee && cov && (
-                          <div className="rounded-xl bg-indigo-50/70 border border-indigo-200/70 px-3 py-2 flex items-center justify-between gap-2 tabular-nums">
-                            <span className="text-slate-600">
-                              سقف پوشش ضمانت: <strong className="text-indigo-800">{shortToman(maxWorkCeilingForGuarantee(f.amount))}</strong>
+                          <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-950/50 border border-indigo-200/70 dark:border-indigo-800/70 px-3 py-2 flex items-center justify-between gap-2 tabular-nums">
+                            <span className="text-slate-600 dark:text-slate-300">
+                              سقف پوشش ضمانت: <strong className="text-indigo-800 dark:text-indigo-300">{shortToman(maxWorkCeilingForGuarantee(f.amount))}</strong>
                             </span>
                             {f.status === 'pending' && cov.isExceeded ? (
-                              <span className="text-rose-600 font-black">
+                              <span className="text-rose-600 dark:text-rose-400 font-black">
                                 کسری: {shortToman(cov.shortfallGuarantee)}
                               </span>
                             ) : f.status === 'pending' && cov.canReturnGuarantee ? (
-                              <span className="text-emerald-700 font-black">آماده عودت</span>
+                              <span className="text-emerald-700 dark:text-emerald-300 font-black">آماده عودت</span>
                             ) : null}
                           </div>
                         )}
@@ -4398,7 +4477,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           {/* Kind & Patient */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 نوع سند <span className="text-rose-500 font-black">*</span>
               </label>
               <RadioSelectField
@@ -4440,7 +4519,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
             {finKind !== 'expense' && (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   بیمار <span className="text-rose-500 font-black">*</span>
                 </label>
                 <RadioSelectField
@@ -4511,40 +4590,44 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             const pObj = patients.find((x) => x.id === finPatientId);
             if (!pObj) return null;
             const debtSummary = getPatientDebtInfo(pObj.id, pObj.fullName, pObj.phone);
+            const enteredPay =
+              finKind === 'payment' && finSplitMode === 'split' ? splitPaymentTotal : finAmount;
+            const isOverpay = finKind === 'payment' && enteredPay > debtSummary.totalDebt;
+            const overpayExtra = Math.max(0, enteredPay - debtSummary.totalDebt);
             return (
               <div className="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/90 dark:border-white/10 p-2.5 space-y-2">
                 <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
                   <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
-                    <span className="block text-[10px] font-bold text-slate-500">کل کارکرد</span>
+                    <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">کل کارکرد</span>
                     <span className="block text-[11px] font-black text-slate-900 dark:text-slate-100 mt-0.5 truncate">
                       {shortToman(debtSummary.totalCost)}
                     </span>
                   </div>
                   <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
-                    <span className="block text-[10px] font-bold text-slate-500">پرداخت‌شده</span>
-                    <span className="block text-[11px] font-black text-emerald-700 mt-0.5 truncate">
+                    <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
+                    <span className="block text-[11px] font-black text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
                       {shortToman(debtSummary.totalPaid)}
                     </span>
                   </div>
                   <div
                     className={`rounded-xl border px-2 py-1.5 ${
                       debtSummary.totalDebt > 0
-                        ? 'bg-rose-50 border-rose-200'
+                        ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70'
                         : debtSummary.creditBalance > 0
-                        ? 'bg-emerald-50 border-emerald-200'
-                        : 'bg-white border-slate-100'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70'
+                        : 'bg-white dark:bg-white/5 border-slate-100 dark:border-white/10'
                     }`}
                   >
-                    <span className="block text-[10px] font-bold text-slate-600">
+                    <span className="block text-[10px] font-bold text-slate-600 dark:text-slate-300">
                       {debtSummary.creditBalance > 0 ? 'اعتبار کیف‌پول' : 'مانده بدهی'}
                     </span>
                     <span
                       className={`block text-[11px] font-black mt-0.5 truncate ${
                         debtSummary.totalDebt > 0
-                          ? 'text-rose-700'
+                          ? 'text-rose-700 dark:text-rose-300'
                           : debtSummary.creditBalance > 0
-                          ? 'text-emerald-700'
-                          : 'text-slate-700'
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-slate-700 dark:text-slate-200'
                       }`}
                     >
                       {debtSummary.totalDebt > 0
@@ -4570,12 +4653,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         setFinTitle(`تسویه مانده حساب ${pObj.fullName}`);
                       }
                     }}
-                    className="w-full py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black transition active:scale-[0.99] tabular-nums"
+                    className="w-full min-h-[38px] py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black transition active:scale-[0.99] tabular-nums"
                   >
                     {finKind === 'guarantee_check'
                       ? `تنظیم ضمانت ۱۲۰٪ مانده (${formatToman(requiredGuaranteeForAmount(debtSummary.totalDebt))})`
                       : `پر کردن خودکار کل مانده بدهی (${formatToman(debtSummary.totalDebt)})`}
                   </button>
+                )}
+                {isOverpay && overpayExtra > 0 && (
+                  <p className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 px-2.5 py-1.5 text-[10.5px] font-black text-sky-800 dark:text-sky-300 tabular-nums">
+                    توجه: {shortToman(overpayExtra)} مازاد بدهی فعلی است و به‌عنوان بستانکاری (علی‌الحساب/کیف پول) بیمار ذخیره می‌شود.
+                  </p>
                 )}
               </div>
             );
@@ -4593,9 +4681,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
               .slice(0, 6);
             return (
-              <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-2.5 space-y-2">
+              <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-black text-emerald-900">
+                  <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200">
                     درمان مرتبط
                   </span>
                   {finTooth && <PalmerBadge code={finTooth} size="sm" />}
@@ -4605,7 +4693,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     {patTrts.map((t) => {
                       const det = formatTreatmentInvoiceDetail(t);
                       const isSel = finTooth === t.toothPalmer && finTitle.includes(t.title);
-                      const rem = Math.max(0, (t.finalPrice || 0) - (t.paidAmount || 0));
+                      const insShare = Math.min(t.finalPrice || 0, t.insuranceShare || 0);
+                      const rem = Math.max(0, (t.finalPrice || 0) - insShare - (t.paidAmount || 0));
                       return (
                         <button
                           key={t.id}
@@ -4619,7 +4708,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-extrabold transition ${
                             isSel
                               ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                              : 'bg-white text-slate-700 border-emerald-200 hover:bg-emerald-100/60'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-emerald-200 dark:border-emerald-700 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/50'
                           }`}
                         >
                           {t.toothPalmer ? `${formatPalmerUnicode(t.toothPalmer)} · ` : ''}
@@ -4792,42 +4881,42 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   )}
                 </div>
               ) : (
-                <div className="rounded-2xl bg-sky-50/70 border border-sky-200/80 p-3 space-y-2.5">
+                <div className="rounded-2xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 p-3 space-y-2.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ کارتخوان</label>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">مبلغ کارتخوان</label>
                       <TomanAmountInput
                         value={splitPosAmount}
                         onChange={setSplitPosAmount}
                         placeholder="۰"
-                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                        inputClassName="rounded-xl py-2 text-xs bg-white dark:bg-slate-900"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ کارت‌به‌کارت</label>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">مبلغ کارت‌به‌کارت</label>
                       <TomanAmountInput
                         value={splitTransferAmount}
                         onChange={setSplitTransferAmount}
                         placeholder="۰"
-                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                        inputClassName="rounded-xl py-2 text-xs bg-white dark:bg-slate-900"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ نقدی</label>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">مبلغ نقدی</label>
                       <TomanAmountInput
                         value={splitCashAmount}
                         onChange={setSplitCashAmount}
                         placeholder="۰"
-                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                        inputClassName="rounded-xl py-2 text-xs bg-white dark:bg-slate-900"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">مبلغ چک (اختیاری)</label>
+                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">مبلغ چک (اختیاری)</label>
                       <TomanAmountInput
                         value={splitCheckAmount}
                         onChange={setSplitCheckAmount}
                         placeholder="۰"
-                        inputClassName="rounded-xl py-2 text-xs bg-white"
+                        inputClassName="rounded-xl py-2 text-xs bg-white dark:bg-slate-900"
                       />
                     </div>
                   </div>
@@ -4860,14 +4949,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     </div>
                   )}
                   {splitCheckAmount > 0 && (
-                    <div className="space-y-2 pt-2 border-t border-sky-200/70">
+                    <div className="space-y-2 pt-2 border-t border-sky-200/70 dark:border-sky-800/60">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input
                           type="text"
                           value={splitCheckBank}
                           onChange={(e) => setSplitCheckBank(e.target.value)}
                           placeholder="نام بانک چک *"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold"
+                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold"
                         />
                         <input
                           type="text"
@@ -4876,20 +4965,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                           onChange={(e) => setSplitCheckNo(toEnglishDigits(e.target.value))}
                           dir={splitCheckNo ? 'ltr' : 'rtl'}
                           placeholder="شماره چک *"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold tabular-nums text-right"
+                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold tabular-nums text-right"
                         />
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <span className="text-[11px] font-bold text-slate-600">شناسه ۱۶ رقمی صیادی</span>
+                            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">شناسه ۱۶ رقمی صیادی</span>
                             <span
                               className={`text-[11px] font-bold tabular-nums ${
                                 splitCheckSayadiId && isValidSayadiIdFormat(splitCheckSayadiId)
-                                  ? 'text-emerald-600'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
                                   : splitCheckSayadiId
-                                  ? 'text-rose-600'
-                                  : 'text-slate-500'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-slate-500 dark:text-slate-400'
                               }`}
                             >
                               {toPersianDigits(normalizeSayadiId(splitCheckSayadiId).length)}/۱۶
@@ -4903,12 +4992,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             onChange={(e) => setSplitCheckSayadiId(normalizeSayadiId(e.target.value))}
                             dir={splitCheckSayadiId ? 'ltr' : 'rtl'}
                             placeholder="شناسه صیادی (اختیاری)"
-                            className={`w-full rounded-xl border bg-white px-3 py-2.5 text-xs font-bold tabular-nums text-right ${
+                            className={`w-full rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold tabular-nums text-right ${
                               splitCheckSayadiId && !isValidSayadiIdFormat(splitCheckSayadiId)
                                 ? 'border-rose-400'
                                 : splitCheckSayadiId && isValidSayadiIdFormat(splitCheckSayadiId)
                                 ? 'border-emerald-400'
-                                : 'border-slate-200'
+                                : 'border-slate-200 dark:border-white/10'
                             }`}
                           />
                         </div>
@@ -4916,12 +5005,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       </div>
                     </div>
                   )}
-                  <div className="flex items-center justify-between pt-1.5 border-t border-sky-200 text-xs tabular-nums">
-                    <span className="font-black text-slate-700">جمع پرداخت ترکیبی</span>
-                    <span className="font-black text-emerald-700">
-                      {shortToman(
-                        splitPosAmount + splitTransferAmount + splitCashAmount + splitCheckAmount
-                      )}
+                  <div className="flex items-center justify-between pt-1.5 border-t border-sky-200 dark:border-sky-800/60 text-xs tabular-nums">
+                    <span className="font-black text-slate-700 dark:text-slate-200">جمع پرداخت ترکیبی</span>
+                    <span className="font-black text-emerald-700 dark:text-emerald-400">
+                      {shortToman(splitPaymentTotal)}
                     </span>
                   </div>
                 </div>
@@ -4933,7 +5020,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                     دسته‌بندی هزینه <span className="text-rose-500 font-black">*</span>
                   </label>
                   <RadioSelectField
@@ -4959,7 +5046,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                     روش پرداخت <span className="text-rose-500 font-black">*</span>
                   </label>
                   <RadioSelectField
@@ -4985,7 +5072,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </div>
               {bankAccounts.length > 0 && (
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">از حساب / کارتخوان</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">از حساب / کارتخوان</label>
                   <RadioSelectField
                     title="انتخاب حساب / کارتخوان"
                     stackLevel={2}
@@ -5011,7 +5098,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                     شماره چک <span className="text-rose-500 font-black">*</span>
                   </label>
                   <input
@@ -5022,13 +5109,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     onChange={(e) => setFinCheckNo(toEnglishDigits(e.target.value))}
                     dir={finCheckNo ? 'ltr' : 'rtl'}
                     placeholder="شماره چک"
-                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
-                      finFormError && !finCheckNo.trim() ? 'border-rose-400' : 'border-slate-200'
+                    className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
+                      finFormError && !finCheckNo.trim() ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                     نام بانک <span className="text-rose-500 font-black">*</span>
                   </label>
                   <input
@@ -5037,8 +5124,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     value={finBank}
                     onChange={(e) => setFinBank(e.target.value)}
                     placeholder="نام بانک"
-                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                      finFormError && !finBank.trim() ? 'border-rose-400' : 'border-slate-200'
+                    className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold ${
+                      finFormError && !finBank.trim() ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                     }`}
                   />
                 </div>
@@ -5046,14 +5133,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-bold text-slate-600">شناسه صیادی</label>
+                    <label className="text-xs font-bold text-slate-600 dark:text-slate-300">شناسه صیادی</label>
                     <span
                       className={`text-[10px] font-black tabular-nums ${
                         finSayadiId && isValidSayadiIdFormat(finSayadiId)
-                          ? 'text-emerald-700'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : finSayadiId
-                          ? 'text-rose-600'
-                          : 'text-sky-700'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-sky-700 dark:text-sky-400'
                       }`}
                     >
                       {toPersianDigits(normalizeSayadiId(finSayadiId).length)}/۱۶
@@ -5067,17 +5154,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     onChange={(e) => setFinSayadiId(normalizeSayadiId(e.target.value))}
                     dir={finSayadiId ? 'ltr' : 'rtl'}
                     placeholder="۱۶ رقم صیاد"
-                    className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
+                    className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
                       finSayadiId && !isValidSayadiIdFormat(finSayadiId)
                         ? 'border-rose-400'
                         : finSayadiId && isValidSayadiIdFormat(finSayadiId)
                         ? 'border-emerald-400'
-                        : 'border-slate-200'
+                        : 'border-slate-200 dark:border-white/10'
                     }`}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">وضعیت صیاد</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">وضعیت صیاد</label>
                   <RadioSelectField
                     title="وضعیت صیاد"
                     stackLevel={2}
@@ -5120,7 +5207,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 const dup = dupSayadi || dupCheck;
                 if (!dup) return null;
                 return (
-                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-black text-rose-700 flex items-center gap-1.5">
+                  <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-black text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>
                       تکراری: این {dupSayadi ? 'شناسه صیادی' : 'شماره چک'} قبلاً برای «{dup.patientName}» ثبت شده است.
@@ -5145,7 +5232,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         }}
                         className={`w-6 h-6 rounded-full flex items-center justify-center transition ${
                           tag.id === 'none'
-                            ? 'border-2 border-slate-300 bg-white dark:bg-white/10'
+                            ? 'border-2 border-slate-300 dark:border-white/30 bg-white dark:bg-white/10'
                             : ''
                         } ${selected ? 'ring-2 ring-offset-2 ring-slate-700 dark:ring-white scale-110' : ''}`}
                         style={tag.id !== 'none' ? { backgroundColor: tag.hex } : undefined}
@@ -5162,7 +5249,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           {finKind === 'promissory_note' && (
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   شماره سفته <span className="text-rose-500 font-black">*</span>
                 </label>
                 <input
@@ -5173,13 +5260,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   onChange={(e) => setFinCheckNo(toEnglishDigits(e.target.value))}
                   dir={finCheckNo ? 'ltr' : 'rtl'}
                   placeholder="شماره سفته"
-                  className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
-                    finFormError && !finCheckNo.trim() ? 'border-rose-400' : 'border-slate-200'
+                  className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold text-right tabular-nums ${
+                    finFormError && !finCheckNo.trim() ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                   }`}
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                   نام ضامن <span className="text-rose-500 font-black">*</span>
                 </label>
                 <input
@@ -5188,8 +5275,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   value={finGuarantorName}
                   onChange={(e) => setFinGuarantorName(e.target.value)}
                   placeholder="نام ضامن"
-                  className={`w-full rounded-2xl border bg-slate-50 px-3 py-2.5 text-xs font-bold ${
-                    finFormError && !finGuarantorName.trim() ? 'border-rose-400' : 'border-slate-200'
+                  className={`w-full rounded-2xl border bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold ${
+                    finFormError && !finGuarantorName.trim() ? 'border-rose-400' : 'border-slate-200 dark:border-white/10'
                   }`}
                 />
               </div>
@@ -5203,66 +5290,81 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               title="مبلغ سند، شرح و تاریخ سررسید"
               tone="green"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-slate-600">
-                    مبلغ (تومان) <span className="text-rose-500 font-black">*</span>
-                  </label>
-                  {finKind !== 'expense' &&
-                    selectedPatientCoverage &&
-                    selectedPatientCoverage.unpaidTreatmentDebt > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (finKind === 'guarantee_check') {
-                            setFinBackedTotal(selectedPatientCoverage.unpaidTreatmentDebt);
-                            setFinAmount(
-                              requiredGuaranteeForAmount(selectedPatientCoverage.unpaidTreatmentDebt)
-                            );
-                          } else {
-                            setFinAmount(selectedPatientCoverage.unpaidTreatmentDebt);
-                          }
-                        }}
-                        className="text-[10px] font-black text-emerald-700"
-                      >
-                        مانده
-                      </button>
-                    )}
+            {!(finKind === 'payment' && finSplitMode === 'split') ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                      مبلغ (تومان) <span className="text-rose-500 font-black">*</span>
+                    </label>
+                    {finKind !== 'expense' &&
+                      selectedPatientCoverage &&
+                      selectedPatientCoverage.unpaidTreatmentDebt > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (finKind === 'guarantee_check') {
+                              setFinBackedTotal(selectedPatientCoverage.unpaidTreatmentDebt);
+                              setFinAmount(
+                                requiredGuaranteeForAmount(selectedPatientCoverage.unpaidTreatmentDebt)
+                              );
+                            } else {
+                              setFinAmount(selectedPatientCoverage.unpaidTreatmentDebt);
+                            }
+                          }}
+                          className="text-[10px] font-black text-emerald-700 dark:text-emerald-400"
+                        >
+                          مانده
+                        </button>
+                      )}
+                  </div>
+                  <TomanAmountInput
+                    value={finAmount}
+                    onChange={(v) => {
+                      setFinAmount(v);
+                      setFinFormError('');
+                    }}
+                    inputClassName={`rounded-2xl py-2.5 text-sm bg-slate-50 dark:bg-white/5 ${
+                      finFormError && finAmount <= 0 ? 'border-rose-400' : ''
+                    }`}
+                  />
                 </div>
-                <TomanAmountInput
-                  value={finAmount}
-                  onChange={(v) => {
-                    setFinAmount(v);
-                    setFinFormError('');
-                  }}
-                  inputClassName={`rounded-2xl py-2.5 text-sm bg-slate-50 ${
-                    finFormError && finAmount <= 0 ? 'border-rose-400' : ''
-                  }`}
-                />
-              </div>
 
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    عنوان <span className="text-rose-500 font-black">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={finTitle}
+                    onChange={(e) => setFinTitle(e.target.value)}
+                    placeholder="مثلاً پرداخت بابت روکش"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold"
+                  />
+                </div>
+              </div>
+            ) : (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">
-                  عنوان <span className="text-rose-500 font-black">*</span>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                  عنوان پرداخت ترکیبی
                 </label>
                 <input
                   type="text"
-                  required
                   value={finTitle}
                   onChange={(e) => setFinTitle(e.target.value)}
-                  placeholder="مثلاً پرداخت بابت روکش"
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold"
+                  placeholder="مثلاً پرداخت ترکیبی بابت درمان"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold"
                 />
               </div>
-            </div>
+            )}
           </div>
 
           {/* Guarantee 120% Compact Calculator */}
           {finKind === 'guarantee_check' && (
-            <div className="rounded-2xl bg-indigo-50/70 border border-indigo-200 px-3 py-2 flex items-center justify-between text-[11px] font-bold text-indigo-900 tabular-nums">
+            <div className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800/70 px-3 py-2 flex items-center justify-between text-[11px] font-bold text-indigo-900 dark:text-indigo-200 tabular-nums">
               <span>سقف پوشش ۱۲۰٪:</span>
-              <strong className="font-black text-indigo-700">
+              <strong className="font-black text-indigo-700 dark:text-indigo-300">
                 {shortToman(maxWorkCeilingForGuarantee(finAmount))}
               </strong>
             </div>
@@ -5273,7 +5375,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                     تعداد اقساط <span className="text-rose-500 font-black">*</span>
                   </label>
                   <input
@@ -5285,19 +5387,24 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
                       setFinInstTotal(Math.min(48, Math.max(1, parsed || 1)));
                     }}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-black tabular-nums"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">پیش‌پرداخت</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">پیش‌پرداخت</label>
                   <TomanAmountInput
                     value={finDownPayment}
                     onChange={setFinDownPayment}
-                    inputClassName="rounded-2xl py-2.5 text-xs bg-slate-50"
+                    inputClassName="rounded-2xl py-2.5 text-xs bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100"
                   />
                 </div>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
+              {finAmount > 0 && finDownPayment >= finAmount && (
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 px-3 py-2 text-[11px] font-black text-amber-800 dark:text-amber-300">
+                  پیش‌پرداخت باید کمتر از مبلغ کل طرح اقساطی باشد تا قسط ماهانه محاسبه شود.
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300">
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
@@ -5319,7 +5426,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   </label>
                 </div>
                 {autoMonthlySchedule.length > 0 && (
-                  <span className="font-black text-emerald-700 tabular-nums">
+                  <span className="font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
                     ماهانه: {shortToman(autoMonthlySchedule[0].amount)}
                   </span>
                 )}
@@ -5330,7 +5437,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           {/* Dates & Reminder / Guarantor Phone */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 {finKind === 'installment' ? 'تاریخ شروع' : 'تاریخ سررسید'}{' '}
                 <span className="text-rose-500 font-black">*</span>
               </label>
@@ -5338,18 +5445,18 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             </div>
             {finKind === 'promissory_note' ? (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">تلفن ضامن</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تلفن ضامن</label>
                 <input
                   type="tel"
                   value={finGuarantorPhone}
                   onChange={(e) => setFinGuarantorPhone(e.target.value)}
                   placeholder="تلفن ضامن"
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-bold tabular-nums"
                 />
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-bold text-slate-600 mb-1">یادآوری (روز قبل)</label>
+                <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">یادآوری (روز قبل)</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -5358,7 +5465,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     const parsed = Number(toEnglishDigits(e.target.value).replace(/\D/g, ''));
                     setFinRemDays(Math.min(90, Math.max(0, Number.isFinite(parsed) ? parsed : 0)));
                   }}
-                  className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-black tabular-nums"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs font-black tabular-nums"
                 />
               </div>
             )}
@@ -5380,7 +5487,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
           {(finKind === 'check' || finKind === 'guarantee_check') && (
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">مرحله چک</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">مرحله چک</label>
               <RadioSelectField
                 title="مرحله چک"
                 stackLevel={2}
@@ -5406,10 +5513,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           )}
 
           {/* Receipt / Check / Invoice Photo Attachment */}
-          <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2">
+          <div className="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-600">پیوست عکس فیش / چک / فاکتور</span>
-              <label className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-sky-700 text-[11px] font-black flex items-center gap-1 cursor-pointer">
+              <span className="text-xs font-bold text-slate-600 dark:text-slate-300">پیوست عکس فیش / چک / فاکتور</span>
+              <label className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-sky-700 dark:text-sky-300 text-[11px] font-black flex items-center gap-1 cursor-pointer">
                 <Camera className="w-3.5 h-3.5" />
                 <span>{finReceiptBusy ? 'در حال فشرده‌سازی...' : finReceiptPhoto ? 'تعویض عکس' : 'انتخاب / دوربین'}</span>
                 <input
@@ -5436,17 +5543,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               </label>
             </div>
             {finReceiptPhoto && (
-              <div className="flex items-center justify-between gap-2 bg-white rounded-xl p-1.5 border border-slate-200">
+              <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl p-1.5 border border-slate-200 dark:border-white/10">
                 <img
                   src={finReceiptPhoto}
                   alt="پیوست فیش"
-                  className="w-12 h-12 rounded-lg object-cover border border-slate-200"
+                  className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-white/10"
                 />
-                <span className="text-[11px] font-black text-emerald-700 flex-1">تصویر پیوست شد ✓</span>
+                <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-400 flex-1">تصویر پیوست شد ✓</span>
                 <button
                   type="button"
                   onClick={() => setFinReceiptPhoto('')}
-                  className="p-1.5 rounded-lg bg-rose-50 text-rose-600"
+                  className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400"
                   aria-label="حذف عکس"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -5459,23 +5566,23 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <div
               role="alert"
               aria-live="assertive"
-              className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-black text-rose-700 flex items-center gap-1.5"
+              className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-300 flex items-center gap-1.5"
             >
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{finFormError}</span>
             </div>
           )}
           {!finFormError && liveFinValidationError && (
-            liveFinValidationError.includes('تکراری') ? (
-              <div className="rounded-2xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-black text-rose-800 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{liveFinValidationError}</span>
-              </div>
-            ) : (
-              <p className="text-[11px] font-bold text-slate-500 text-center">
-                برای ثبت سند: {liveFinValidationError}
-              </p>
-            )
+            <div
+              className={`rounded-2xl px-3 py-2 text-xs font-black flex items-center gap-1.5 border ${
+                liveFinValidationError.includes('تکراری')
+                  ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{liveFinValidationError}</span>
+            </div>
           )}
 
         </form>
@@ -5519,16 +5626,16 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         icon={<Wallet className="w-5 h-5" />}
         footer={
           <div className="space-y-1.5 w-full">
-            {settleAmount <= 0 && (
-              <p className="text-[11px] font-bold text-slate-500 text-center">
-                مبلغ تسویه باید بزرگ‌تر از صفر باشد.
+            {(settleAmount <= 0 || !settleMethod) && (
+              <p className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-black text-amber-800 dark:text-amber-300 text-center">
+                الزامی: {[settleAmount <= 0 ? 'مبلغ تسویه' : null, !settleMethod ? 'روش پرداخت' : null].filter(Boolean).join('، ')}
               </p>
             )}
             <button
               type="submit"
               form="fin-doc-settle-form"
               disabled={settleAmount <= 0 || !settleMethod}
-              className="w-full min-h-[44px] py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 text-white text-sm font-black shadow-md"
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition"
             >
               ثبت تسویه ماهانه پزشک
             </button>
@@ -5547,27 +5654,38 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             tone="violet"
           />
           {settlingDocRow && (
-            <div className="rounded-2xl bg-violet-50 border border-violet-200 p-3 text-xs space-y-1 tabular-nums">
+            <div className="rounded-2xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800/70 p-3 text-xs space-y-1 tabular-nums">
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-600">سهم کل کارکرد انجام‌شده:</span>
-                <strong className="font-black text-slate-900">
+                <span className="font-bold text-slate-600 dark:text-slate-300">سهم کل کارکرد انجام‌شده:</span>
+                <strong className="font-black text-slate-900 dark:text-slate-100">
                   {formatToman(settlingDocRow.doctorShare)}
                 </strong>
               </div>
               <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-600">پرداخت‌شده قبلی:</span>
-                <strong className="font-black text-emerald-700">
+                <span className="font-bold text-slate-600 dark:text-slate-300">پرداخت‌شده قبلی:</span>
+                <strong className="font-black text-emerald-700 dark:text-emerald-400">
                   {formatToman(settlingDocRow.doctorPaidOut)}
                 </strong>
               </div>
-              <div className="flex items-center justify-between pt-1 border-t border-violet-200">
-                <span className="font-black text-violet-900">مانده قابل تسویه:</span>
-                <strong className="font-black text-violet-700">
+              <div className="flex items-center justify-between pt-1 border-t border-violet-200 dark:border-violet-800/70">
+                <span className="font-black text-violet-900 dark:text-violet-200">مانده قابل تسویه:</span>
+                <strong className="font-black text-violet-700 dark:text-violet-300">
                   {formatToman(settlingDocRow.remainingPayableToDoctor)}
                 </strong>
               </div>
             </div>
           )}
+
+          {settlingDocRow &&
+            settlingDocRow.remainingPayableToDoctor >= 0 &&
+            settleAmount > settlingDocRow.remainingPayableToDoctor && (
+              <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-[11px] font-black text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  مبلغ انتخابی ({shortToman(settleAmount)}) از مانده فعلی پزشک ({shortToman(settlingDocRow.remainingPayableToDoctor)}) بیشتر است و مابه‌التفاوت به‌عنوان پیش‌پرداخت/علی‌الحساب ثبت می‌شود.
+                </span>
+              </div>
+            )}
 
           <ClinicalStepHeader
             step={2}
@@ -5576,7 +5694,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           />
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-bold text-slate-600">
+              <label className="text-xs font-bold text-slate-600 dark:text-slate-300">
                 مبلغ پرداختی به پزشک (تومان) <span className="text-rose-500 font-black">*</span>
               </label>
               {settlingDocRow && settlingDocRow.remainingPayableToDoctor > 0 && (
@@ -5584,14 +5702,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <button
                     type="button"
                     onClick={() => setSettleAmount(Math.round(settlingDocRow.remainingPayableToDoctor / 2))}
-                    className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10.5px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-black"
                   >
                     ۵۰٪
                   </button>
                   <button
                     type="button"
                     onClick={() => setSettleAmount(settlingDocRow.remainingPayableToDoctor)}
-                    className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-700 text-[10.5px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10.5px] font-black"
                   >
                     کل مانده
                   </button>
@@ -5601,13 +5719,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             <TomanAmountInput
               value={settleAmount}
               onChange={setSettleAmount}
-              inputClassName="rounded-2xl py-2.5 text-sm bg-white"
+              inputClassName="rounded-2xl py-2.5 text-sm bg-white dark:bg-slate-900"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 روش پرداخت <span className="text-rose-500 font-black">*</span>
               </label>
               <RadioSelectField
@@ -5626,14 +5744,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">تاریخ پرداخت</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تاریخ پرداخت</label>
               <JalaliDatePicker value={settleDateKey} onChange={setSettleDateKey} />
             </div>
           </div>
 
           {bankAccounts.length > 0 && settleMethod !== 'cash' && (
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 حساب یا پوز مبدأ پرداخت (اختیاری)
               </label>
               <RadioSelectField
@@ -5664,7 +5782,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               value={settleNote}
               onChange={(e) => setSettleNote(e.target.value)}
               placeholder="شماره پیگیری پایا / کارت‌به‌کارت..."
-              className="w-full rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-bold"
+              className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm font-bold"
             />
           </div>
 
