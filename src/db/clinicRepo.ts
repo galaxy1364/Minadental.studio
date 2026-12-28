@@ -1107,37 +1107,37 @@ export async function exportFullClinicSnapshotSql() {
     storageRows,
     auditChainRows,
     bkpMetaRows,
-  ] = await Promise.all([
-    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
-    db.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
-    db
+  ] = await db.transaction(async (tx) => Promise.all([
+    tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    tx.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
+    tx
       .select()
       .from(patients)
       .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt)))
       .orderBy(desc(patients.updatedAt), desc(patients.id)),
-    db
+    tx
       .select()
       .from(patients)
       .where(and(eq(patients.clinicId, CLINIC_ID), isNotNull(patients.archivedAt)))
       .orderBy(desc(patients.archivedAt), desc(patients.id)),
-    db.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
-    db.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
-    db.select().from(labOrders).where(eq(labOrders.clinicId, CLINIC_ID)),
-    db.select().from(implantCases).where(eq(implantCases.clinicId, CLINIC_ID)),
-    db.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
-    db.select().from(inventoryItems).where(eq(inventoryItems.clinicId, CLINIC_ID)),
-    db.select().from(clinicMessages).where(eq(clinicMessages.clinicId, CLINIC_ID)),
-    db.select().from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
-    db.select().from(patientAttachments).where(eq(patientAttachments.clinicId, CLINIC_ID)),
-    db.select().from(patientConsents).where(eq(patientConsents.clinicId, CLINIC_ID)),
-    db.select().from(ledgerEntries).where(eq(ledgerEntries.clinicId, CLINIC_ID)).orderBy(asc(ledgerEntries.id)),
-    db.select().from(taxInvoices).where(eq(taxInvoices.clinicId, CLINIC_ID)),
-    db.select().from(patientIntakes).where(eq(patientIntakes.clinicId, CLINIC_ID)),
-    db.select().from(smsOptOuts).where(eq(smsOptOuts.clinicId, CLINIC_ID)),
-    db.select().from(dsarRequests).where(eq(dsarRequests.clinicId, CLINIC_ID)),
-    db.select().from(storageObjects).where(eq(storageObjects.clinicId, CLINIC_ID)),
-    db.select().from(auditHashChain).where(eq(auditHashChain.clinicId, CLINIC_ID)).orderBy(asc(auditHashChain.seq)),
-    db
+    tx.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
+    tx.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    tx.select().from(labOrders).where(eq(labOrders.clinicId, CLINIC_ID)),
+    tx.select().from(implantCases).where(eq(implantCases.clinicId, CLINIC_ID)),
+    tx.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+    tx.select().from(inventoryItems).where(eq(inventoryItems.clinicId, CLINIC_ID)),
+    tx.select().from(clinicMessages).where(eq(clinicMessages.clinicId, CLINIC_ID)),
+    tx.select().from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
+    tx.select().from(patientAttachments).where(eq(patientAttachments.clinicId, CLINIC_ID)),
+    tx.select().from(patientConsents).where(eq(patientConsents.clinicId, CLINIC_ID)),
+    tx.select().from(ledgerEntries).where(eq(ledgerEntries.clinicId, CLINIC_ID)).orderBy(asc(ledgerEntries.id)),
+    tx.select().from(taxInvoices).where(eq(taxInvoices.clinicId, CLINIC_ID)),
+    tx.select().from(patientIntakes).where(eq(patientIntakes.clinicId, CLINIC_ID)),
+    tx.select().from(smsOptOuts).where(eq(smsOptOuts.clinicId, CLINIC_ID)),
+    tx.select().from(dsarRequests).where(eq(dsarRequests.clinicId, CLINIC_ID)),
+    tx.select().from(storageObjects).where(eq(storageObjects.clinicId, CLINIC_ID)),
+    tx.select().from(auditHashChain).where(eq(auditHashChain.clinicId, CLINIC_ID)).orderBy(asc(auditHashChain.seq)),
+    tx
       .select({
         id: clinicBackups.id,
         jalaliDateKey: clinicBackups.jalaliDateKey,
@@ -1145,7 +1145,7 @@ export async function exportFullClinicSnapshotSql() {
       })
       .from(clinicBackups)
       .where(eq(clinicBackups.clinicId, CLINIC_ID)),
-  ]);
+  ]), { isolationLevel: 'repeatable read', accessMode: 'read only' });
 
   const c = clinicRows[0];
   let rawPrefsObj: Record<string, unknown> | null = null;
@@ -2185,7 +2185,7 @@ export async function upsertEntitySql(params: {
           const [stored] = await tx.select().from(financialItems)
             .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, request.id)))
             .for('update');
-          if (!stored) throw new Error('INVALID_FINANCIAL_DATA:قسط یافت نشد.');
+          if (!stored || stored.archivedAt) throw new Error('INVALID_FINANCIAL_DATA:قسط فعال یافت نشد.');
           const current = unpackFinancialItem(stored as unknown as FinancialItem);
           const [clinic] = await tx.select({prefs:clinics.reminderPrefsJson}).from(clinics)
             .where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
