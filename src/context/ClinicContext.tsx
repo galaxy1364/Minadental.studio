@@ -6398,7 +6398,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setDriveBusy(true);
       try {
-        const { payloadJson, summaryOverride } = await fetchFullExportJsonWithFallback();
+        const { payloadJson, summaryOverride, source } = await fetchFullExportJsonWithFallback();
+        if (source !== 'server_full' || !hasRestoreCollections(JSON.parse(payloadJson))) {
+          throw new Error('INCOMPLETE_EXPORT');
+        }
         const isEncrypted = cleanPass.length >= 8;
         const uploadJson = isEncrypted
           ? await encryptBackupPayloadForCloud(payloadJson, cleanPass)
@@ -6559,7 +6562,11 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 updatedAt: fs.serverTimestamp(),
               });
             });
-            await batch.commit();
+            try {
+              await batch.commit();
+            } catch {
+              throw new Error('RESTORED_SERVER_ONLY');
+            }
           }
         }
       }
