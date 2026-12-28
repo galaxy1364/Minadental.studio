@@ -2255,31 +2255,37 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               idemKey,
               item.expectedUpdatedAt
             );
-            if (ack.ok !== true || !ack.revision) throw new Error('UNCONFIRMED_WRITE');
+            if (!ack || ack.ok !== true || !ack.revision) throw new Error('UNCONFIRMED_WRITE');
           } else if (item.method === 'CATALOGS') {
-            await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0], idemKey);
+            const ack = await updateSqlCatalogs(item.payload as Parameters<typeof updateSqlCatalogs>[0], idemKey);
+            if (!ack || ack.ok !== true || !ack.revision) throw new Error('UNCONFIRMED_WRITE');
           } else if (item.method === 'INVENTORY_OPS') {
-            await updateInventoryOpsSqlApi(
+            const ack = await updateInventoryOpsSqlApi(
               item.payload as Parameters<typeof updateInventoryOpsSqlApi>[0],
               idemKey
             );
+            if (!ack || ack.ok !== true) throw new Error('UNCONFIRMED_WRITE');
           } else if (item.method === 'EXTENDED_OPS') {
-            await updateClinicExtendedOpsSqlApi(
+            const ack = await updateClinicExtendedOpsSqlApi(
               item.payload as Parameters<typeof updateClinicExtendedOpsSqlApi>[0],
               idemKey
             );
+            if (!ack || ack.ok !== true) throw new Error('UNCONFIRMED_WRITE');
           } else if (item.method === 'ATTACHMENT_CREATE') {
-            await upsertPatientAttachmentSqlApi(
+            const ack = await upsertPatientAttachmentSqlApi(
               item.payload as Parameters<typeof upsertPatientAttachmentSqlApi>[0],
               idemKey
             );
+            if (!ack || ack.ok !== true) throw new Error('UNCONFIRMED_WRITE');
           } else if (item.method === 'CONSENT_CREATE') {
-            await createConsentRequestSqlApi(
+            const ack = await createConsentRequestSqlApi(
               item.payload as Parameters<typeof createConsentRequestSqlApi>[0],
               idemKey
             );
+            if (!ack || ack.ok !== true) throw new Error('UNCONFIRMED_WRITE');
           } else if (item.method === 'DELETE' && item.entityType && item.entityId) {
-            await deleteSqlEntity(item.entityType, item.entityId, undefined, idemKey);
+            const ack = await deleteSqlEntity(item.entityType, item.entityId, undefined, idemKey);
+            if (!ack || ack.ok !== true || !ack.revision) throw new Error('UNCONFIRMED_WRITE');
           } else {
             throw new Error('INVALID_OUTBOX_OPERATION');
           }

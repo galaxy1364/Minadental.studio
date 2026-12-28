@@ -20,3 +20,6 @@
 در شاخهٔ QA مکمل [V4](./MASTER_ENGINEERING_DIRECTIVE_V4.md) و [شواهد](./docs/engineering/QA-2627885.md) نیز خوانده شوند. پیش از پذیرش، نتایج را روی نسخهٔ دقیق بازبینی کنید.
 
 برای ادامهٔ V5 [تقسیم کار](./MASTER_ENGINEERING_DIRECTIVE_V5.md) و [داشبورد](./docs/engineering/V5_QUALITY.md) را نیز بررسی کنید. نتایج قبلی را به نسخهٔ جدید تعمیم ندهید.
+
+برای ادامهٔ V6 [دستور مهندسی مادر نسخه ۶](./MASTER_ENGINEERING_DIRECTIVE_V6.md)، [تابلوی وظایف](./docs/engineering/V6_TASK_BOARD.md)، [مالکیت فایل‌ها](./docs/engineering/V6_FILE_OWNERSHIP.md)، [گزارش تحویل](./docs/engineering/V6_HANDOFF.md) و [موانع انتشار](./docs/engineering/V6_RELEASE_BLOCKERS.md) نیز بررسی شوند.
+
