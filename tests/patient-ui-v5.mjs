@@ -16,6 +16,8 @@ const opts={};
 if(env.MD_PACKAGED_CHROME){
   const {default:c}=await import('@sparticuz/chromium');
   opts.args=c.args.filter(x=>x!=='--single-process');opts.executablePath=await c.executablePath();
+} else if (env.CHROME_PATH) {
+  opts.executablePath=env.CHROME_PATH;
 }
 const {pool}=await import('../src/db/index.ts');
 const {CLINIC_ID,setStaffPasswordSql}=await import('../src/db/clinicRepo.ts');
