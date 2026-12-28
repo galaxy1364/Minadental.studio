@@ -91,6 +91,10 @@ s+=part('db/clinicRepo.ts',"if (!hasStaffPermission(ctx, 'finance_manage')) {\n 
 s+="""
  Object.assign(state,copy)
 }
+state.row.archivedAt=new Date()
+await assert.rejects(()=>attempt(),/قسط فعال/)
+assert.equal(state.receipts.length,0)
+delete state.row.archivedAt
 for(const f of ['financial','ledger']){
  await assert.rejects(()=>attempt(f),new RegExp('reject '+f))
  assert.equal(state.row.status,'pending')
