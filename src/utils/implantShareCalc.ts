@@ -943,7 +943,7 @@ export function computePerDoctorLabLedger(
         shareModelLabel: '۱۰۰٪ مالک (کسر کامل لابراتوار از مالک)',
       };
     }
-    if (member.shareModel === 'net_half') {
+    if (!member || member.shareModel === 'net_half') {
       const half = Math.round(labCost / 2);
       return {
         model: 'net_half' as ShareModel,

@@ -32,7 +32,7 @@ export const CurvedModuleTile: React.FC<CurvedModuleTileProps> = ({
         triggerHaptic('keyPress');
         onClick();
       }}
-      className="group relative w-full min-h-[88px] text-right select-none bg-white/95 dark:bg-slate-900/90 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-200 active:scale-[0.985] p-3.5 flex flex-col justify-between"
+      className="group relative w-full min-h-[80px] text-right select-none bg-white/95 dark:bg-slate-900/90 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-md hover:border-slate-300 dark:hover:border-slate-700 transition-all duration-200 active:scale-[0.985] p-3.5 flex flex-col justify-between"
     >
       <div className="flex items-start justify-between gap-2.5 w-full">
         <div className="min-w-0 flex-1">

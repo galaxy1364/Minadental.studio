@@ -508,11 +508,15 @@ test('MD-REAL-04: 150 randomized multi-doctor implant property trials conserve e
         const effFixture = isFixture ? fixtureCost : 0;
         // Note: if non-owners consume > (netAfterLab - effFixture), owner absorbs the fixture excess, so total distributed = max(nonOwnerGranted, netAfterLab - effFixture)
         const row = computeSingleImplantItemShare(items[items.length - 1], REAL_CLINIC_STAFF);
+        const isOwnerShare = (docName: string) => {
+          const m = REAL_CLINIC_STAFF.find((s) => s.name === docName);
+          return !!m && (m.shareModel === 'owner_full' || (m.role === 'admin' && m.shareModel !== 'percent' && m.shareModel !== 'net_half' && m.shareModel !== 'fixed'));
+        };
         const nonOwnerGranted = row.doctorShares
-          .filter((ds) => !ds.isOwnerDoctor)
+          .filter((ds) => !isOwnerShare(ds.doctorName))
           .reduce((s, ds) => s + ds.doctorShare, 0);
         const ownerExplicitOrFormula = row.doctorShares
-          .filter((ds) => ds.isOwnerDoctor)
+          .filter((ds) => isOwnerShare(ds.doctorName))
           .reduce((s, ds) => s + ds.doctorShare, 0);
         expectedDistributable +=
           nonOwnerGranted + ownerExplicitOrFormula + row.clinicUnallocatedRemainderAfterFixture;
