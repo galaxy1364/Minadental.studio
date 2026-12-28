@@ -1,3 +1,4 @@
+import { resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import {
@@ -1413,7 +1414,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setSayadiTargetCheck(null);
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setErrorFeedback('به‌روزرسانی وضعیت صیادی چک انجام نشد؛ لطفاً دوباره تلاش کنید.');
+        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
       }
     } finally {
       sayadiSaveLockRef.current = false;
@@ -1959,21 +1960,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const syncClearedFinancialToImplant = async (
     f: FinancialItem,
     clearedAmount: number,
-    linkedFinancialIdOverride?: string
+    linkedFinancialIdOverride?: string,
+    method = f.paymentMethod
   ) => {
     if (clearedAmount <= 0 || (f.kind !== 'check' && f.kind !== 'installment')) return;
-    const matchedImp =
-      implants.find(
-        (im) =>
-          im.patientId === f.patientId &&
-          f.toothPalmer &&
-          im.toothPalmer === f.toothPalmer
-      ) ||
-      implants.find(
-        (im) =>
-          (im.patientId === f.patientId || im.patientName === f.patientName) &&
-          f.title.includes('ایمپلنت')
-      );
+    const matchedImp = resolveImplant(implants, f);
     if (!matchedImp) return;
     const linkId = linkedFinancialIdOverride || f.id;
     const alreadySynced = (matchedImp.sessionPayments || []).some(
@@ -1987,7 +1978,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       sessionTitle: `وصول ${f.kind === 'check' ? 'چک صیادی' : 'قسط'}: ${f.title}`,
       amount: clearedAmount,
       dateKey: today,
-      paymentMethod: 'transfer' as const,
+      paymentMethod: method,
       doctorName: f.doctorName || matchedImp.doctorName,
       linkedFinancialId: linkId,
       note: f.checkNumber ? `شماره سند: ${f.checkNumber}` : 'تسویه‌شده از ماژول مالی',
@@ -2005,7 +1996,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         { skipConfirmation: true }
       );
     } catch {
-      // non-blocking implant sync
+      throw new ImplantAllocationError();
     }
   };
 
@@ -2047,8 +2038,8 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           },
           { skipConfirmation: true }
         );
-        await syncClearedFinancialToImplant(f, f.amount, createdPay.id);
-        setFeedback(`${f.title} برای ${f.patientName} (${PAYMENT_METHOD_LABELS[payMethod]}) تسویه و در درآمد و پرونده همگام‌سازی شد.`);
+        await syncClearedFinancialToImplant(f, f.amount, createdPay.id, createdPay.paymentMethod);
+        setFeedback('درخواست ثبت قسط انجام شد. وضعیت همگام‌سازی سند را بررسی کنید.');
         return;
       }
 
@@ -2087,15 +2078,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         },
         { skipConfirmation: true }
       );
-      await syncClearedFinancialToImplant(f, stepAmount, createdPay.id);
-    setFeedback(
-      isCompleted
-        ? `تمام اقساط ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`
-        : `قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} برای ${f.patientName} ثبت و با پرونده همگام‌سازی شد.`
-    );
+      await syncClearedFinancialToImplant(f, stepAmount, createdPay.id, createdPay.paymentMethod);
+      setFeedback('درخواست ثبت قسط انجام شد. وضعیت همگام‌سازی سند را بررسی کنید.');
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setErrorFeedback('ثبت وصول قسط تکمیل نشد. لطفاً دوباره تلاش کنید.');
+        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
       }
     } finally {
       installmentPayLockRef.current = false;
@@ -2160,7 +2147,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setEndorseLabOrderId('');
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setErrorFeedback('ثبت خرج‌کرد چک تکمیل نشد. لطفاً دوباره تلاش کنید.');
+        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
       }
     } finally {
       spendCheckLockRef.current = false;
@@ -3550,7 +3537,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                                     setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
                                                   } catch (err) {
                                                     if (!(err instanceof Error && err.message === 'CANCELLED')) {
-                                                      setErrorFeedback('ثبت وصول چک انجام نشد؛ لطفاً دوباره تلاش کنید.');
+                                                      setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
                                                     }
                                                   } finally {
                                                     if (finRowActionLockRef.current === f.id) {
@@ -3974,7 +3961,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                       setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
                                     } catch (err) {
                                       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-                                        setErrorFeedback('ثبت وصول/تسویه انجام نشد؛ لطفاً دوباره تلاش کنید.');
+                                        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
                                       }
                                     } finally {
                                       if (finRowActionLockRef.current === f.id) {
