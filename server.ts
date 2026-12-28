@@ -22,6 +22,7 @@ import {
 import { and, desc, eq } from 'drizzle-orm';
 import { db, pool } from './src/db/index.ts';
 import { auditLogs } from './src/db/schema.ts';
+import { hasRestoreCollections } from './src/domain/restoreShape.ts';
 import { normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
 import {
   validateEntityUpsertPayload,
@@ -4131,7 +4132,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         payload?: ClinicSnapshotPayload;
         preRestoreBackup?: ClinicBackup;
       };
-      if (!payload || !preRestoreBackup) {
+      if (!payload || !hasRestoreCollections(payload) || !preRestoreBackup?.id || !preRestoreBackup.payloadJson) {
         res.status(400).json({ error: 'فایل بازیابی نامعتبر است.' });
         return;
       }
@@ -5353,6 +5354,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         archivedPatientsRaw: fullSnap.archivedPatientsRaw,
         patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
         patientConsentsRaw: fullSnap.patientConsentsRaw,
+        ledgerEntriesRaw: fullSnap.ledgerEntriesRaw,
+        taxInvoicesRaw: fullSnap.taxInvoicesRaw,
+        patientIntakesRaw: fullSnap.patientIntakesRaw,
+        smsOptOutsRaw: fullSnap.smsOptOutsRaw,
+        dsarRequestsRaw: fullSnap.dsarRequestsRaw,
+        storageObjectsRaw: fullSnap.storageObjectsRaw,
+        auditHashChainRaw: fullSnap.auditHashChainRaw,
       };
       const label = force
         ? `پشتیبان فوری سرور (${jalaliKey} · ${iranTimeLabel})`
@@ -5429,6 +5437,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         archivedPatientsRaw: fullSnap.archivedPatientsRaw,
         patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
         patientConsentsRaw: fullSnap.patientConsentsRaw,
+        ledgerEntriesRaw: fullSnap.ledgerEntriesRaw,
+        taxInvoicesRaw: fullSnap.taxInvoicesRaw,
+        patientIntakesRaw: fullSnap.patientIntakesRaw,
+        smsOptOutsRaw: fullSnap.smsOptOutsRaw,
+        dsarRequestsRaw: fullSnap.dsarRequestsRaw,
+        storageObjectsRaw: fullSnap.storageObjectsRaw,
+        auditHashChainRaw: fullSnap.auditHashChainRaw,
       };
       const payloadJson = JSON.stringify(snapshotPayload);
       const contentHash = crypto.createHash('sha256').update(payloadJson).digest('hex');
@@ -5546,6 +5561,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         archivedPatientsRaw: fullSnap.archivedPatientsRaw,
         patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
         patientConsentsRaw: fullSnap.patientConsentsRaw,
+        ledgerEntriesRaw: fullSnap.ledgerEntriesRaw,
+        taxInvoicesRaw: fullSnap.taxInvoicesRaw,
+        patientIntakesRaw: fullSnap.patientIntakesRaw,
+        smsOptOutsRaw: fullSnap.smsOptOutsRaw,
+        dsarRequestsRaw: fullSnap.dsarRequestsRaw,
+        storageObjectsRaw: fullSnap.storageObjectsRaw,
+        auditHashChainRaw: fullSnap.auditHashChainRaw,
       };
       const payloadJson = JSON.stringify(snapshotPayload);
       const sha256 = crypto.createHash('sha256').update(payloadJson).digest('hex');
