@@ -1033,6 +1033,9 @@ export interface FinancialItem {
   installmentPaidCount?: number;
   installmentAmountEach?: number;
   installmentPlanId?: string;
+  installmentReceived?: number;
+  implantCaseId?: string;
+  planAllocations?: {sourceId: string; amount: number}[];
   expenseCategory?: ClinicExpenseCategory;
   isRecurringExpense?: boolean;
   recurringDay?: number;

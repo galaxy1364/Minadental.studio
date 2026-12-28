@@ -1,3 +1,4 @@
+import { GUARANTEE_HOLD_MESSAGE } from '../lib/guaranteeReleaseHold.mjs';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId, secureRandomDigits } from '../utils/secureId';
 import { copyTextSafely } from '../utils/clipboard';
@@ -292,6 +293,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     services,
     upsertTreatment,
     deleteTreatment,
+    openPlanReceipt,
     upsertFinancial,
     deleteFinancial,
     upsertLabOrder,
@@ -1091,18 +1093,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     linkedFinancialIdOverride?: string
   ) => {
     if (clearedAmount <= 0 || (f.kind !== 'check' && f.kind !== 'installment')) return;
-    const matchedImp =
-      implants.find(
-        (im) =>
-          im.patientId === f.patientId &&
-          Boolean(f.toothPalmer) &&
-          im.toothPalmer === f.toothPalmer
-      ) ||
-      implants.find(
-        (im) =>
-          (im.patientId === f.patientId || im.patientName === f.patientName) &&
-          f.title.includes('ایمپلنت')
-      );
+    const candidates = implants.filter(im => f.patientId && im.patientId === f.patientId &&
+      f.toothPalmer && im.toothPalmer === f.toothPalmer && (!f.implantCaseId || f.implantCaseId === im.id));
+    const matchedImp = candidates.length === 1 ? candidates[0] : undefined;
     if (!matchedImp) return;
     const linkId = linkedFinancialIdOverride || f.id;
     const alreadySynced = (matchedImp.sessionPayments || []).some(
@@ -1144,49 +1137,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     dossierActionLockRef.current = true;
     try {
       if (item.installmentPlanId) {
-        await requestTwoStepConfirmation({
-          kind: 'update',
-          moduleLabel: 'اقساط و دریافتی بیمار',
-          actionTitle: `ثبت وصول ${item.title}`,
-          summaryText: `${patient.fullName} · مبلغ ${formatToman(item.amount)}`,
-          fields: [
-            { label: 'بیمار', afterValue: patient.fullName },
-            { label: 'عنوان قسط', afterValue: item.title },
-            { label: 'مبلغ دریافتی', afterValue: formatToman(item.amount), isChanged: true },
-            { label: 'سررسید قسط', afterValue: formatJalaliDisplay(item.dueDateKey) },
-          ],
-        });
-        await upsertFinancial(
-          {
-            ...item,
-            installmentPaidCount: 1,
-            status: 'paid',
-          },
-          { skipConfirmation: true }
-        );
-        const createdPay = await upsertFinancial(
-          {
-            patientId: patient.id,
-            patientName: patient.fullName,
-            doctorName: item.doctorName || defaultDoctorNameForStaff,
-            toothPalmer: item.toothPalmer || '',
-            kind: 'payment',
-            title: `پرداخت ${item.title}`,
-            amount: item.amount,
-            issueDateKey: today,
-            dueDateKey: today,
-            status: 'paid',
-            paymentMethod: 'card',
-            bankName: '',
-            checkNumber: '',
-            reminderDaysBefore: 0,
-            notes: `سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
-          },
-          { skipConfirmation: true }
-        );
-        await syncClearedFinancialToImplant(item, item.amount, createdPay.id);
-        setSheetSuccess(`پرداخت ${item.title} ثبت شد.`);
-        return;
+        if (item.patientId !== patient.id) return setSheetError('شناسه بیمار و قسط یکسان نیست.');
+        return openPlanReceipt(item);
       }
 
       const totalSteps = Math.max(1, item.installmentTotalCount || 1);
@@ -4061,11 +4013,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   const totalMonths = sortedItems.length;
                   const paidMonths = sortedItems.filter((x) => x.status === 'paid').length;
                   const totalPlanAmt = sortedItems.reduce((s, x) => s + x.amount, 0);
-                  const paidPlanAmt = sortedItems
-                    .filter((x) => x.status === 'paid')
-                    .reduce((s, x) => s + x.amount, 0);
-                  const remainingPlanAmt = Math.max(0, totalPlanAmt - paidPlanAmt);
-                  const planPct = Math.min(100, Math.round((paidMonths / totalMonths) * 100));
+                  const remainingPlanAmt = sortedItems.reduce((s,x)=>s+getInstallmentRemainingAmount(x),0);
+                  const paidPlanAmt = totalPlanAmt - remainingPlanAmt;
+                  const planPct = totalPlanAmt ? Math.round(100 * paidPlanAmt / totalPlanAmt) : 0;
                   const nextDueItem = sortedItems.find((x) => x.status !== 'paid');
 
                   return (
@@ -4118,7 +4068,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                           className="w-full py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center justify-center gap-1.5"
                         >
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>ثبت پرداخت قسط جاری ({formatToman(nextDueItem.amount)})</span>
+                          <span>ثبت پرداخت قسط جاری ({formatToman(getInstallmentRemainingAmount(nextDueItem))})</span>
                         </button>
                       )}
 
@@ -4136,7 +4086,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 {formatJalaliDisplay(inst.dueDateKey)}
                               </span>
                               <span className="text-[10.5px] font-bold text-slate-500 tabular-nums">
-                                {formatToman(inst.amount)}
+                                {formatToman(inst.status === 'paid' ? inst.amount : getInstallmentRemainingAmount(inst))}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -4584,16 +4534,12 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                                 );
                                 return;
                               }
-                              void runDossierAction(
-                                () => upsertFinancial({ ...c, status: 'returned' }),
-                                'ثبت عودت چک ضمانت انجام نشد.',
-                                'عودت چک ضمانت ثبت شد.'
-                              );
+                              setSheetError(GUARANTEE_HOLD_MESSAGE);
                             }}
                             className="w-full py-2 rounded-xl bg-sky-50 text-sky-700 text-xs font-black flex items-center justify-center gap-1"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>عودت چک ضمانت پس از تسویه</span>
+                            <span>بررسی شرایط عودت چک ضمانت</span>
                           </button>
                         )}
                         {isAdminUser && (

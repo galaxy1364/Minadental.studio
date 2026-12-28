@@ -103,6 +103,13 @@ export interface LocalStorageStats {
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
+let vaultLifetime = {};
+export function captureClinicVaultGuard(scope: string) {
+  if (!scope) throw Error('NO_CLINIC_SCOPE');
+  const lifetime = vaultLifetime;
+  const key = cachedDeviceKey;
+  return () => lifetime === vaultLifetime && (!key || cachedDeviceKey === key);
+}
 let cachedDeviceKey: CryptoKey | null = null;
 
 function getSubtleCrypto(): SubtleCrypto | null {
@@ -161,38 +168,21 @@ async function getOrCreateDeviceCryptoKey(db?: IDBDatabase): Promise<CryptoKey> 
   if (!subtle) {
     throw new Error('WebCrypto SubtleCrypto unavailable');
   }
-  if (db && db.objectStoreNames.contains(KEY_STORE)) {
-    const stored = await new Promise<CryptoKey | null>((resolve) => {
-      try {
-        const tx = db.transaction(KEY_STORE, 'readonly');
-        const req = tx.objectStore(KEY_STORE).get(DEVICE_KEY_ID);
-        req.onsuccess = () => resolve((req.result as CryptoKey) ?? null);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    });
-    if (stored) {
-      cachedDeviceKey = stored;
-      return stored;
-    }
-  }
-
-  const freshKey = await generateLocalAesGcmKey();
-  cachedDeviceKey = freshKey;
-  if (db && db.objectStoreNames.contains(KEY_STORE)) {
-    await new Promise<void>((resolve) => {
-      try {
-        const tx = db.transaction(KEY_STORE, 'readwrite');
-        tx.objectStore(KEY_STORE).put(freshKey, DEVICE_KEY_ID);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
-  }
-  return freshKey;
+  const epoch=vaultLifetime;
+  const database=db ?? await openClinicDb();
+  const fresh=await generateLocalAesGcmKey();
+  // Select or create in one transaction so two new tabs cannot overwrite the winning key.
+  const key=await new Promise<CryptoKey>((resolve,reject)=>{
+    const tx=database.transaction(KEY_STORE,'readwrite');
+    const store=tx.objectStore(KEY_STORE);
+    const req=store.get(DEVICE_KEY_ID);
+    req.onsuccess=()=>{if(req.result===undefined) store.add(fresh,DEVICE_KEY_ID);};
+    tx.oncomplete=()=>resolve(req.result ?? fresh);
+    tx.onabort=()=>reject(tx.error);
+  });
+  if (epoch!==vaultLifetime) throw Error('DEVICE_KEY_EXPIRED');
+  cachedDeviceKey=key;
+  return key;
 }
 
 export async function encryptLocalRecordAesGcm<T>(
@@ -709,14 +699,15 @@ export async function idbEnqueueOutbox(item: OutboxMutation): Promise<void> {
       idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+    await new Promise<void>((resolve,reject) => {
+      const tx = db.transaction([OUTBOX_STORE,SNAPSHOT_STORE], 'readwrite');
+      tx.objectStore(SNAPSHOT_STORE).put(crypto.randomUUID(), 'queue-generation');
       tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onabort = () => reject(tx.error ?? Error("OUTBOX_ABORT"));
     });
-  } catch {
-    // ignore
+  } catch (error) {
+    throw error;
   }
 }
 
@@ -742,13 +733,14 @@ export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<nu
       encryptedEntries.push(...encChunk);
     }
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      const tx = db.transaction([OUTBOX_STORE,SNAPSHOT_STORE], 'readwrite');
+      tx.objectStore(SNAPSHOT_STORE).put(crypto.randomUUID(), 'queue-generation');
       const store = tx.objectStore(OUTBOX_STORE);
       for (const entry of encryptedEntries) {
         store.put(entry);
       }
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Outbox batch enqueue failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('Outbox batch enqueue failed'));
     });
     return encryptedEntries.length;
   } catch {
@@ -815,9 +807,19 @@ export async function idbReadOutboxSnapshot(): Promise<{
   unassigned: number;
   generation: string | null;
 }> {
-  const items = await idbReadOutbox();
-  const counts = summarizeOutboxItems(items);
-  return { ...counts, generation: items.length > 0 ? String(items.length) : null };
+  const db = await openClinicDb();
+  const key = await getOrCreateDeviceCryptoKey(db);
+  const snapshot = await new Promise<{items:unknown[];generation:string|null}>((resolve,reject)=>{
+    const tx = db.transaction([OUTBOX_STORE,SNAPSHOT_STORE],'readonly');
+    const rows = tx.objectStore(OUTBOX_STORE).getAll();
+    const stamp = tx.objectStore(SNAPSHOT_STORE).get('queue-generation');
+    tx.oncomplete = () => resolve({items:rows.result,generation:stamp.result ?? null});
+    tx.onabort = () => reject(tx.error ?? Error('QUEUE_READ_FAILED'));
+  });
+  const entries = await Promise.all(snapshot.items.map(r=>decryptLocalRecordAesGcm<OutboxMutation>(r,key)));
+  const valid = entries.filter((x):x is OutboxMutation=>Boolean(x));
+  if (valid.length !== entries.length) throw Error('QUEUE_UNREADABLE');
+  return {...summarizeOutboxItems(valid),generation:snapshot.generation};
 }
 
 export async function idbReadOutboxStatus(): Promise<{
@@ -996,6 +998,7 @@ export async function idbRemoteWipeAll(): Promise<{
   keyDestroyed: boolean;
   wipedAtIso: string;
 }> {
+  vaultLifetime = {};
   cachedDeviceKey = null;
   const wipedStores: string[] = [];
 
@@ -1057,4 +1060,54 @@ export async function idbRemoteWipeAll(): Promise<{
     keyDestroyed: cachedDeviceKey === null,
     wipedAtIso: new Date().toISOString(),
   };
+}
+
+type FinancialIntent = { operationKind:'upsert'|'delete'; operationId:string; entityId:string; scope:string };
+export function financialIntents(scope:string) {
+  const slot='pending-finance:'+scope;
+  const readPendingFinancialIntent=async()=>{
+    if(!scope) throw Error('FINANCIAL_SESSION_CHANGED');
+    const db=await openClinicDb();
+    const key=await getOrCreateDeviceCryptoKey(db);
+    const row=await new Promise<EncryptedLocalEnvelope|undefined>((resolve,reject)=>{
+      const tx=db.transaction(SNAPSHOT_STORE,'readonly');
+      const req=tx.objectStore(SNAPSHOT_STORE).get(slot);
+      tx.oncomplete=()=>resolve(req.result);
+      tx.onabort=()=>reject(tx.error);
+    });
+    if(!row) return null;
+    const result=await decryptLocalRecordAesGcm<FinancialIntent>(row,key);
+    if(!result || result.scope!==scope || !result.entityId || !result.operationId ||
+      !['upsert','delete'].includes(result.operationKind)) throw Error('FINANCIAL_INTENT_INVALID');
+    return result;
+  };
+  const beginFinancialIntent=async(entityId:string,operationKind:FinancialIntent['operationKind'])=>{
+    if(!scope) throw Error('FINANCIAL_SESSION_CHANGED');
+    const db=await openClinicDb();
+    const intent={scope,entityId,operationKind,operationId:crypto.randomUUID()};
+    const envelope=await encryptLocalRecordAesGcm(intent,await getOrCreateDeviceCryptoKey(db));
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(SNAPSHOT_STORE,'readwrite');
+      tx.objectStore(SNAPSHOT_STORE).add({...envelope,operationId:intent.operationId},slot);
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error);
+    });
+    return intent;
+  };
+  const closeFinancialIntent=async(operationId:string)=>{
+    if(!scope || !operationId) throw Error('FINANCIAL_SESSION_CHANGED');
+    const db=await openClinicDb();
+    await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(SNAPSHOT_STORE,'readwrite');
+      const store=tx.objectStore(SNAPSHOT_STORE);
+      const req=store.get(slot);
+      req.onsuccess=()=>{
+        if(req.result?.operationId!==operationId) return tx.abort();
+        store.delete(slot);
+      };
+      tx.oncomplete=()=>resolve();
+      tx.onabort=()=>reject(tx.error ?? Error('INTENT_CHANGED'));
+    });
+  };
+  return {beginFinancialIntent,readPendingFinancialIntent,closeFinancialIntent};
 }

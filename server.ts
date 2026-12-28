@@ -156,6 +156,7 @@ import {
   updateClinicCatalogsSql,
   updateClinicExtendedOpsSql,
   updateInventoryOpsSql,
+  receivePlanSql,validFinancialOperationId,getFinancialOperationStatusSql,reviewFinancialOperationSql,cancelUncommittedFinancialOperationSql,
   upsertEntitySql,
   upsertPatientAttachmentSql,
   verifyAuditHashChainSql,
@@ -1174,7 +1175,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       const redactedStaff = canShares
         ? rawData.staff
         : (rawData.staff || []).map((s) =>
-            s.id === ctx.staff.id
+            ctx.staff.role === 'doctor' && s.id === ctx.staff.id
               ? s
               : {
                   ...s,
@@ -1212,7 +1213,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
         staff: redactedStaff,
         treatments: redactedTreatments,
         backups: redactedBackups,
-        activeStaff: ctx.staff,
+        activeStaff: canShares || ctx.staff.role === 'doctor' ? ctx.staff :
+          {...ctx.staff,sharePercent:0,fixedSurgeryFee:0,monthlySalary:0},
         isOwner: ctx.isOwner,
       });
     } catch (error) {
@@ -1339,6 +1341,95 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   });
 
+  app.get('/api/sql/financials/operations/:operationId', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid) return;
+    if (!hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'});
+      return;
+    }
+    const key = req.params.operationId;
+    if (!validFinancialOperationId(key)) {
+      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'});
+      return;
+    }
+    try {
+      const receipt = await getFinancialOperationStatusSql(key, req.user.uid, ctx);
+      if (!receipt) { res.status(404).json({status: 'unknown'}); return; }
+      res.json(receipt);
+    } catch {
+      res.status(503).json({status: 'unknown'});
+    }
+  });
+
+  const handleFinancialOperationReview = async (req: AuthRequest, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.uid || !req.user.email) return;
+    if (!hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({error: 'مجوز بررسی عملیات مالی وجود ندارد.'}); return;
+    }
+    const key = req.params.operationId;
+    if (!validFinancialOperationId(key)) {
+      res.status(400).json({error: 'شناسه عملیات مالی نامعتبر است.'}); return;
+    }
+    const expectedReviewToken = req.method === 'POST' ? req.body?.reviewToken : undefined;
+    if (req.method === 'POST' && (typeof expectedReviewToken !== 'string' || !/^[0-9a-f]{64}$/.test(expectedReviewToken))) {
+      res.status(400).json({error: 'ابتدا سند فعلی را بررسی کنید.'}); return;
+    }
+    try {
+      const result = await reviewFinancialOperationSql({operationId:key, actorUid:req.user.uid,
+        actorEmail:req.user.email.toLowerCase(),ctx,expectedReviewToken});
+      if (!result) { res.status(404).json({status:'unknown'}); return; }
+      res.json(result);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : '';
+      if (['CONFLICT_FINANCIAL_REVIEW_CHANGED','CONFLICT_FINANCIAL_REVIEW_MISSING','CONFLICT_FINANCIAL_METADATA_REVIEW'].includes(code)) {
+        res.status(409).json({code,error:'وضعیت سند نیازمند بازبینی مجدد است؛ قفل حفظ شد.'}); return;
+      }
+      res.status(503).json({status:'unknown'});
+    }
+  };
+  app.get('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
+  app.post('/api/sql/financials/operations/:operationId/review', requireAuth, handleFinancialOperationReview);
+
+  // Explicit admin-only barrier, not a reversal, refund or proof about a different key.
+  app.post('/api/sql/financials/operations/:operationId/cancel-uncommitted', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control','no-store');
+    const ctx = await resolveAuthorizedStaff(req,res);
+    if (!ctx || !req.user?.uid || !req.user.email) return;
+    if (!isClinicAdmin(ctx)) {res.status(403).json({error:'فقط مدیر مجاز به مسدودکردن عملیات معلق است.'});return;}
+    if (req.body?.confirm !== true) {res.status(400).json({error:'تأیید صریح الزامی است.'});return;}
+    try {
+      const result = await cancelUncommittedFinancialOperationSql({operationId:req.params.operationId,
+        entityId:req.body?.entityId,actorUid:req.user.uid,actorEmail:req.user.email.toLowerCase(),ctx});
+      res.json(result);
+    } catch (error) {
+      const code=error instanceof Error?error.message:'';
+      if(code==='INVALID_FINANCIAL_OPERATION_ID'){res.status(400).json({code,error:'شناسه عملیات نامعتبر است.'});return;}
+      if(code==='CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE'){res.status(409).json({code,error:'مسدودکردن این عملیات ممکن نیست؛ نیاز به بررسی دارد.'});return;}
+      res.status(503).json({status:'unknown'});
+    }
+  });
+
+  app.post('/api/sql/plan-receipts', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+    if (!isClinicAdmin(ctx)) return res.status(403).json({error:'دسترسی مدیر لازم است'});
+    try {
+      const result = await receivePlanSql(req.body, ctx, req.user.uid, req.user.email);
+      const rev = await getClinicRevision();
+      broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email);
+      res.setHeader('Cache-Control','no-store');
+      res.json({ok:true,...result,...rev});
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      res.status(/^(CONFLICT_|INVALID_|LOCKED_|EXCESS_)/.test(code) ? 409 : 500)
+        .json({error:'وضعیت اقساط، رسید و قفل دوره را بررسی کنید.'});
+    }
+  });
+
   app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
@@ -1366,7 +1457,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
     const rawIdem = readIdempotencyHeader(req);
     const idemKey = normalizeIdempotencyKey(rawIdem);
-    const idemScope = idemKey ? `entity:${req.user.uid}:${entityType}:${idemKey}` : null;
+    // Keyed financial requests use the SQL receipt inside the transaction.
+    const idemScope = idemKey && !(entityType==='financial' && req.get('x-minadental-operation-id')) ? `entity:${req.user.uid}:${entityType}:${idemKey}` : null;
     if (idemScope) {
       let cached: { status: number; body: unknown } | null = null;
       try {
@@ -1398,7 +1490,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
 
     const executeWrite = async (): Promise<{ status: number; body: unknown }> => {
+      const operationId=entityType==='financial'?req.get('x-minadental-operation-id'):undefined;
       const rev = await upsertEntitySql({
+        operationId,
         entityType,
         record,
         expectedUpdatedAt,
@@ -1407,7 +1501,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         ctx,
       });
       broadcastClinicRevision(rev.revision, rev.serverTime, req.user!.email!.toLowerCase());
-      const responseBody = { ok: true, ...rev };
+      const responseBody = { ok: true, ...rev, ...(operationId?{operationId,operationKind:'upsert',replayed:false}:{}) };
       if (idemScope) {
         storeIdempotencyResult(idemScope, 200, responseBody);
         try {
@@ -1513,6 +1607,11 @@ export async function createClinicApiApp(): Promise<express.Express> {
           code: 'INVALID_STATE_TRANSITION',
           error: msg.slice('INVALID_STATE_TRANSITION:'.length) || 'تغییر وضعیت درخواستی طبق چرخه مجاز نیست.',
         });
+        return;
+      }
+      if (['CONFLICT_DUPLICATE_SAYADI','CONFLICT_OPERATION_CANCELLED','CONFLICT_OPERATION_REVIEW_REQUIRED',
+        'CONFLICT_GUARANTEE_REVIEW_REQUIRED','CONFLICT_CHECK_REPLACEMENT'].includes(msg)) {
+        res.status(409).json({code:msg,error:'این شناسه یا سند مالی نیازمند بازبینی است.'});
         return;
       }
       if (msg.startsWith('CONFLICT_DUPLICATE_NATIONAL_ID:')) {
@@ -2802,7 +2901,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       const reason = decodeDeleteReasonFromRequest(req);
+      const operationId=entityType==='financial'?req.get('x-minadental-operation-id'):undefined;
       const rev = await deleteEntitySql({
+        operationId,
         entityType,
         id,
         actorUid: req.user.uid,
@@ -2811,7 +2912,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         reason,
       });
       broadcastClinicRevision(rev.revision, rev.serverTime, req.user.email.toLowerCase());
-      res.json({ ok: true, ...rev });
+      res.json({ ok: true, ...rev, ...(operationId?{operationId,operationKind:'delete',replayed:false}:{}) });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Delete error';
       if (msg === 'FORBIDDEN_OWNER_PROTECTED') {

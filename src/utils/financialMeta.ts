@@ -34,6 +34,9 @@ interface FinancialPackedMeta {
   installmentPaidCount?: number;
   installmentAmountEach?: number;
   installmentPlanId?: string;
+  installmentReceived?: number;
+  implantCaseId?: string;
+  planAllocations?: {sourceId: string; amount: number}[];
   expenseCategory?: ClinicExpenseCategory;
   isRecurringExpense?: boolean;
   recurringDay?: number;
@@ -94,6 +97,9 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
     meta.installmentAmountEach = f.installmentAmountEach;
   }
   if (f.installmentPlanId) meta.installmentPlanId = f.installmentPlanId;
+  if (f.implantCaseId) meta.implantCaseId = f.implantCaseId;
+  if (f.installmentReceived !== undefined) meta.installmentReceived = f.installmentReceived;
+  if (f.planAllocations) meta.planAllocations = f.planAllocations;
   if (f.expenseCategory) meta.expenseCategory = f.expenseCategory;
   if (f.isRecurringExpense) meta.isRecurringExpense = true;
   if (typeof f.recurringDay === 'number') meta.recurringDay = f.recurringDay;
@@ -167,6 +173,9 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     installmentPaidCount: row.installmentPaidCount ?? parsed.installmentPaidCount,
     installmentAmountEach: row.installmentAmountEach ?? parsed.installmentAmountEach,
     installmentPlanId: row.installmentPlanId ?? parsed.installmentPlanId,
+    implantCaseId: row.implantCaseId ?? parsed.implantCaseId,
+    installmentReceived: row.installmentReceived ?? parsed.installmentReceived,
+    planAllocations: row.planAllocations ?? parsed.planAllocations,
     expenseCategory: row.expenseCategory ?? parsed.expenseCategory,
     isRecurringExpense: row.isRecurringExpense ?? parsed.isRecurringExpense,
     recurringDay: row.recurringDay ?? parsed.recurringDay,

@@ -1,3 +1,5 @@
+import {assertGuaranteeChangeAllowed} from '../lib/guaranteeReleaseHold.mjs';
+import { allocate, planState, type PlanRequest } from '../domain/planReceipts.ts';
 import crypto from 'crypto';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db, pool } from './index.ts';
@@ -11,6 +13,7 @@ import {
   clinics,
   dsarRequests,
   financialItems,
+  financialOperationReceipts, financialOperationCancellations,
   idempotencyKeys,
   implantCases,
   inventoryItems,
@@ -1524,7 +1527,7 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
           (f.status === 'pending' || f.status === 'bounced') &&
           (f.kind !== 'guarantee_check' || f.status === 'bounced')
       )
-      .reduce((sum, f) => sum + Math.max(0, f.amount), 0);
+      .reduce((sum, f) => sum + Math.max(0, f.amount - (f.installmentReceived ?? 0)), 0);
 
     debtByPatientId[id] = {
       treatmentDebt,
@@ -1621,6 +1624,7 @@ export type ClinicEntityType =
   | 'staff';
 
 export async function upsertEntitySql(params: {
+  operationId?:string;
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
   expectedUpdatedAt?: string;
@@ -1637,6 +1641,9 @@ export async function upsertEntitySql(params: {
 
   try {
     const savedUpdatedAtIso = await db.transaction(async (tx) => {
+      if (entityType==='financial' && params.operationId !== undefined)
+        await reserveFinancialOperation(tx,params.operationId,'upsert',actorUid,id,record);
+
       const tableMap = {
         patient: patients,
         appointment: appointments,
@@ -2101,17 +2108,29 @@ export async function upsertEntitySql(params: {
         if (!finValidation.ok) {
           throw new Error(`${finValidation.code}:${finValidation.message}`);
         }
+        if (id.startsWith('plan-pay-') || f.installmentReceived !== undefined || f.planAllocations) throw Error('INVALID_PLAN_EDIT');
         const nextFinStatus = String(f.status || 'pending');
         const prevFin = await tx
-          .select({
-            status: financialItems.status,
-            amount: financialItems.amount,
-            kind: financialItems.kind,
-            notes: financialItems.notes,
-          })
+          .select()
           .from(financialItems)
           .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, String(f.id))))
-          .limit(1);
+          .limit(1).for('update');
+        if (prevFin[0] && unpackFinancialItem<Partial<FinancialItem>>({notes:prevFin[0].notes}).installmentReceived !== undefined)
+          throw Error('INVALID_PLAN_EDIT');
+        assertGuaranteeChangeAllowed(prevFin[0] ? unpackFinancialItem(prevFin[0] as unknown as FinancialItem) : null, f);
+        if (f.sayadiStatus === 'replaced' || f.replacedByCheckId) throw Error('CONFLICT_CHECK_REPLACEMENT');
+        if (f.kind === 'check' || f.kind === 'guarantee_check') {
+          const normalized = toAsciiDigits(f.sayadiId || '').replace(/\D/g,'');
+          if (normalized && f.status !== 'returned') {
+            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'sayadi:'+CLINIC_ID+':'+normalized}))`);
+            const duplicates = await tx.select({id:financialItems.id,notes:financialItems.notes}).from(financialItems)
+              .where(and(eq(financialItems.clinicId,CLINIC_ID),inArray(financialItems.kind,['check','guarantee_check']),
+                isNull(financialItems.archivedAt),sql`${financialItems.status} <> 'returned'`,
+                sql`translate(${financialItems.notes}, '۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789') like ${'%'+normalized+'%'}`));
+            if (duplicates.some(row=>row.id!==id && toAsciiDigits(unpackFinancialItem<Partial<FinancialItem>>(row).sayadiId || '').replace(/\D/g,'')===normalized))
+              throw Error('CONFLICT_DUPLICATE_SAYADI');
+          }
+        }
         const finFsm = validateStateTransition('financial', prevFin[0]?.status, nextFinStatus, {
           allowAdminOverride: adminActor,
         });
@@ -2482,6 +2501,7 @@ export async function upsertEntitySql(params: {
 }
 
 export async function deleteEntitySql(params: {
+  operationId?:string;
   entityType: ClinicEntityType;
   id: string;
   actorUid: string;
@@ -2500,6 +2520,9 @@ export async function deleteEntitySql(params: {
 
   try {
     await db.transaction(async (tx) => {
+      if (entityType==='financial' && params.operationId !== undefined)
+        await reserveFinancialOperation(tx,params.operationId,'delete',actorUid,id,{id,reason:cleanReason});
+
       const now = new Date();
       const softDeletePatch = {
         archivedAt: now,
@@ -2535,6 +2558,11 @@ export async function deleteEntitySql(params: {
           .set(softDeletePatch)
           .where(and(eq(implantCases.id, id), eq(implantCases.clinicId, CLINIC_ID)));
       } else if (entityType === 'financial') {
+        const [prior] = await tx.select().from(financialItems).where(and(eq(financialItems.clinicId, CLINIC_ID),
+          eq(financialItems.id,id))).for('update');
+        if (prior) assertGuaranteeChangeAllowed(unpackFinancialItem(prior as unknown as FinancialItem), null);
+        if (id.startsWith('plan-pay-') || (prior && unpackFinancialItem(prior as unknown as FinancialItem).installmentReceived !== undefined))
+          throw Error('FORBIDDEN_PLAN_DELETE');
         await tx
           .update(financialItems)
           .set(softDeletePatch)
@@ -2599,7 +2627,7 @@ export async function deleteEntitySql(params: {
     });
     return await getClinicRevision();
   } catch (error) {
-    if (error instanceof Error && (error.message.startsWith('FORBIDDEN_') || error.message.startsWith('BAD_REQUEST_'))) {
+    if (error instanceof Error && (error.message.startsWith('CONFLICT_') || error.message.startsWith('FORBIDDEN_') || error.message.startsWith('BAD_REQUEST_'))) {
       throw error;
     }
     console.error('Database deleteEntity failed:', error);
@@ -5253,7 +5281,7 @@ export async function getClinicAnalyticsSummarySql(todayJalaliKey: string) {
         total: sql<number>`count(*)::int`,
         pendingCount: sql<number>`count(*) filter (where ${financialItems.status} = 'pending' and ${financialItems.kind} not in ('payment','expense'))::int`,
         bouncedCount: sql<number>`count(*) filter (where ${financialItems.status} = 'bounced')::int`,
-        pendingAmount: sql<number>`coalesce(sum(${financialItems.amount}) filter (where ${financialItems.status} in ('pending','bounced') and ${financialItems.kind} not in ('payment','expense','guarantee_check')), 0)::bigint`,
+        pendingAmount: sql<number>`coalesce(sum(${financialItems.amount} - coalesce(substring(split_part(${financialItems.notes}, '[MINADENTAL_FIN_META]:', 2) from '"installmentReceived":([0-9]{1,10})')::bigint,0)) filter (where ${financialItems.status} in ('pending','bounced') and ${financialItems.kind} not in ('payment','expense','guarantee_check')), 0)::bigint`,
         bouncedAmount: sql<number>`coalesce(sum(${financialItems.amount}) filter (where ${financialItems.status} = 'bounced'), 0)::bigint`,
       })
       .from(financialItems)
@@ -6848,10 +6876,10 @@ export async function getDailyCashboxZReportSql(dateKey?: string): Promise<Daily
   }>(
     `SELECT
        COUNT(*)::BIGINT::TEXT AS cnt,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND (kind IN ('payment','check') OR (kind='installment' AND split_part(notes, '[MINADENTAL_FIN_META]:', 2) NOT LIKE '%"installmentReceived":%')) THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
        COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'refund' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS refund_rial,
        COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'expense' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS expense_rial,
-       COALESCE(SUM(CASE WHEN status IN ('pending', 'overdue') AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS pending_rial,
+       COALESCE(SUM(CASE WHEN status IN ('pending', 'overdue') AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT - COALESCE(substring(split_part(notes, '[MINADENTAL_FIN_META]:', 2) from '"installmentReceived":([0-9]{1,10})')::bigint,0) ELSE 0 END), 0)::BIGINT::TEXT AS pending_rial,
        COALESCE(SUM(CASE WHEN status = 'held_guarantee' AND kind IN ('guarantee_check', 'promissory_note') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS guarantee_rial
      FROM financial_items
      WHERE clinic_id = $1
@@ -7350,7 +7378,7 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
          FROM financial_items f
-         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND f.kind IN ('payment', 'installment', 'check')
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND (f.kind IN ('payment','check') OR (f.kind='installment' AND split_part(f.notes, '[MINADENTAL_FIN_META]:', 2) NOT LIKE '%"installmentReceived":%'))
        ), 0)::BIGINT::TEXT AS fin_paid,
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
@@ -7770,6 +7798,7 @@ export async function runMigrationDryRunOrApplySql(params: {
       });
       if (f.status === 'paid' && Number(f.amount || 0) > 0) {
         const val = BigInt(Math.round(f.amount));
+        if (f.kind === 'installment' && f.installmentReceived !== undefined) continue;
         const txId = `mig_fin:${f.id}`;
         if (f.kind === 'payment' || f.kind === 'installment' || f.kind === 'check') {
           await tx.insert(ledgerEntries).values([
@@ -7945,6 +7974,7 @@ export async function rollbackMigrationBackupSql(params: {
       for (const f of finRows) {
         if (f.status === 'paid' && Number(f.amount || 0) > 0) {
           const val = BigInt(Math.round(f.amount));
+          if (f.kind === 'installment' && unpackFinancialItem(f as unknown as FinancialItem).installmentReceived !== undefined) continue;
           const txId = `rb_fin:${f.id}`;
           if (f.kind === 'payment' || f.kind === 'installment' || f.kind === 'check') {
             await tx.insert(ledgerEntries).values([
@@ -8748,3 +8778,206 @@ export async function recordSentReminderIdsSql(params: {
 
 
 
+
+// MD-CHG-G00-0049. The schedule is not a cash receipt. Lock the plan before
+// comparing the operator's snapshot and post a single journal transaction.
+export async function receivePlanSql(q: PlanRequest, ctx: AuthorizedStaffContext, actorUid: string, actorEmail: string) {
+  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PLAN');
+  if (!q || ![q.patientId,q.sourceId,q.planId,q.operationId].every(v => typeof v === 'string' && v.trim() && v.length <= 200)
+      || !/^[a-zA-Z0-9_-]{12,100}$/.test(q.operationId) || !['cash','pos','transfer'].includes(q.method)
+      || !Number.isSafeInteger(q.amount) || q.amount < 1) throw Error('INVALID_PLAN');
+  const id = 'plan-pay-' + q.operationId;
+  const today = getJalaliKeyInTehran();
+  return db.transaction(async tx => {
+    const [clinic] = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).for('share');
+    const locks = JSON.parse(clinic.reminderPrefsJson).lockedFinanceMonths ?? [];
+    const [patient] = await tx.select().from(patients).where(and(eq(patients.clinicId, CLINIC_ID),
+      eq(patients.id,q.patientId),isNull(patients.archivedAt))).for('share');
+    if (!patient) throw Error('INVALID_PATIENT');
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:entity:'+CLINIC_ID+':financial:'+id}))`);
+    const records = await tx.select().from(financialItems).where(and(eq(financialItems.clinicId, CLINIC_ID),
+      eq(financialItems.patientId,q.patientId),eq(financialItems.kind,'installment'),isNull(financialItems.archivedAt)))
+      .orderBy(asc(financialItems.id)).for('update');
+    const rows = records.map(r => unpackFinancialItem(r as unknown as FinancialItem)).filter(f => f.installmentPlanId === q.planId);
+    const [existing] = await tx.select().from(financialItems).where(eq(financialItems.id,id));
+    if (existing) {
+      const old = unpackFinancialItem(existing as unknown as FinancialItem);
+      if (existing.clinicId !== CLINIC_ID || existing.archivedAt || old.kind !== 'payment' ||
+          old.patientId !== q.patientId || old.paymentMethod !== q.method || old.amount !== q.amount ||
+          old.installmentPlanId !== q.planId || old.planAllocations?.[0]?.sourceId !== q.sourceId) throw Error('CONFLICT_RECEIPT');
+      const [im] = old.implantCaseId ? await tx.select().from(implantCases).where(and(
+        eq(implantCases.clinicId,CLINIC_ID),eq(implantCases.patientId,patient.id),
+        eq(implantCases.id,old.implantCaseId),isNull(implantCases.archivedAt))) : [];
+      return {rows,receipt:old,implant:im ? unpackImplantCaseItem(im as unknown as ImplantCase) : undefined};
+    }
+    if (planState(rows) !== q.expected) throw Error('CONFLICT_PLAN');
+    const result = allocate(rows,q.sourceId,q.amount);
+    const source = rows.find(f => f.id === q.sourceId)!;
+    const touched = result.rows.filter(f => result.allocations.some(a => a.sourceId === f.id));
+    if ([today,...touched.map(f=>f.dueDateKey)].some(d=>locks.includes(d.slice(0,7)))) throw Error('LOCKED_PLAN');
+    const now = new Date();
+    for (const f of touched) {
+      await tx.update(financialItems).set({notes:packFinancialNotesForSql(f),status:f.status,updatedAt:now})
+        .where(and(eq(financialItems.id,f.id),eq(financialItems.clinicId,CLINIC_ID)));
+    }
+    const receipt: FinancialItem = {
+      id, patientId:patient.id, patientName:patient.fullName, doctorName:source.doctorName,
+      toothPalmer:source.toothPalmer, kind:'payment', title:'وصول اقساط · '+source.title,
+      installmentPlanId:q.planId, planAllocations:result.allocations, amount:q.amount,
+      issueDateKey:today, dueDateKey:today, status:'paid', paymentMethod:q.method,
+      bankName:'',checkNumber:'',reminderDaysBefore:0,notes:'شناسه رسید '+id,
+    };
+    let implant: ImplantCase | undefined;
+    if (source.implantCaseId || source.title.includes('ایمپلنت')) {
+      if (!source.toothPalmer) throw Error('INVALID_IMPLANT');
+      const matches = await tx.select().from(implantCases).where(and(eq(implantCases.clinicId,CLINIC_ID),
+        eq(implantCases.patientId,patient.id),eq(implantCases.toothPalmer,source.toothPalmer),
+        source.implantCaseId ? eq(implantCases.id,source.implantCaseId) : undefined,
+        isNull(implantCases.archivedAt))).for('update');
+      if (matches.length !== 1) throw Error('INVALID_IMPLANT');
+      const im = unpackImplantCaseItem(matches[0] as unknown as ImplantCase);
+      const prior = im.sessionPayments ?? [];
+      const paid = Math.max(im.paidAmount ?? 0,prior.reduce((s,p)=>s+p.amount,0));
+      implant = {...im,paidAmount:paid+q.amount,sessionPayments:[...prior,{
+        id,linkedFinancialId:id,amount:q.amount,stageTag:im.stage,sessionTitle:receipt.title,
+        dateKey:today,paymentMethod:q.method,doctorName:source.doctorName || im.doctorName,
+      }]};
+      receipt.implantCaseId = im.id;
+      await tx.update(implantCases).set({notes:packImplantNotesForSql(implant),updatedAt:now})
+        .where(and(eq(implantCases.id,im.id),eq(implantCases.clinicId,CLINIC_ID)));
+    }
+    await tx.insert(financialItems).values({...receipt,clinicId:CLINIC_ID,notes:packFinancialNotesForSql(receipt),updatedAt:now});
+    const common = {clinicId:CLINIC_ID, transactionId:'fin:'+id, patientId:patient.id, financialItemId:id,
+      description:receipt.title, actorUid};
+    const value = BigInt(q.amount);
+    await tx.insert(ledgerEntries).values([
+      {...common,accountCode:'1010',entryType:'debit',debitRial:value},
+      {...common,accountCode:'1200',entryType:'credit',creditRial:value},
+    ]);
+    const audit = {actorUid,actorEmail,action:'PLAN_PAYMENT',entityType:'financial',entityId:id};
+    await tx.insert(auditLogs).values({...audit,clinicId:CLINIC_ID});
+    await appendAuditHashChainTx(tx,{...audit,payload:receipt});
+    return {rows:result.rows,receipt,implant};
+  });
+}
+
+function stableFinancialRequest(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(stableFinancialRequest).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    return '{' + Object.entries(value).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0)
+      .map(([key, val]) => JSON.stringify(key) + ':' + stableFinancialRequest(val)).join(',') + '}';
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+export function validFinancialOperationId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+}
+export async function getFinancialOperationStatusSql(operationId: string, actorUid: string, ctx: AuthorizedStaffContext) {
+  if (!hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
+  if (!validFinancialOperationId(operationId)) throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  const [receipt] = await db.select({
+    operationId: financialOperationReceipts.operationId,
+    entityId: financialOperationReceipts.entityId,
+    committedAt: financialOperationReceipts.committedAt,
+    operationKind: financialOperationReceipts.operationKind,
+  }).from(financialOperationReceipts).where(and(
+    eq(financialOperationReceipts.operationId, operationId),
+    eq(financialOperationReceipts.clinicId, CLINIC_ID),
+    eq(financialOperationReceipts.actorUid, actorUid),
+    inArray(financialOperationReceipts.operationKind, ['upsert','delete'])
+  )).limit(1);
+  return receipt ? { ...receipt, status: 'committed' as const } : null;
+}
+
+// Review historical commit against the current authoritative row, never replay a payment.
+// Preview and confirm use the same lock order as keyed upsert. Confirm audits only.
+export async function reviewFinancialOperationSql(params: {
+  operationId: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
+  expectedReviewToken?: string;
+}) {
+  const {operationId, actorUid, actorEmail, ctx, expectedReviewToken} = params;
+  if (!hasStaffPermission(ctx, 'finance_manage')) throw Error('FORBIDDEN_PERMISSION');
+  if (!validFinancialOperationId(operationId)) throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + operationId}))`);
+    const [receipt] = await tx.select().from(financialOperationReceipts).where(and(
+      eq(financialOperationReceipts.operationId, operationId),
+      eq(financialOperationReceipts.clinicId, CLINIC_ID),
+      eq(financialOperationReceipts.actorUid, actorUid)
+    )).limit(1);
+    if (!receipt) return null;
+    if (receipt.operationKind !== 'upsert' && receipt.operationKind !== 'delete') throw Error('CONFLICT_FINANCIAL_METADATA_REVIEW');
+    if (receipt.operationKind === 'delete' && !isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:' + receipt.entityId}))`);
+    const [row] = await tx.select().from(financialItems).where(and(isNull(financialItems.archivedAt), eq(financialItems.id, receipt.entityId), eq(financialItems.clinicId, CLINIC_ID))).limit(1).for('share');
+    if (receipt.operationKind === 'delete' && row) throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
+    if (receipt.operationKind === 'upsert' && !row) throw Error('CONFLICT_FINANCIAL_REVIEW_MISSING');
+
+    const snapshot = row ? JSON.parse(JSON.stringify(row)) : {operationId, entityId:receipt.entityId, operationKind:'delete', absent:true};
+    const reviewToken = crypto.createHash('sha256').update(stableFinancialRequest(snapshot)).digest('hex');
+    if (expectedReviewToken !== undefined) {
+      if (expectedReviewToken !== reviewToken) throw Error('CONFLICT_FINANCIAL_REVIEW_CHANGED');
+      await tx.insert(auditLogs).values({
+        clinicId: CLINIC_ID, actorUid, actorEmail, action: 'REVIEW_FINANCIAL_OPERATION',
+        entityType: 'financial_operation', entityId: operationId,
+      });
+    }
+    const record = row ? unpackFinancialItem(row as unknown as FinancialItem) : null;
+    return {
+      operationId, entityId: receipt.entityId, operationKind:receipt.operationKind, committedAt: receipt.committedAt.toISOString(),
+      reviewToken, status: 'committed' as const, reviewed: expectedReviewToken !== undefined,
+      // Current row, not the original request or a statement of total patient balance.
+      record,
+    };
+  });
+}
+
+// Explicit administrative barrier for an unknown keyed request. This does not undo a payment.
+// The same operation lock serializes with admission of a delayed financial upsert.
+export async function cancelUncommittedFinancialOperationSql(params: {
+  operationId: string; entityId: string; actorUid: string; actorEmail: string; ctx: AuthorizedStaffContext;
+}) {
+  const {operationId, entityId, actorUid, actorEmail, ctx} = params;
+  if (!isClinicAdmin(ctx)) throw Error('FORBIDDEN_PERMISSION');
+  if (!validFinancialOperationId(operationId) || typeof entityId !== 'string' || !entityId ||
+      entityId !== entityId.trim() || entityId.length > 200) throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + operationId}))`);
+    const [receipt] = await tx.select({operationId:financialOperationReceipts.operationId})
+      .from(financialOperationReceipts).where(eq(financialOperationReceipts.operationId, operationId)).limit(1);
+    // Never reveal a receipt belonging to another actor, or cancel a committed key.
+    if (receipt) throw Error('CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE');
+    const [prior] = await tx.select().from(financialOperationCancellations)
+      .where(eq(financialOperationCancellations.operationId, operationId)).limit(1);
+    if (prior) {
+      if (prior.clinicId !== CLINIC_ID || prior.actorUid !== actorUid || prior.entityId !== entityId)
+        throw Error('CONFLICT_FINANCIAL_CANCELLATION_UNAVAILABLE');
+      return {status:'cancelled' as const, operationId,entityId,cancelledAt:prior.cancelledAt.toISOString()};
+    }
+    // Serialize first cancellation-barrier insertion with entity restore/mutation.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial:' + entityId}))`);
+    const [barrier] = await tx.insert(financialOperationCancellations).values({
+      operationId,clinicId:CLINIC_ID,actorUid,entityId,
+    }).returning();
+    await tx.insert(auditLogs).values({
+      clinicId:CLINIC_ID,actorUid,actorEmail,action:'CANCEL_UNCOMMITTED_FINANCIAL_OPERATION',
+      entityType:'financial_operation',entityId:operationId,
+    });
+    return {status:'cancelled' as const,operationId,entityId,cancelledAt:barrier.cancelledAt.toISOString()};
+  });
+}
+
+
+async function reserveFinancialOperation(tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  operationId:string, operationKind:'upsert'|'delete', actorUid:string, entityId:string, payload:unknown) {
+  if (!validFinancialOperationId(operationId)) throw Error('INVALID_FINANCIAL_OPERATION_ID');
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:financial-operation:' + operationId}))`);
+  const [blocked]=await tx.select().from(financialOperationCancellations)
+    .where(eq(financialOperationCancellations.operationId,operationId));
+  if (blocked) throw Error('CONFLICT_OPERATION_CANCELLED');
+  const requestHash=crypto.createHash('sha256').update(stableFinancialRequest(payload)).digest('hex');
+  const inserted=await tx.insert(financialOperationReceipts).values({
+    operationId,operationKind,actorUid,entityId,clinicId:CLINIC_ID,requestHash
+  }).onConflictDoNothing().returning();
+  if (!inserted.length) throw Error('CONFLICT_OPERATION_REVIEW_REQUIRED');
+}

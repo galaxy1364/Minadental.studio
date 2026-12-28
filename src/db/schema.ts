@@ -674,3 +674,22 @@ export const dsarRequests = pgTable(
 );
 
 
+
+export const financialOperationReceipts = pgTable('financial_operation_receipts', {
+  operationId: text('operation_id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  entityId: text('entity_id').notNull(),
+  requestHash: text('request_hash').notNull(),
+  operationKind: text('operation_kind').notNull().default('upsert'),
+  committedAt: timestamp('committed_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const financialOperationCancellations = pgTable('financial_operation_cancellations', {
+  operationId: text('operation_id').primaryKey(),
+  clinicId: text('clinic_id').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  entityId: text('entity_id').notNull(),
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }).defaultNow().notNull(),
+});
+

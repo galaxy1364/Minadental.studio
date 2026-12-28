@@ -326,9 +326,9 @@ export function getDriveAccessToken(): string | null {
 export function getCurrentClinicActorUid(): string | null {
   const user = cachedAuthInstance?.currentUser ?? null;
   if (user) return user.emailVerified && user.email ? user.uid : null;
-  if (inMemoryStaffToken && inMemoryStaffUser) {
+  if (inMemoryStaffUser) {
     const expMs = Date.parse(inMemoryStaffUser.expiresAtIso);
-    if (!Number.isFinite(expMs) || expMs > Date.now()) {
+    if (Number.isFinite(expMs) && expMs > Date.now()) {
       return inMemoryStaffUser.uid;
     }
   }

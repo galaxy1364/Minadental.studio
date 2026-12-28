@@ -1,0 +1,26 @@
+# MD-CHG-G00-0049 · QA only
+Base 99c8749c604a795bef4c00c6123ee79981b76015, tree 24b9ef3db484c7baf2d11a530deefb594661bf12. Version 1.3.0, build 10683.
+MD-BUG-G00-0049 / MD-TST-G00-CAT14-0049. Plan rows previously closed before a separate payment write. Preserve principal and dates, apply actual integer toman to selected row and following dues, refuse excess or incomplete plans, commit one receipt with allocations, journal and audit atomically. Reconcile by patient and source IDs. No production writes. Prior OPEN items and 048 remain open.
+
+## MD-CHG-MAIN-076 · 2026-12-28 · IMPLEMENTED_CANDIDATE
+Draft QA branch qa/md-049-plan-receipts. Rebased on b451db25678e320edfc99e36c40ebf41d1d4fb56 (tree 841b395d187c3591af06fe8371f4902b55ebac67). Preserves upstream tile and glass changes. Tested runtime and tests tree before evidence 6da6d4ea70d10e1ed6362762473c6b93557a61fa. Selectively adapted safety logic from engineering 56b446507d65e1c363eac40373bf05a04b056aa0 (continuity 075). No wholesale branch replacement. No change to release manifests, no merge, no live migration. Preserve prior OPEN items.
+
+## بازبینی با بیمار آزمایشی
+در یک پایگاه آزمایشی خالی، برای یک بیمار شش قسط یک‌میلیونی بسازید. با حساب مدیر از مالی یا پرونده روی پرداخت قسط بزنید. مبلغ ۴۰۰ هزار مانده قسط اول را به ۶۰۰ هزار می‌رساند. سپس یک میلیون و ۸۰۰ هزار از همان ردیف، دو قسط را کامل و ۲۰۰ هزار از قسط سوم را وصول می‌کند. با دریافت ۸۰۰ هزار دیگر، سه قسط باز به مبلغ سه میلیون باقی می‌ماند. مانده از قسط انتخابی به بعد محاسبه می‌شود. پرداخت بالاتر از این سقف مسدود است. مبلغ‌ها تومان هستند. پرداخت به منزله اتصال بانکی یا ثبت صیاد در بانک نیست.
+
+![ورود مبلغ](input-390.png)
+![تأیید](receipt-390.png)
+![حالت تیره](receipt-1024.png)
+
+## MD-EVD-MAIN-076 · local execution
+- Node 24.24.0, Bun frozen lock (scripts disabled), PostgreSQL 19.0 disposable with pg_trgm, Playwright 1.66.0 and Chromium 158.0.8127.0. Earlier npm installation ran into disk constraints. The tested worktree used Bun. The tsx CLI IPC socket was denied so the same suites ran via node --import tsx. Initial PG fixture lacked pg_trgm. Initial browser wrapper lacked Chromium. Both corrected. Scripts served same-origin under CSP. No real patient data or production service.
+- RED 99c8749: SQL notes round trip lost the 400000 partial, returned 1000000 instead of 600000. Allocation function absent. Original 30-file selection minus new tests, 248/280, 32 failures matching first candidate. Intermediate 278/282. Initial unseeded audit 90/93, seeded 92/93, secretary self-share exposure fixed. No test removed.
+- Final local exit 0 each. tsc --noEmit. DETERMINISTIC_BUILD=true vite build (PWA 122 precache entries, warnings for fonts, chunks and dynamic imports). git diff --cached --check. Unsigned web build only.
+- node --import tsx --test on scripts/*.test.{ts,mjs} excluding security-browser, security-postgres, dossier-mounted-provider and plan-postgres. 282/282, zero skipped/cancelled/todo. Includes source contract checks and injected callback tests. No claim that these are 282 user journeys.
+- node --import tsx scripts/run-domain-audit-tests.ts on separate disposable schema with synthetic clinic, 30 patients and the suite's three staff identities. 93/93 including the suite's property trials. Role, conflict, ledger and static UI checks. No real SMS or payment.
+- node --import tsx --test scripts/plan-postgres.test.mjs after Vite build, CHROMIUM_PATH set, SQL_HOST=127.0.0.1 SQL_DB_NAME=minadental_test_049 SQL_USER=fixture_user and a new empty database on an isolated local port. 1/1 integration scenario. Seeds synthetic patient, implant and six rows. Posts appointment, treatment, laboratory, reminder, check via authenticated Express, independently reads data. Rejects booking overlap, duplicate Sayadi, late cancelled operation, repeated key, locked month and foreign patient. Exercises review, transaction failure, concurrent stale request, receipt replay, journal totals and implant session deduplication. Mounted receipt sheet on fixture page at 320/390/1024. Browser sends real POST at 390 using a test staff session. Reads dossier again. IndexedDB pending intent survives reload. Screenshots from isolated component. Full application navigation, real staff login and native devices remain unverified.
+
+## Unresolved gates
+- Require approved staging rehearsal of existing migrations 015–017, backup and restore drill before any rollout. Do not point QA at a live database. Confirm ledger units (legacy fields named Rial store the app's numeric amounts), historical duplicates, refund handling and archived-row reports independently.
+- Six-row plan creation and legacy non-plan installments still have separate writes. Network interruption in those paths needs atomic operations. Incomplete plans are rejected by the new allocator. Cross-device offline reconciliation and backup completeness are open. Legacy financial queue is held for review. Guarantee release and check substitution remain on safety hold. No production merge.
+- Pending whole-application RTL and theme audit, real device testing, provider CI, independent financial and clinical review including implant stages, doctor settlement, lab delivery, external messaging and owner UAT. Review rollback by revert. Branch review is required before deployment.

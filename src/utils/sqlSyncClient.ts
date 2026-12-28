@@ -204,6 +204,7 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
     }
     throw new Error(data.error || 'Request failed (401)');
   }
+  if (res.status===404 && url.startsWith('/api/sql/financials/operations/')) throw new SqlRequestRejectedError(404);
   if (!res.ok) {
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     const reqId = res.headers.get('x-request-id');
@@ -454,7 +455,7 @@ export async function upsertSqlEntity(
     entityUpdatedAtIso?: string;
   }>('/api/sql/entity', {
     method: 'POST',
-    headers: { 'X-Idempotency-Key': autoKey },
+    headers: { 'X-Idempotency-Key': autoKey, ...(entityType==='financial' && idempotencyKey ? {'X-MinaDental-Operation-Id':idempotencyKey} : {}) },
     body: JSON.stringify({
       entityType,
       record: recObj,
@@ -532,6 +533,7 @@ export async function deleteSqlEntity(
 ): Promise<{ ok: boolean; revision: string; serverTime: string }> {
   const unlockToken = unlockTokenOverride || getMemoryDeleteUnlockToken();
   const headers = buildDeleteSecurityHeaders({ unlockToken, idempotencyKey, reason });
+  if (headers && entityType==='financial' && idempotencyKey) headers['X-MinaDental-Operation-Id']=idempotencyKey;
   const res = await sqlFetch<{ ok: boolean; revision: string; serverTime: string }>(
     `/api/sql/entity/${encodeURIComponent(entityType)}/${encodeURIComponent(id)}`,
     {
@@ -1378,3 +1380,16 @@ export async function triggerRemoteWipeSqlApi(payload: {
 
 
 
+
+export function submitPlanReceipt(request: import('../domain/planReceipts').PlanRequest) {
+  return sqlFetch<{ok:boolean;rows:FinancialItem[];receipt:FinancialItem;implant?:import('../types/clinic').ImplantCase}>(
+    '/api/sql/plan-receipts',{method:'POST',body:JSON.stringify(request)});
+}
+
+export class SqlRequestRejectedError extends Error {
+  constructor(public status:number) {super('SQL_REQUEST_REJECTED');}
+}
+export function fetchFinancialOperationStatus(operationId:string){
+  return sqlFetch<{status:'committed';operationId:string;entityId:string}>(
+    '/api/sql/financials/operations/'+encodeURIComponent(operationId),{cache:'no-store'});
+}

@@ -1,3 +1,4 @@
+import {splitInstallmentsExact} from '../domain/clinicRules';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import { copyTextSafely } from '../utils/clipboard';
@@ -148,6 +149,7 @@ import {
 } from '../utils/implantDomain';
 import {
   addDaysToJalaliKey,
+  addJalaliMonths,
   diffJalaliDays,
   formatJalaliDisplay,
   formatPersianNumber,
@@ -2183,7 +2185,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     if (sessionPayDocKind !== 'payment') {
       if (sessionPayDocKind === 'installment' && sessionPayInstallmentMonths > 1) {
         const planId = securePrefixedId('plan-imp', 8);
-        const perMonth = Math.round(sessionPayAmount / sessionPayInstallmentMonths);
+        const parts = splitInstallmentsExact(sessionPayAmount,sessionPayInstallmentMonths);
+        if (parts.includes(0)) {
+          setErrorFeedback('مبلغ کل باید حداقل به تعداد اقساط تومان باشد.');
+          return;
+        }
+        const perMonth = parts[0];
         await requestTwoStepConfirmation({
           kind: 'create',
           moduleLabel: 'مالی ایمپلنت (اقساط)',
@@ -2198,11 +2205,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           ],
         });
         for (let i = 0; i < sessionPayInstallmentMonths; i++) {
-          const isLast = i === sessionPayInstallmentMonths - 1;
-          const stepAmount = isLast
-            ? Math.max(0, sessionPayAmount - perMonth * (sessionPayInstallmentMonths - 1))
-            : perMonth;
-          const stepDue = addDaysToJalaliKey(sessionPayDueDate, i * 30);
+          const stepAmount = parts[i];
+          const stepDue = addJalaliMonths(sessionPayDueDate, i);
           await upsertFinancial(
             {
               patientId: sessionPayModalCase.patientId,
@@ -2222,7 +2226,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
               bankName: '',
               checkNumber: '',
               installmentPlanId: planId,
-              installmentAmountEach: perMonth,
+              implantCaseId: sessionPayModalCase.id,
+              installmentAmountEach: stepAmount,
               installmentTotalCount: sessionPayInstallmentMonths,
               installmentPaidCount: 0,
               reminderDaysBefore: sessionPayReminderDays,
