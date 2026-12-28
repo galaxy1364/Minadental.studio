@@ -54,9 +54,7 @@ export function isImplantCoveredByTreatment(
 ): boolean {
   return treatments.some(
     (t) =>
-      (t.patientId === im.patientId ||
-        (Boolean(im.patientName?.trim()) &&
-          t.patientName.trim() === im.patientName.trim())) &&
+      Boolean(im.patientId && t.patientId === im.patientId) &&
       t.toothPalmer === im.toothPalmer &&
       (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
   );
