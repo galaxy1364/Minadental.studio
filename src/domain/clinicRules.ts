@@ -196,7 +196,7 @@ export function isSamePatientIdentity(
 ): boolean {
   const idA = String(a.patientId || '').trim();
   const idB = String(b.patientId || '').trim();
-  if (idA && idB && idA === idB) return true;
+  if (idA && idB) return idA === idB;
 
   const phoneA = normalizeClinicPhoneSuffix(a.patientPhone);
   const phoneB = normalizeClinicPhoneSuffix(b.patientPhone);
@@ -552,7 +552,10 @@ export function validateFinancialDomainRules(input: DomainFinancialCandidate): F
       message: 'تاریخ سررسید شمسی نامعتبر است.',
     };
   }
-  const sayadi = toAsciiDigitsPure(String(input.sayadiId || '').trim()).replace(/[^\d]/g, '');
+  if (kind === 'payment' && amount === 0) {
+    return { ok: false, code: 'INVALID_FINANCIAL_DATA', message: 'مبلغ دریافت باید مثبت باشد.' };
+  }
+  const sayadi = toAsciiDigitsPure(String(input.sayadiId || '').trim()).replace(/[\s-]/g, '');
   if (sayadi.length > 0 && (sayadi.length !== 16 || /^(\d)\1{15}$/.test(sayadi))) {
     return {
       ok: false,
@@ -638,6 +641,10 @@ export function validateLabOrderDomainRules(input: DomainLabOrderCandidate): Lab
       };
     }
   }
+  const sent = normalizeJalaliDateKey(input.sendDateKey || '');
+  if (sent && [input.dueDateKey, input.receivedDateKey].some(d => d && normalizeJalaliDateKey(d) < sent)) {
+    return { ok: false, code: 'INVALID_LAB_ORDER_DATA', message: 'تاریخ تحویل یا دریافت نمی‌تواند پیش از ارسال باشد.' };
+  }
   return { ok: true };
 }
 
@@ -646,6 +653,7 @@ export interface DomainPatientCandidate {
   phone?: string;
   fileNumber?: string;
   nationalId?: string;
+  idType?: 'iranian' | 'foreign' | 'infant';
 }
 
 export type PatientRuleResult =
@@ -671,6 +679,11 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
       code: 'INVALID_PATIENT_DATA',
       message: 'شماره موبایل معتبر ۱۱ رقمی ایرانی (شروع با ۰۹) الزامی است.',
     };
+  }
+  if (input.idType === 'foreign') {
+    const doc = toAsciiDigitsPure(input.nationalId || '').trim().toUpperCase();
+    return /^[A-Z0-9]{6,16}$/.test(doc) ? {ok:true} :
+      {ok:false, code:'INVALID_PATIENT_DATA', message:'شناسه اتباع یا گذرنامه را بررسی کنید.'};
   }
   const natRaw = toAsciiDigitsPure(String(input.nationalId || '')).replace(/[^\d]/g, '');
   if (natRaw.length > 0 && !/^\d{10}$/.test(natRaw)) {
