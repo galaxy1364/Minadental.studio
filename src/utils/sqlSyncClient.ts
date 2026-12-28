@@ -463,7 +463,7 @@ export async function upsertSqlEntity(
     revision: string;
     serverTime: string;
     entityUpdatedAtIso?: string;
-  }>('/api/sql/entity', {
+  }>(entityType === 'financial' && recObj.collectionRequest ? '/api/sql/collect-installment' : '/api/sql/entity', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': autoKey },
     body: JSON.stringify({
