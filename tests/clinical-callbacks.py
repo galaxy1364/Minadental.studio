@@ -109,3 +109,21 @@ await assert.rejects(()=>attempt())
 console.log('adapter: failed receipt, failed ledger, commit, replay passed')
 """
 execute(s)
+
+repo=Path('src/db/clinicRepo.ts').read_text().split('export async function restoreSnapshotSql',1)[1]
+block=repo.split('for (const f of payload.financials || []) {',1)[1].split('await tx',1)[0]
+execute("""import assert from 'node:assert/strict'
+const CLINIC_ID='qa',packFinancialNotesForSql=()=>''
+function restore(f:any){
+"""+block+"""
+return finPayload
+}
+const stamp='2026-12-28T06:00:00.000Z'
+const row=restore({id:'qa',archivedAt:stamp,deletedByUid:'qa',deleteReason:'duplicate'})
+assert.equal(row.archivedAt.toISOString(),stamp)
+assert.equal(row.deletedByUid,'qa')
+assert.equal(row.deleteReason,'duplicate')
+assert.throws(()=>restore({archivedAt:'invalid'}),/INVALID_FINANCIAL_ARCHIVE_DATE/)
+assert.equal('archivedAt' in restore({id:'legacy'}),false)
+console.log('archive restore mapping passed')
+""")
