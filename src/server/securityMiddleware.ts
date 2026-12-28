@@ -48,9 +48,27 @@ export const csrfOriginGuardMiddleware: express.RequestHandler = (req, res, next
   const hasBearer = authHeader.startsWith('Bearer ');
   const originHeader = String(req.headers.origin || '').trim();
   const refererHeader = String(req.headers.referer || '').trim();
+  const hasSessionCookie = String(req.headers.cookie || '').includes('minadental_staff_session=');
+  const hasCustomHeader = Boolean(String(req.headers['x-requested-with'] || '').trim());
+
+  if (!hasBearer && hasSessionCookie && !originHeader && !refererHeader && !hasCustomHeader && req.path !== '/auth/staff-login') {
+    res.status(403).json({
+      ok: false,
+      code: 'CSRF_ORIGIN_MISSING',
+      error: 'هدر مبدا برای درخواست‌های تغییر داده الزامی است.',
+    });
+    return;
+  }
+
   if (!hasBearer && (originHeader || refererHeader)) {
-    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').toLowerCase();
-    const allowedHosts = new Set<string>([host]);
+    const allowedHosts = new Set<string>();
+    const rawFwdHost = String(req.headers['x-forwarded-host'] || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const rawHost = String(req.headers.host || '').trim().toLowerCase();
+    if (rawFwdHost) allowedHosts.add(rawFwdHost);
+    if (rawHost) allowedHosts.add(rawHost);
     if (process.env.APP_URL) {
       try {
         allowedHosts.add(new URL(process.env.APP_URL).host.toLowerCase());

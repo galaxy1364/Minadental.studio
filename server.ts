@@ -22,7 +22,7 @@ import {
 import { and, desc, eq } from 'drizzle-orm';
 import { db, pool } from './src/db/index.ts';
 import { auditLogs } from './src/db/schema.ts';
-import { normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
+import { isValidJalaliDateKeyPure, normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
 import {
   validateEntityUpsertPayload,
   validatePublicBookingPayload,
@@ -191,6 +191,10 @@ import {
   runVisionAnalysisWithGemini,
   transcribeAudioWithGemini,
 } from './src/server/aiAgent.ts';
+import {
+  buildRealEngineeringQualityReport,
+  type EngineeringDbIntegrityCheck,
+} from './src/server/engineeringQuality.ts';
 import type {
   ClinicBackup,
   ClinicBookingSettings,
@@ -1337,6 +1341,55 @@ export async function createClinicApiApp(): Promise<express.Express> {
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Audit verify error' });
     }
+  });
+
+  app.get('/api/sql/engineering/quality-status', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) {
+      res.status(403).json({ error: 'مشاهده وضعیت واقعی کیفیت مهندسی و رجیستری‌ها فقط در اختیار مدیر کلینیک است.' });
+      return;
+    }
+    let dbIntegrity: EngineeringDbIntegrityCheck = {
+      queried: false,
+      rlsTablesEnabled: 0,
+      totalPublicTables: 0,
+      excludeConstraintsCount: 0,
+      foreignKeysCount: 0,
+      ledgerEntriesCount: 0,
+    };
+    try {
+      const [tblRes, conRes, ledgerRes] = await Promise.all([
+        pool.query<{ total_tbl: string; rls_on: string }>(
+          `SELECT COUNT(*)::TEXT AS total_tbl, COUNT(*) FILTER (WHERE rowsecurity)::TEXT AS rls_on FROM pg_tables WHERE schemaname = 'public'`
+        ),
+        pool.query<{ exc_cnt: string; fk_cnt: string }>(
+          `SELECT COUNT(*) FILTER (WHERE contype = 'x')::TEXT AS exc_cnt, COUNT(*) FILTER (WHERE contype = 'f')::TEXT AS fk_cnt FROM pg_constraint WHERE connamespace = 'public'::regnamespace`
+        ),
+        pool.query<{ cnt: string }>(`SELECT COUNT(*)::TEXT AS cnt FROM ledger_entries`),
+      ]);
+      dbIntegrity = {
+        queried: true,
+        totalPublicTables: Number(tblRes.rows[0]?.total_tbl || 0),
+        rlsTablesEnabled: Number(tblRes.rows[0]?.rls_on || 0),
+        excludeConstraintsCount: Number(conRes.rows[0]?.exc_cnt || 0),
+        foreignKeysCount: Number(conRes.rows[0]?.fk_cnt || 0),
+        ledgerEntriesCount: Number(ledgerRes.rows[0]?.cnt || 0),
+      };
+    } catch (err) {
+      dbIntegrity = {
+        queried: true,
+        rlsTablesEnabled: 0,
+        totalPublicTables: 0,
+        excludeConstraintsCount: 0,
+        foreignKeysCount: 0,
+        ledgerEntriesCount: 0,
+        error: err instanceof Error ? err.message : 'DB_INSPECTION_FAILED',
+      };
+    }
+    const report = buildRealEngineeringQualityReport({ dbIntegrity });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, report });
   });
 
   app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
@@ -3395,6 +3448,10 @@ export async function createClinicApiApp(): Promise<express.Express> {
     try {
       const format = req.query.format === 'html' ? 'html' : 'csv';
       const dateKey = typeof req.query.dateKey === 'string' ? req.query.dateKey.trim() : undefined;
+      if (dateKey && (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !isValidJalaliDateKeyPure(dateKey))) {
+        res.status(400).json({ error: 'فرمت تاریخ شمسی گزارش مالی باید YYYY-MM-DD معتبر باشد.' });
+        return;
+      }
       const [recon, items] = await Promise.all([
         getFullReconciliationSql(dateKey),
         listFinancialsPageSql({ limit: 200 }),

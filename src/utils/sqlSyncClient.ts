@@ -1338,6 +1338,34 @@ export async function verifyAuditHashChainApi(limit = 2000): Promise<AuditChainV
   });
 }
 
+export interface EngineeringQualityReportClient {
+  generatedAtIso: string;
+  version: string;
+  buildCode: number;
+  hasGitRepo: boolean;
+  staffSessionSecretConfigured: boolean;
+  overallOperationalVerdict: 'RED_HOLD_REAL_DATA' | 'YELLOW_CONTROLLED_TEST';
+  controlledTestVerdict: 'YELLOW' | 'ORANGE' | 'RED';
+  requirements: { total: number; done: number; blocked: number; notRun: number; hold: number };
+  bugs: { total: number; fixed: number; mitigated: number; open: number; openIds: string[] };
+  modules: { total: number; red: number; orange: number; yellow: number; blue: number; green: number; blocked: number };
+  testRegistry: { totalRows: number; humanOnlyRows: number; automatedRows: number };
+  dbIntegrity: {
+    queried: boolean;
+    rlsTablesEnabled: number;
+    totalPublicTables: number;
+    excludeConstraintsCount: number;
+    foreignKeysCount: number;
+    ledgerEntriesCount: number;
+    error?: string;
+  };
+  openBlockers: string[];
+}
+
+export async function fetchEngineeringQualityStatusApi(): Promise<{ ok: boolean; report: EngineeringQualityReportClient }> {
+  return sqlFetch('/api/sql/engineering/quality-status', { cache: 'no-store' });
+}
+
 export async function syncServerClockFromHealth(baseUrl = ''): Promise<number> {
   try {
     const t0 = Date.now();

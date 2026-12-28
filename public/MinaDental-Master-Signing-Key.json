@@ -1,8 +1,8 @@
 {
   "app": "مینادنتال (MinaDental)",
   "version": "1.3.0",
-  "apkVersionCode": 10696,
-  "signedAt": "2026-12-28T11:24:04.044Z",
+  "apkVersionCode": 10700,
+  "signedAt": "2026-12-28T19:49:56.307Z",
   "androidApkSigning": {
     "packageId": "ir.minadental.app",
     "keyAlias": "minadental-release-key",
@@ -11,7 +11,7 @@
   },
   "iosIpaSigning": {
     "bundleId": "ir.minadental.ios",
-    "buildNumber": 10696,
+    "buildNumber": 10700,
     "teamId": "MINADENTAL",
     "provisioningProfileUuid": "9db5ef30-f95e-4c9d-8dfc-a0a050e56133",
     "scheme": "Apple Distribution CMS / SHA-256",
@@ -19,17 +19,17 @@
   },
   "artifactSha256Checksums": {
     "package.json": "12d2635ea9e6bb70807c606db9c1ccfa806a7ce6d5c45c99a036ff5250621e5e",
-    "twa-manifest.json": "138fd093f535ed0f3cac18b5e3b13e73c5131b5f32c325e8ddd0d486242a3ef7",
-    "ios-ipa-manifest.json": "9ec2d9aec98fd1a8858b7f57c5e5ebbbe04cf8ea2ff983ebe9b51cb9952884fd",
-    "capacitor.config.json": "dd6145dc1bd9c380a8c35dec358ad1703aef7116896285c046ab1e2e1cc3c30c",
-    "public/version.json": "67d9a6e22c20c2fb6b346e4f0c263491a9b325f78d6905087787edbdb7511675",
+    "twa-manifest.json": "12c4e546903535f9dbbe1dd9c429784a5775513c626588c0e102bf3cce944b8c",
+    "ios-ipa-manifest.json": "341d3ac89195b2fa20a83ee1b6b0b079ffaf131f7670fbe11ee76721d21b5372",
+    "capacitor.config.json": "078fb775a9cda989e389a25a6b544f059186784945b8e5a83bd637c32a8ad27b",
+    "public/version.json": "273a6b82963f020c736e479cebeebdbf758c89eb965d416478dcd610148fc737",
     "public/.well-known/assetlinks.json": "0ff37d802adbb3cba734c36fe3d07bad004706158099191dbf8aa35b2be79e27",
     "public/.well-known/apple-app-site-association": "2f5591f108397013f32ddeac423020d0cafaed99dd56d316382d27ffd9b65fb7",
     "public/MinaDental-iOS-Signed.mobileconfig": "ac98737f1f20540440ac2f455a2001f1b9bcaa104882e8db6bce6c9a4a5230e8",
     "dist/manifest.webmanifest": "4b1b595930a0207c643b736d3e07d629004a191f6532fdc6d8b336948df94fd3",
-    "dist/index.html": "a5593d4848b2a8965dd87fcf41131656f52700f3051b1fe29b8532805b0f4c5d"
+    "dist/index.html": "7da541372d3fc0f9860eac64196274cf0c4c1462eacaa96339d04401698c84fc"
   },
-  "signatureHmacSha256": "47e522d57bc0fc3a19bfbf728851269450628faac7af948df3df022f389c7ede",
+  "signatureHmacSha256": "95155cd47d522a7a8d7ad6a770cd86df9d5407f499305b0d9b590b828d76b5ab",
   "publicSigningMetadata": {
     "certificateSubject": "CN=MinaDental Clinic (Dr. Mehdi Amiri), OU=Mobile Release Authority, O=MinaDental, L=Tehran, C=IR",
     "androidKeyAlias": "minadental-release-key",

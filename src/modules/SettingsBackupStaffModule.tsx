@@ -113,6 +113,8 @@ import {
 import { getCapacitorRuntimeStatus } from '../utils/nativeCapacitorBridge';
 import {
   AuditChainVerificationReport,
+  EngineeringQualityReportClient,
+  fetchEngineeringQualityStatusApi,
   fetchServerObservabilityApi,
   PostgresStressBenchmarkReport,
   runPostgresStressBenchmarkApi,
@@ -658,6 +660,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [obsBusy, setObsBusy] = useState(false);
   const [chainReport, setChainReport] = useState<AuditChainVerificationReport | null>(null);
   const [chainBusy, setChainBusy] = useState(false);
+  const [qualityReport, setQualityReport] = useState<EngineeringQualityReportClient | null>(null);
+  const [qualityBusy, setQualityBusy] = useState(false);
   const [diagError, setDiagError] = useState('');
 
   // Modals
@@ -1913,6 +1917,96 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   </div>
                 </div>
               )}
+
+              <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/80 space-y-2.5">
+                <button
+                  type="button"
+                  disabled={qualityBusy}
+                  onClick={async () => {
+                    triggerHaptic('selection');
+                    setQualityBusy(true);
+                    setDiagError('');
+                    try {
+                      const res = await fetchEngineeringQualityStatusApi();
+                      setQualityReport(res.report);
+                    } catch (err) {
+                      setDiagError(err instanceof Error ? err.message : 'خطا در خواندن گزارش واقعی کیفیت مهندسی');
+                    } finally {
+                      setQualityBusy(false);
+                    }
+                  }}
+                  className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  {qualityBusy ? 'در حال خواندن رجیستری‌ها و دیتابیس...' : 'گزارش واقعی کیفیت مهندسی و رجیستری‌ها'}
+                </button>
+
+                {qualityReport && (
+                  <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 p-3 space-y-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full font-black ${
+                          qualityReport.overallOperationalVerdict === 'RED_HOLD_REAL_DATA'
+                            ? 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200'
+                            : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200'
+                        }`}
+                      >
+                        {qualityReport.overallOperationalVerdict === 'RED_HOLD_REAL_DATA'
+                          ? 'وضعیت ورود داده واقعی: RED / HOLD'
+                          : 'وضعیت داده تستی: YELLOW'}
+                      </span>
+                      <span className="font-mono font-bold text-slate-500 dark:text-slate-400">
+                        v{qualityReport.version} (build {toPersianDigits(qualityReport.buildCode)})
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 p-2">
+                        <p className="font-bold text-slate-500 dark:text-slate-400">الزامات</p>
+                        <p className="font-black text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                          {toPersianDigits(qualityReport.requirements.done)} / {toPersianDigits(qualityReport.requirements.total)} انجام
+                        </p>
+                        <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                          {toPersianDigits(qualityReport.requirements.blocked)} مسدود · {toPersianDigits(qualityReport.requirements.notRun)} اجرا نشده
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 p-2">
+                        <p className="font-bold text-slate-500 dark:text-slate-400">باگ‌های رجیستری</p>
+                        <p className="font-black text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                          {toPersianDigits(qualityReport.bugs.fixed)} رفع / {toPersianDigits(qualityReport.bugs.open)} باز
+                        </p>
+                        <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                          کل: {toPersianDigits(qualityReport.bugs.total)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 p-2">
+                        <p className="font-bold text-slate-500 dark:text-slate-400">ماتریس ۱۸ ماژول</p>
+                        <p className="font-black text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                          {toPersianDigits(qualityReport.modules.yellow)} Y · {toPersianDigits(qualityReport.modules.red + qualityReport.modules.blocked)} R/B
+                        </p>
+                        <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                          سبز: {toPersianDigits(qualityReport.modules.green)} از {toPersianDigits(qualityReport.modules.total)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 p-2">
+                        <p className="font-bold text-slate-500 dark:text-slate-400">قیدهای DB زنده</p>
+                        <p className="font-black text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+                          RLS: {toPersianDigits(qualityReport.dbIntegrity.rlsTablesEnabled)}/{toPersianDigits(qualityReport.dbIntegrity.totalPublicTables)}
+                        </p>
+                        <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                          FK: {toPersianDigits(qualityReport.dbIntegrity.foreignKeysCount)} · EXCLUDE: {toPersianDigits(qualityReport.dbIntegrity.excludeConstraintsCount)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {qualityReport.openBlockers.length > 0 && (
+                      <div className="rounded-xl bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-2.5 py-2 font-bold text-rose-900 dark:text-rose-200 dir-ltr text-left text-[10px]">
+                        Blockers: {qualityReport.openBlockers.join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
