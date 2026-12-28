@@ -556,7 +556,7 @@ export function validateFinancialDomainRules(input: DomainFinancialCandidate): F
       message: 'تاریخ سررسید شمسی نامعتبر است.',
     };
   }
-  if (kind === 'payment' && amount === 0) {
+  if (kind === 'payment' && input.subType !== 'shift_close' && amount === 0) {
     return { ok: false, code: 'INVALID_FINANCIAL_DATA', message: 'مبلغ دریافت باید مثبت باشد.' };
   }
   const sayadi = toAsciiDigitsPure(String(input.sayadiId || '').trim()).replace(/[\s-]/g, '');
