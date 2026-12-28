@@ -50,11 +50,17 @@ jobs:
         run: |
           set -eu
           createdb -h 127.0.0.1 -U postgres md_qa_restore
-          for db in md_qa md_qa_restore; do
+          createdb -h 127.0.0.1 -U postgres md_qa_api
+          for db in md_qa md_qa_restore md_qa_api; do
             export SQL_DB_NAME="$db"
             psql -h 127.0.0.1 -U postgres -d "$db" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_trgm"
             ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/$db"
-            node --import tsx tests/clinical-postgres.mjs
+            if [ "$db" = md_qa_api ]; then
+              ./node_modules/.bin/playwright install chromium
+              node --import tsx tests/clinical-api.mjs
+            else
+              node --import tsx tests/clinical-postgres.mjs
+            fi
           done
       - name: Offline browser integration with isolated HTTP fixtures
         if: success() || failure()

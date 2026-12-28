@@ -31,21 +31,24 @@ const FINANCIAL_TRANSITIONS: Record<string, ReadonlySet<string>> = {
 };
 
 const LAB_ORDER_TRANSITIONS: Record<string, ReadonlySet<string>> = {
-  sent: new Set(['sent', 'try_in', 'received', 'delivered', 'remake', 'cancelled']),
+  impression: new Set(['impression', 'sent', 'try_in', 'received', 'delivered', 'remake', 'cancelled']),
+  sent: new Set(['impression', 'sent', 'try_in', 'received', 'delivered', 'remake', 'cancelled']),
   try_in: new Set(['try_in', 'sent', 'received', 'delivered', 'remake', 'cancelled']),
   received: new Set(['received', 'try_in', 'delivered', 'sent', 'remake']),
   remake: new Set(['remake', 'sent', 'try_in', 'received', 'delivered', 'cancelled']),
   delivered: new Set(['delivered', 'try_in', 'remake']),
-  cancelled: new Set(['cancelled', 'sent']),
+  cancelled: new Set(['cancelled', 'impression', 'sent']),
 };
 
 const IMPLANT_TRANSITIONS: Record<string, ReadonlySet<string>> = {
-  planned: new Set(['planned', 'surgery', 'healing', 'impression', 'lab_order', 'delivered']),
-  surgery: new Set(['planned', 'surgery', 'healing', 'impression', 'lab_order', 'delivered']),
-  healing: new Set(['surgery', 'healing', 'impression', 'lab_order', 'delivered']),
-  impression: new Set(['healing', 'impression', 'lab_order', 'delivered']),
-  lab_order: new Set(['impression', 'lab_order', 'delivered']),
-  delivered: new Set(['lab_order', 'delivered']),
+  planned: new Set(['planned', 'surgery', 'osseointegration', 'healing', 'impression', 'lab', 'lab_order', 'delivered']),
+  surgery: new Set(['planned', 'surgery', 'osseointegration', 'healing', 'impression', 'lab', 'lab_order', 'delivered']),
+  osseointegration: new Set(['surgery', 'osseointegration', 'healing', 'impression', 'lab', 'lab_order', 'delivered']),
+  healing: new Set(['surgery', 'osseointegration', 'healing', 'impression', 'lab', 'lab_order', 'delivered']),
+  impression: new Set(['healing', 'impression', 'lab', 'lab_order', 'delivered']),
+  lab: new Set(['impression', 'lab', 'lab_order', 'delivered']),
+  lab_order: new Set(['impression', 'lab', 'lab_order', 'delivered']),
+  delivered: new Set(['lab', 'lab_order', 'delivered']),
 };
 
 const TREATMENT_TRANSITIONS: Record<string, ReadonlySet<string>> = {

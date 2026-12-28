@@ -1752,7 +1752,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               phone: finalPhone,
               nationalId: '',
               birthYear: '',
-              medicalAlerts: 'ندارد',
+              medicalAlerts: '',
+              medicalHistoryStatus: 'not_collected',
               ...(phoneMatchPatient
                 ? {
                     familyHeadId: phoneMatchPatient.id,

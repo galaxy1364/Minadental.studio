@@ -64,6 +64,7 @@ import {
   validateImplantDraft,
 } from '../utils/implantDomain';
 import { ClinicalStepHeader } from './ClinicalStepHeader';
+import { formatPatientMedicalAlertsDisplay } from '../utils/patientMedicalAlerts';
 import { WorkflowProgressionRail } from './WorkflowProgressionRail';
 import { resolveCheckLifecycleState } from '../config/clinicWorkflowHierarchy';
 import { DoctorLockField } from './DoctorLockField';
@@ -1870,7 +1871,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 <Heart className="w-3.5 h-3.5" />
                 سابقه پزشکی و حساسیت‌ها
               </span>
-              <p className="text-xs font-bold text-slate-800">{patient.medicalAlerts || 'ندارد'}</p>
+              <p className="text-xs font-bold text-slate-800">{formatPatientMedicalAlertsDisplay(patient)}</p>
             </div>
 
             <div className="rounded-[20px] bg-white p-3.5 space-y-1">

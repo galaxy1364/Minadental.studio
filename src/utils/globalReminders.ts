@@ -309,9 +309,11 @@ export function hydrateSentReminderLogFromServer(
  * Respects per-record `reminderDaysBefore` (e.g. 3 days before check, 2 days before appointment, 0 for same-day).
  */
 export function isNotificationDueForGlobalDispatch(n: ClinicNotification): boolean {
-  const lead = typeof n.reminderDaysBefore === 'number' && !Number.isNaN(n.reminderDaysBefore)
-    ? Math.max(0, n.reminderDaysBefore)
-    : 1;
+  if (!Number.isFinite(n.daysLeft)) return false;
+  const lead =
+    typeof n.reminderDaysBefore === 'number' && Number.isFinite(n.reminderDaysBefore)
+      ? Math.max(0, n.reminderDaysBefore)
+      : 1;
   return n.daysLeft <= lead;
 }
 
@@ -349,9 +351,15 @@ export function isWithinQuietHours(opts?: {
   quietEndHour?: number;
 }): boolean {
   if (!opts?.quietHoursEnabled) return false;
-  const start = typeof opts.quietStartHour === 'number' ? opts.quietStartHour : 22;
-  const end = typeof opts.quietEndHour === 'number' ? opts.quietEndHour : 8;
+  const normalizeHour = (h: unknown, fallback: number): number => {
+    const n = Number(h);
+    if (!Number.isFinite(n)) return fallback;
+    return ((Math.trunc(n) % 24) + 24) % 24;
+  };
+  const start = normalizeHour(opts.quietStartHour, 22);
+  const end = normalizeHour(opts.quietEndHour, 8);
   const nowHour = Number.parseInt(getCurrentIranTehranTimeHHMM().split(':')[0] || '0', 10);
+  if (!Number.isFinite(nowHour)) return false;
   if (start === end) return false;
   if (start > end) {
     return nowHour >= start || nowHour < end;

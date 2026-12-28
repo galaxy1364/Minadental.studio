@@ -65,19 +65,14 @@ export function getStandaloneActiveImplants(
   treatments: Treatment[]
 ): ImplantCase[] {
   const byIdTooth = new Set<string>();
-  const byNameTooth = new Set<string>();
   for (const t of treatments) {
     if (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp')) {
       if (t.patientId) byIdTooth.add(`${t.patientId}::${t.toothPalmer}`);
-      const nm = String(t.patientName || '').trim();
-      if (nm) byNameTooth.add(`${nm}::${t.toothPalmer}`);
     }
   }
   return implants.filter((im) => {
     if (im.stage === 'planned') return false;
     if (im.patientId && byIdTooth.has(`${im.patientId}::${im.toothPalmer}`)) return false;
-    const nm = (im.patientName || '').trim();
-    if (nm && byNameTooth.has(`${nm}::${im.toothPalmer}`)) return false;
     return true;
   });
 }

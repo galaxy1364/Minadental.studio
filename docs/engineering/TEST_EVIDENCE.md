@@ -2,24 +2,39 @@
 
 > فقط خروجی‌های واقعی اجراشده در محیط ثبت شده‌اند. `NOT_RUN` و `BLOCKED` هرگز `PASS` نامیده نشده‌اند.
 
-## ۱. ممیزی و اجرای واقعی دور ۳ — V3 (`2026-12-28`, `TZ=Asia/Tehran`, `TEST_SEED=14050101`)
-1. `git remote -v && git branch && git rev-parse HEAD` → `exit 128`: `fatal: not a git repository` (`NO_GIT_REPO`, بدون جعل Commit SHA).
-2. `compile_applet` → **Build succeeded** (`minadental v1.3.0`, **`build 10692`**, `2026-12-28T11:09:05.678Z`).
-3. `lint_applet` (`tsc --noEmit`) → **Linting completed successfully** (`0` خطا).
-4. `TZ=Asia/Tehran TEST_SEED=14050101 npx tsx --test scripts/outbox-guard.test.ts scripts/m01-appointments-20k.test.ts` → **`11/11 pass, 0 fail`** (`2536ms`) شامل:
-   - `M01-REG-001..003` (رگرسیون عربی `ي`/`ك`، نیم‌فاصله، کبیسه شمسی و clamp مدت `[15, 240]`)
-   - `M01-20K`: **`ruleCases: 10000`, `mandatoryCases: 4000`, `multiSessionCases: 6000`, `totalUniqueCombinations: 20000`, `uniqueSignatures: 20000`** (`1027ms`)
-   - `MD-OUTBOX-01..06` و `MD-BACKUP-ENC-01`
-5. `TZ=Asia/Tehran npx tsx scripts/phase0-isolated-restore-proof.ts` → **`ok: true`**, `snapshotKeys: 24`, `baselineBytes: 162933`, `baselineSha256: cce9eefcc48bfbaa7f424543267e2328a380e4ad9ba81e53d70e56da8ec57609`, `ledgerBalanceDiffRial: "0"`, `finSumMatchDiffToman: 0`, `leakedRowsAfterRollback: { p:0, l:0, t:0, ink:0, o:0, d:0, s:0 }`.
-6. گیت‌ها (همگی **PASS**): `gate:tz-seed` (`Asia/Tehran`, `14050101`), `gate:code-quality` (`0/183`), `gate:workflow-lock` (`v4.0.0`, 19 workflows), `gate:ui-layout` (`0/97`), `gate:banned-patterns` (`0/17`), `gate:seed-pii` (`findings=0`), `gate:triple-sync` (`v1.3.0 build 10692` — اجراشده پس از اتمام بیلد).
-7. `TZ=Asia/Tehran TEST_SEED=14050101 npm run test:audit` → **`93 passed, 0 failed`** (شامل 500 property-based fuzz trials).
-8. `npm run audit:ui-mobile` → **`Total violations found: 0`**.
-9. `verifyAuditHashChainSql()` → **`valid: true, checkedCount: 274, latestSeq: 274, latestHash: ac947661a0297f25e03f50c9d288648c94881a787dbbfec4b11c64a9775a845c`**.
-10. نکته اجرای اولیه `gate:tz-seed`: اجرای اول بدون متغیر محیطی `TZ`/`TEST_SEED` با exit 1 رد شد و پس از تنظیم `TZ=Asia/Tehran TEST_SEED=14050101` سبز شد.
+## ۱. ممیزی و اجرای واقعی دور ۵ — V3 (`2026-12-28`, `TZ=Asia/Tehran`, `TEST_SEED=14050101`)
+1. `compile_applet` → **Build succeeded** (`minadental v1.3.0`, **`build 10699`**, `2026-12-28T11:33:32.966Z`).
+2. `lint_applet` (`tsc --noEmit`) → **Linting completed successfully** (`0` خطا).
+3. `TZ=Asia/Tehran TEST_SEED=14050101 npx tsx --test scripts/outbox-guard.test.ts scripts/m01-appointments-20k.test.ts scripts/m02-m03-patients-treatments-40k.test.ts scripts/m04-m05-finance-checks-100k.test.ts scripts/m06-m07-implants-lab-20k.test.ts scripts/m08-m10-reminders-inventory-20k.test.ts scripts/m18-sync-outbox-20k.test.ts` → **`29/29 pass, 0 fail`** (و پس از اصلاح `updatedAtKey` در `m08-m10` مجدداً `5/5 pass, 0 fail`):
+   - `M01-20K`: `20,000` ترکیب یکتا + `M01-REG-001..003`
+   - `M02-20K`: `20,000` ترکیب یکتا + `M02-REG-001`
+   - `M03-20K`: `20,000` ترکیب یکتا + `52` تست جامع Palmer
+   - `M04-50K`: `50,000` ترکیب یکتا + `M04-M05-REG-001`
+   - `M05-50K`: `50,000` ترکیب یکتا + `10,000` تقسیط دقیق + سناریوی `M05-MANDATORY-60M`
+   - `M06-10K`: `10,000` ترکیب یکتا + `M06-REG-001` (`BUG-M06-001`) + `M06-REG-002` (`BUG-M06-002`)
+   - `M07-10K`: `10,000` ترکیب یکتا + `M07-REG-001` (`BUG-M07-001`)
+   - `M08-10K`: `10,000` ترکیب یکتا + `M08-REG-001/002` (`BUG-M08-001/002`)
+   - `M10-10K`: `10,000` ترکیب یکتا + `M10-REG-001` (`BUG-M10-001` و کشف/رفع `BUG-M10-002`)
+   - `M18-20K`: `20,000` ترکیب یکتا (retry/backoff، FNV-1a، partition و merge چنددستگاهی)
+   - `MD-OUTBOX-01..06` + `MD-BACKUP-ENC-01`
+4. گیت‌ها (همگی **PASS**): `gate:tz-seed`, `gate:code-quality`, `gate:workflow-lock`, `gate:ui-layout`, `gate:banned-patterns`, `gate:seed-pii`, `gate:triple-sync` (`v1.3.0 build 10699`).
+5. `TZ=Asia/Tehran TEST_SEED=14050101 npm run test:audit` → **`93 passed, 0 failed`** (شامل 500 property-based fuzz trials).
+6. `git`: همچنان `NO_GIT_REPO` (بدون جعل Commit SHA).
 
-## ۲. تست‌های اجرا نشده (`NOT_RUN`) یا مسدود (`BLOCKED`)
-- `NOT_RUN`: ۲۰٬۰۰۰ ترکیب برای `M02`/`M03`، ۵۰٬۰۰۰ ترکیب برای `M04`/`M05` + سناریوی اجباری ۶۰M/۱۲M/۶×۸M، ۱۰٬۰۰۰ ترکیب برای `M06`–`M10` و ۲۰٬۰۰۰ ترکیب همگام‌سازی `M18`.
-- `NOT_RUN`: بازیابی روی یک کانتینر/سرور PostgreSQL کاملاً مستقل از dev DB.
-- `NOT_RUN`: داشبورد واقعی کیفیت مهندسی و اجرای `reconcile.py` کامل روی ۶۲۸ ردیف `registry.csv`.
-- `NOT_RUN`: آزمون کاربران واقعی مطب (`HUMAN_ACCEPTANCE` / منشی، پزشک، حسابدار).
-- `BLOCKED`: دستگاه فیزیکی iPhone / iOS 27 / Xcode 27 / TestFlight، `libwebkit2gtk` WebKit، Android واقعی، SMS زنده و PC-POS فیزیکی.
+## ۲. اجرای واقعی دور ۶ — V4 (`2026-12-28`, `TZ=Asia/Tehran`, `TEST_SEED=14050101`)
+1. `compile_applet` → **Build succeeded** (`minadental v1.3.0`, **`build 10699`**, `2026-12-28T11:43:21.700Z`).
+2. `lint_applet` (`tsc --noEmit`) → **Linting completed successfully** (`0` خطا).
+3. `TZ=Asia/Tehran TEST_SEED=14050101 npx tsx --test scripts/v4-trust-and-mutation.test.ts` → **`6/6 pass, 0 fail`**:
+   - `V4-TRUST-001`: بررسی ۱۷ وضعیت یکتای `OperationTrustState`، برچسب فارسی و ممنوعیت موفقیت کاذب.
+   - `V4-TRUST-002`: منع Retry کورکورانه روی `UNKNOWN_OUTCOME`/`CONFLICT` و نگاشت `timeout -> UNKNOWN_OUTCOME`.
+   - `V4-TRUST-003`: رد گذرهای غیرمجاز و تأیید مسیر بازیابی معتبر.
+   - `V4-MED-001`: تفکیک کامل `not_collected` از `confirmed_none` (و بازگشت‌پذیری در `pack/unpack` SQL).
+   - `V4-DUP-001`: کشف مشابه/تکراری عربی `ي`/`ك`/نیم‌فاصله، `secondaryPhone` و اعداد فارسی بدون ادغام خودکار.
+   - `V4-L14-MUTATION`: کشتن کنترل‌شده **`6/6` جهش (`100%`)** روی قواعد حیاتی (`MUT-001..MUT-006`).
+4. اجرای ترکیبی کل ۸ سوئیت دامنه/اعتماد (`v4-trust-and-mutation` + `outbox-guard` + `m01..m18`) و `npm run test:audit` → **همگی PASS** (`test:audit`: **`93 passed, 0 failed`**).
+5. گیت‌ها (با `TZ=Asia/Tehran TEST_SEED=14050101`): `gate:tz-seed`, `gate:code-quality` (`185` فایل، `0` خطا), `gate:workflow-lock` (`v4.0.0`, `19` جریان), `gate:ui-layout` (`98` TSX، `0` خطا), `gate:banned-patterns` (`23` تست، `0` خطا), `gate:seed-pii` (`0` یافته), `gate:triple-sync` (`v1.3.0 build 10699`, `2026-12-28T11:43:21.700Z`) → همگی **PASS**.
+
+## ۳. تست‌های اجرا نشده (`NOT_RUN`) یا مسدود (`BLOCKED`)
+- `NOT_RUN`: داشبورد کیفیت مهندسی (بخش ۱۶ V3)، بسته کامل `reconcile.py` روی ۶۲۸ ردیف `registry.csv`، تعمیم `OperationTrustBadge` به ماژول‌های غیر از `M02`، و تست کاربران واقعی مطب (`HUMAN_ACCEPTANCE`).
+- `BLOCKED`: دستگاه فیزیکی iPhone / **iOS 27** / Xcode 27 / TestFlight، `libwebkit2gtk` WebKit، Android واقعی، **Windows 10/11** Native، مرورگر تعاملی زنده، SMS زنده و PC-POS فیزیکی.
+

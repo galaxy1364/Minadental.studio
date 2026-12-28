@@ -4,10 +4,12 @@
 
 1. [`MASTER_ENGINEERING_DIRECTIVE.md`](./MASTER_ENGINEERING_DIRECTIVE.md) — سند مادر دائمی پروژه (قوانین ۲۴گانه، فازبندی G0–G9، گزارش ۲۴بندی).
 2. [`MASTER_ENGINEERING_DIRECTIVE_V3.md`](./MASTER_ENGINEERING_DIRECTIVE_V3.md) — مکمل دائمی نسخه ۳ (حفاظت داده صفر‌خطا، ممیزی استانداردهای روز، اهداف ۲۰k/۵۰k ترکیب داده، سیاست پذیرش ۵‌سطحی).
-3. [`docs/engineering/CONTINUITY.md`](./docs/engineering/CONTINUITY.md) — آخرین نقطه واقعی تأییدشده و گام دقیق بعدی.
-4. [`docs/engineering/BUG_REGISTRY.md`](./docs/engineering/BUG_REGISTRY.md) — باگ‌ها و ریسک‌های باز/رفع‌شده.
-5. [`docs/engineering/REQUIREMENTS_REGISTRY.md`](./docs/engineering/REQUIREMENTS_REGISTRY.md) — رجیستری الزامات نسخه‌بندی‌شده.
-6. [`DESIGN_SYSTEM_LOCK.md`](./DESIGN_SYSTEM_LOCK.md) — قفل طراحی (پالمر L-شکل، تومان صحیح، ۱۰۰٪ شمسی، `Asia/Tehran`، `Vazirmatn` RTL، بدون `window.alert`/`confirm`/`open`).
+3. [`MASTER_ENGINEERING_DIRECTIVE_V4.md`](./MASTER_ENGINEERING_DIRECTIVE_V4.md) — مکمل دائمی نسخه ۴ (مهندسی جریان کاربر مطب ایران، اعتماد تراکنشی ۱۷وضعیتی، تفکیک `not_collected`/`confirmed_none`، تست جهش سطح ۱۴، ماتریس ۱۸ ماژول و پذیرش سه‌گانه).
+4. [`docs/engineering/CONTINUITY.md`](./docs/engineering/CONTINUITY.md) — آخرین نقطه واقعی تأییدشده و گام دقیق بعدی.
+5. [`docs/engineering/BUG_REGISTRY.md`](./docs/engineering/BUG_REGISTRY.md) — باگ‌ها و ریسک‌های باز/رفع‌شده.
+6. [`docs/engineering/REQUIREMENTS_REGISTRY.md`](./docs/engineering/REQUIREMENTS_REGISTRY.md) — رجیستری الزامات نسخه‌بندی‌شده.
+7. [`docs/engineering/V4_PLATFORM_AND_MODULE_MATRIX.md`](./docs/engineering/V4_PLATFORM_AND_MODULE_MATRIX.md) — ماتریس ۱۸ ماژول، ۵ خروجی جریان، سطوح ۲۰گانه تست و پلتفرم‌ها.
+8. [`DESIGN_SYSTEM_LOCK.md`](./DESIGN_SYSTEM_LOCK.md) — قفل طراحی (پالمر L-شکل، تومان صحیح، ۱۰۰٪ شمسی، `Asia/Tehran`، `Vazirmatn` RTL، بدون `window.alert`/`confirm`/`open`).
 
 ## قوانین غیرقابل دور زدن
 - هیچ تست اجرا نشده، `BLOCKED` یا `NOT_RUN` را `PASS` اعلام نکن.

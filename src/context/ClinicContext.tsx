@@ -3456,8 +3456,18 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         {
           label: 'هشدار پزشکی',
           beforeValue: existing?.medicalAlerts,
-          afterValue: record.medicalAlerts || 'ندارد',
-          isChanged: Boolean(existing && existing.medicalAlerts !== record.medicalAlerts),
+          afterValue:
+            record.medicalAlerts ||
+            (record.medicalHistoryStatus === 'confirmed_none'
+              ? 'فاقد سابقه پزشکی (تأییدشده)'
+              : record.medicalHistoryStatus === 'needs_doctor_review'
+              ? 'نیاز به بررسی پزشک'
+              : 'اطلاعات دریافت نشده'),
+          isChanged: Boolean(
+            existing &&
+              (existing.medicalAlerts !== record.medicalAlerts ||
+                existing.medicalHistoryStatus !== record.medicalHistoryStatus)
+          ),
         },
       ];
 

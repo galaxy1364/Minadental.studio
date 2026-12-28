@@ -15,6 +15,7 @@ interface PatientPackedMeta {
   gender?: Patient['gender'];
   insurance?: string;
   insuranceDetail?: PatientInsuranceDetail;
+  medicalHistoryStatus?: Patient['medicalHistoryStatus'];
   medicalChecklist?: PatientMedicalChecklist;
   medications?: string;
   address?: string;
@@ -49,6 +50,9 @@ export function packPatientNotesForSql(p: Partial<Patient>): string {
   if (p.insurance) meta.insurance = p.insurance;
   if (p.insuranceDetail && Object.keys(p.insuranceDetail).length > 0) {
     meta.insuranceDetail = p.insuranceDetail;
+  }
+  if (p.medicalHistoryStatus) {
+    meta.medicalHistoryStatus = p.medicalHistoryStatus;
   }
   if (p.medicalChecklist && Object.values(p.medicalChecklist).some(Boolean)) {
     meta.medicalChecklist = p.medicalChecklist;
@@ -108,6 +112,7 @@ export function unpackPatientItem<T extends Partial<Patient> & { notes?: string 
     gender: row.gender ?? parsed.gender,
     insurance: row.insurance ?? parsed.insurance,
     insuranceDetail: row.insuranceDetail ?? parsed.insuranceDetail,
+    medicalHistoryStatus: row.medicalHistoryStatus ?? parsed.medicalHistoryStatus,
     medicalChecklist: row.medicalChecklist ?? parsed.medicalChecklist,
     medications: row.medications ?? parsed.medications,
     address: row.address ?? parsed.address,
