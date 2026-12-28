@@ -1,0 +1,33 @@
+name: Clinical integrity QA
+on:
+  push:
+    branches: ['qa/clinical-integrity-2627885']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TZ: Asia/Tehran
+      TEST_SEED: '2627885'
+      MINADENTAL_NO_AUTO_START: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/clinical-integrity.mjs
+      - name: Install without lifecycle scripts
+        run: |
+          if test -f package-lock.json; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm install --ignore-scripts --no-audit --no-fund
+          fi
+      - run: npm run typecheck
+      - name: Domain regressions without production connections
+        if: success() || failure()
+        run: npm run test:audit
