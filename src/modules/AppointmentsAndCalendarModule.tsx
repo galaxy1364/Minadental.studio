@@ -743,8 +743,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         if (payload.autoOpenNew && mode === 'appointments') {
           const matchedPat = patients.find(
             (p) =>
-              (payload.patientId && p.id === payload.patientId) ||
-              (payload.patientName && p.fullName.trim() === payload.patientName.trim())
+            Boolean(payload.patientId && p.id === payload.patientId)
           );
           if (matchedPat) {
             setBookingPatientMode('existing');
@@ -876,8 +875,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     () =>
       patients.find(
         (p) =>
-          (aptPatientId && p.id === aptPatientId) ||
-          (aptPatientName && p.fullName.trim() === aptPatientName.trim())
+          Boolean(aptPatientId && p.id === aptPatientId)
       ),
     [patients, aptPatientId, aptPatientName]
   );
@@ -1128,12 +1126,12 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     // Strict clinic rule: a patient cannot hold two active appointments on the same Jalali date
     return (
       dayActiveAppointments.find((a) => {
-        const sameId = Boolean(pId && a.patientId && a.patientId === pId);
+        if (pId && a.patientId) return pId === a.patientId;
         const sameName = Boolean(pName && a.patientName.trim() === pName);
         const samePhone = Boolean(
           pPhone && pPhone.length >= 10 && normalizeIranPhoneDigits(a.patientPhone) === pPhone
         );
-        return sameId || sameName || samePhone;
+        return sameName || samePhone;
       }) || null
     );
   }, [
@@ -1263,7 +1261,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     return (
       labOrders.find(
         (l) =>
-          ((pId && l.patientId === pId) || (pName && l.patientName.trim() === pName)) &&
+          Boolean(pId && l.patientId === pId) &&
           l.stage !== 'delivered' &&
           l.stage !== 'received' &&
           l.dueDateKey > aptDateKey
@@ -1355,7 +1353,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       setAptPhone(p.phone);
       const savedCtx = getActiveClinicalContextForPatient(p.id, p.fullName);
       const pTrts = treatments
-        .filter((t) => t.patientId === p.id || t.patientName.trim() === p.fullName.trim())
+        .filter((t) => Boolean(p.id && t.patientId === p.id))
         .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
       const nextTooth = savedCtx?.toothPalmer || pTrts[0]?.toothPalmer;
       if (nextTooth) {
@@ -1663,7 +1661,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               a.status !== 'cancelled' &&
               a.status !== 'no_show' &&
               a.status !== 'waitlist' &&
-              ((checkPatId && a.patientId === checkPatId) ||
+              (checkPatId && a.patientId ? a.patientId === checkPatId :
                 (finalFullName && a.patientName.trim() === finalFullName) ||
                 (finalPhone &&
                   finalPhone.length >= 10 &&
@@ -2456,8 +2454,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     const patTrts = treatments
       .filter(
         (t) =>
-          (a.patientId && t.patientId === a.patientId) ||
-          t.patientName.trim() === a.patientName.trim()
+          Boolean(a.patientId && t.patientId === a.patientId)
       )
       .sort((x, y) => y.dateKey.localeCompare(x.dateKey));
     const latestTrt = patTrts[0];
@@ -2508,7 +2505,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     destination: 'treatments' | 'patients' = 'treatments'
   ) => {
     const pTrts = treatments
-      .filter((t) => t.patientId === a.patientId || t.patientName.trim() === a.patientName.trim())
+        .filter((t) => Boolean(a.patientId && t.patientId === a.patientId))
       .sort((x, y) => y.dateKey.localeCompare(x.dateKey));
     const tooth = a.toothPalmer || pTrts[0]?.toothPalmer || '';
     sessionStorage.setItem(
@@ -2561,7 +2558,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     const waitPhoneNorm = normalizeIranPhoneDigits(waitApt.patientPhone);
     const patientDup = dayActive.find(
       (a) =>
-        (waitApt.patientId && a.patientId === waitApt.patientId) ||
+          waitApt.patientId && a.patientId ? a.patientId === waitApt.patientId :
         a.patientName.trim() === waitApt.patientName.trim() ||
         (waitPhoneNorm.length >= 10 && normalizeIranPhoneDigits(a.patientPhone) === waitPhoneNorm)
     );
@@ -2686,7 +2683,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       );
       const sameDayPatientDup = quickDayApts.find(
         (a) =>
-          a.patientId === pat.id ||
+        a.patientId && pat.id ? a.patientId === pat.id :
           a.patientName.trim() === pat.fullName.trim() ||
           (pat.phone &&
             normalizeIranPhoneDigits(pat.phone).length >= 10 &&
@@ -3180,7 +3177,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     editDraft.status !== 'no_show' &&
     editDraft.status !== 'waitlist'
       ? editDayAllApts.find((other) => {
-          if (editingApt.patientId && other.patientId === editingApt.patientId) return true;
+          if (editingApt.patientId && other.patientId) return other.patientId === editingApt.patientId;
           if (other.patientName.trim() === editingApt.patientName.trim()) return true;
           const p1 = normalizeIranPhoneDigits(editingApt.patientPhone);
           const p2 = normalizeIranPhoneDigits(other.patientPhone);
@@ -3302,7 +3299,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
   const reschedulePatientConflict = reschedulingApt
     ? rescheduleDayAllApts.find((other) => {
-        if (reschedulingApt.patientId && other.patientId === reschedulingApt.patientId) return true;
+          if (reschedulingApt.patientId && other.patientId) return other.patientId === reschedulingApt.patientId;
         if (other.patientName.trim() === reschedulingApt.patientName.trim()) return true;
         const p1 = normalizeIranPhoneDigits(reschedulingApt.patientPhone);
         const p2 = normalizeIranPhoneDigits(other.patientPhone);
@@ -3426,7 +3423,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <WorkflowProgressionRail
                     workflowId="appointments"
                     compact
-                    currentStepIndex={resolveAppointmentStepIndex(a.status)}
+                    currentStepIndex={['cancelled', 'no_show', 'waitlist'].includes(a.status)
+                      ? undefined : resolveAppointmentStepIndex(a.status)}
                     allCompleted={a.status === 'completed'}
                     nextActionHint={
                       nextStepInfo
@@ -3446,8 +3444,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         f.kind === 'payment' &&
                         f.status === 'paid' &&
                         f.dueDateKey === a.dateKey &&
-                        ((a.patientId && f.patientId === a.patientId) ||
-                          f.patientName.trim() === a.patientName.trim())
+            Boolean(a.patientId && f.patientId === a.patientId)
                     )
                     .reduce((sum, f) => sum + f.amount, 0);
                   const hasEstimate = Boolean(a.estimatedCost && a.estimatedCost > 0);
