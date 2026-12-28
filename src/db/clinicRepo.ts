@@ -1751,6 +1751,7 @@ export async function upsertEntitySql(params: {
           fullName: p.fullName,
           phone: p.phone,
           nationalId: p.nationalId,
+          idType: p.idType,
         });
         if (!patValidation.ok) {
           throw new Error(`INVALID_PATIENT_DATA:${patValidation.message}`);
