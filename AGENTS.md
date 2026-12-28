@@ -25,4 +25,7 @@
 
 برای ادامهٔ V7 [پروتکل نهایی سخت‌سازی نسخه ۷](./MASTER_ENGINEERING_DIRECTIVE_V7.md) نیز بررسی شود.
 
+برای ادامهٔ V8 [دستور مهندسی بالینی نسخه ۸](./MASTER_ENGINEERING_DIRECTIVE_V8.md) و [رجیستر خطرات بالینی](./docs/engineering/V8_CLINICAL_HAZARD_REGISTER.md) نیز بررسی شوند.
+
+
 
