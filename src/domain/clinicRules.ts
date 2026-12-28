@@ -196,7 +196,11 @@ export function isSamePatientIdentity(
 ): boolean {
   const idA = String(a.patientId || '').trim();
   const idB = String(b.patientId || '').trim();
-  if (idA && idB) return idA === idB;
+  // Provisional booking identifiers cannot establish a distinct patient yet.
+  if (idA && idB && !/(^|[-_])temp($|[-_])/i.test(idA) && !/(^|[-_])temp($|[-_])/i.test(idB)) {
+    return idA === idB;
+  }
+  if (idA && idA === idB) return true;
 
   const phoneA = normalizeClinicPhoneSuffix(a.patientPhone);
   const phoneB = normalizeClinicPhoneSuffix(b.patientPhone);
