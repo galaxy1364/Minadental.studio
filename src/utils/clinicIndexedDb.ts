@@ -1,4 +1,4 @@
-import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
+import type { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
 
 const LEGACY_DB_NAME = 'minadental_idb_v2';
 const DB_NAME = 'minadental_idb_v3';
@@ -30,6 +30,8 @@ export interface EncryptedLocalEnvelope {
 
 export interface OutboxMutation {
   id: string;
+  /** Token of the encrypted row read by this flush, never a server revision. */
+  queueVersion?: string;
   idempotencyKey?: string;
   method:
     | 'UPSERT'
@@ -252,38 +254,23 @@ async function getOrCreateDeviceCryptoKey(db?: IDBDatabase): Promise<CryptoKey> 
   if (!subtle) {
     throw new Error('WebCrypto SubtleCrypto unavailable');
   }
-  if (db && db.objectStoreNames.contains(KEY_STORE)) {
-    const stored = await new Promise<CryptoKey | null>((resolve) => {
-      try {
-        const tx = db.transaction(KEY_STORE, 'readonly');
-        const req = tx.objectStore(KEY_STORE).get(DEVICE_KEY_ID);
-        req.onsuccess = () => resolve((req.result as CryptoKey) ?? null);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    });
-    if (stored) {
-      cachedDeviceKey = stored;
-      return stored;
-    }
-  }
-
-  const freshKey = await generateLocalAesGcmKey();
-  cachedDeviceKey = freshKey;
-  if (db && db.objectStoreNames.contains(KEY_STORE)) {
-    await new Promise<void>((resolve) => {
-      try {
-        const tx = db.transaction(KEY_STORE, 'readwrite');
-        tx.objectStore(KEY_STORE).put(freshKey, DEVICE_KEY_ID);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
-  }
-  return freshKey;
+  const storage = db ?? await openClinicDb();
+  // Generate outside the transaction. Read and initialize in one serialized transaction.
+  const candidate = await generateLocalAesGcmKey();
+  const selected = await new Promise<CryptoKey>((resolve, reject) => {
+    const tx = storage.transaction(KEY_STORE, 'readwrite');
+    const keys = tx.objectStore(KEY_STORE);
+    const request = keys.get(DEVICE_KEY_ID);
+    let key: CryptoKey;
+    request.onsuccess = () => {
+      key = request.result ?? candidate;
+      if (!request.result) keys.add(key, DEVICE_KEY_ID);
+    };
+    tx.oncomplete = () => resolve(key);
+    tx.onabort = tx.onerror = () => reject(new Error('DEVICE_KEY_STORAGE_FAILED'));
+  });
+  cachedDeviceKey = selected;
+  return selected;
 }
 
 export async function encryptLocalRecordAesGcm<T>(
@@ -520,7 +507,7 @@ export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
   }
 }
 
-export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<void> {
+export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<boolean> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -539,7 +526,7 @@ export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<
     );
     const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, slice);
 
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(encSnapshot, SNAPSHOT_KEY);
       const pStore = tx.objectStore(PATIENTS_STORE);
@@ -550,11 +537,11 @@ export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<
       for (const b of encPhoneBuckets) {
         dirStore.put(b);
       }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = tx.onerror = () => resolve(false);
     });
   } catch {
-    // ignore IndexedDB errors gracefully
+    return false;
   }
 }
 
@@ -783,7 +770,7 @@ export async function idbReadBackups(): Promise<ClinicBackup[] | null> {
   }
 }
 
-export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
+export async function idbWriteBackups(backups: ClinicBackup[]): Promise<boolean> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -793,14 +780,14 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
       );
     }
     const enc = await encryptLocalRecordAesGcm(backups.slice(0, LOCAL_CACHE_CAPS.backupsStored), key);
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(enc, BACKUPS_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = tx.onerror = () => resolve(false);
     });
   } catch {
-    // ignore
+    return false;
   }
 }
 
@@ -879,7 +866,11 @@ export async function idbReadOutbox(): Promise<OutboxMutation[]> {
       req.onerror = () => resolve([]);
     });
     const decrypted = await Promise.all(
-      rawItems.map((r) => decryptLocalRecordAesGcm<OutboxMutation>(r, key))
+      rawItems.map(async (raw) => {
+        const item = await decryptLocalRecordAesGcm<OutboxMutation>(raw, key);
+        if (item && isEncryptedLocalEnvelope(raw)) item.queueVersion = raw.iv;
+        return item;
+      })
     );
     return decrypted.filter((x): x is OutboxMutation => Boolean(x));
   } catch {
@@ -887,6 +878,38 @@ export async function idbReadOutbox(): Promise<OutboxMutation[]> {
   }
 }
 
+// A delayed acknowledgment, retry or block must not mutate a newer offline edit.
+async function changeQueuedVersion(
+  item: OutboxMutation, replacement?: EncryptedLocalEnvelope
+): Promise<boolean> {
+  if (!item.queueVersion) return false;
+  try {
+    const db = await openClinicDb();
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      const store = tx.objectStore(OUTBOX_STORE);
+      let changed = false;
+      tx.oncomplete = () => resolve(changed);
+      tx.onabort = tx.onerror = () => resolve(false);
+      const request = store.get(item.id);
+      request.onsuccess = () => {
+        const row = request.result;
+        if (!isEncryptedLocalEnvelope(row) || row.iv !== item.queueVersion) return;
+        if (replacement) store.put({id: item.id, ...replacement});
+        else store.delete(item.id);
+        changed = true;
+      };
+    });
+  } catch {
+    return false;
+  }
+}
+
+export function acknowledgeOutboxItem(item: OutboxMutation): Promise<boolean> {
+  return changeQueuedVersion(item);
+}
+
+// Explicit user removal remains separate from the guarded sync acknowledgment.
 export async function idbRemoveOutboxItem(id: string): Promise<void> {
   try {
     const db = await openClinicDb();
@@ -982,19 +1005,7 @@ export async function idbUpdateOutboxItem(item: OutboxMutation): Promise<boolean
       idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
-    return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => {
-        console.warn('[idb] Failed to update outbox item:', tx.error?.message || item.id);
-        resolve(false);
-      };
-      tx.onabort = () => {
-        console.warn('[idb] Outbox update aborted:', tx.error?.message || item.id);
-        resolve(false);
-      };
-    });
+    return await changeQueuedVersion(item, enc);
   } catch (err) {
     console.warn('[idb] idbUpdateOutboxItem error:', err instanceof Error ? err.message : String(err));
     return false;
@@ -1035,12 +1046,7 @@ export async function idbBlockOutboxItem(
       blockedAt: Date.now(),
     };
     const enc = await encryptLocalRecordAesGcm(blockedEntry, key);
-    return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).put({ id: blockedEntry.id, ...enc });
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-    });
+    return await changeQueuedVersion(item, enc);
   } catch {
     return false;
   }
@@ -1051,14 +1057,14 @@ export async function idbUpsertConflict(item: SyncConflictItem): Promise<void> {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const enc = await encryptLocalRecordAesGcm(item, key);
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(CONFLICTS_STORE, 'readwrite');
       tx.objectStore(CONFLICTS_STORE).put({ id: item.id, ...enc });
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onabort = tx.onerror = () => reject(new Error('CONFLICT_STORE_FAILED'));
     });
   } catch {
-    // ignore
+    throw new Error('CONFLICT_STORE_FAILED');
   }
 }
 
@@ -1259,4 +1265,18 @@ export async function idbRemoteWipeAll(): Promise<{
     keyDestroyed: cachedDeviceKey === null,
     wipedAtIso: new Date().toISOString(),
   };
+}
+
+export async function assertNoPendingRecoveryWork(): Promise<void> {
+  const db = await openClinicDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([OUTBOX_STORE, CONFLICTS_STORE], 'readonly');
+    const queued = tx.objectStore(OUTBOX_STORE).count();
+    const conflicts = tx.objectStore(CONFLICTS_STORE).count();
+    tx.onabort = tx.onerror = () => reject(new Error('QUEUE_READ_FAILED'));
+    tx.oncomplete = () => {
+      if (queued.result || conflicts.result) reject(new Error('RESTORE_PENDING_EDITS'));
+      else resolve();
+    };
+  });
 }
