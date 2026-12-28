@@ -3338,7 +3338,13 @@ export async function restoreSnapshotSql(params: {
         summary: preRestoreBackup.summary,
         driveFileId: preRestoreBackup.driveFileId || '',
         payloadJson: preRestoreBackup.payloadJson,
-      });
+      }).onConflictDoNothing({target: clinicBackups.id});
+      const [checkpoint] = await tx.select({payloadJson: clinicBackups.payloadJson})
+        .from(clinicBackups).where(and(eq(clinicBackups.id, preRestoreBackup.id),
+          eq(clinicBackups.clinicId, CLINIC_ID))).limit(1);
+      if (!checkpoint || checkpoint.payloadJson !== preRestoreBackup.payloadJson) {
+        throw new Error('CHECKPOINT_MISMATCH');
+      }
 
       // Preserve live securityLock password hash/salt and staffCredentials when restoring sanitized snapshots
       const existingClinicRows = await tx
