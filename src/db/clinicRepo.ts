@@ -3584,7 +3584,19 @@ export async function restoreSnapshotSql(params: {
       }
 
       for (const f of payload.financials || []) {
+        const archive = f as unknown as {archivedAt?: string | Date | null; deletedByUid?: string | null; deleteReason?: string | null};
+        const stamp = archive.archivedAt;
+        const archivedAt = stamp == null ? null : stamp instanceof Date ? stamp :
+          typeof stamp === 'string' ? new Date(stamp) : new Date(NaN);
+        if (archivedAt && !Number.isFinite(archivedAt.getTime())) {
+          throw new Error('INVALID_FINANCIAL_ARCHIVE_DATE');
+        }
         const finPayload = {
+          ...(stamp == null ? {} : {
+            archivedAt,
+            deletedByUid: archive.deletedByUid ?? null,
+            deleteReason: archive.deleteReason ?? null,
+          }),
           id: String(f.id),
           clinicId: CLINIC_ID,
           patientId: String(f.patientId || ''),
