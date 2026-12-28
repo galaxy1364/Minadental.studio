@@ -98,6 +98,7 @@ import {
   idbRemoteWipeAll,
   idbRemoveConflict,
   acknowledgeOutboxItem,
+  moveOutboxToConflict,
   assertNoPendingRecoveryWork,
   idbReadSnapshot,
   idbUpdateOutboxItem,
@@ -220,8 +221,22 @@ const TwoStepConfirmModal = React.lazy(() =>
 
 const LEGACY_STORAGE_KEY = 'minadental_clinic_state_v1';
 const LEGACY_BACKUP_KEY = 'minadental_backups_v1';
-async function requireQueued(item: Parameters<typeof idbEnqueueOutbox>[0]) {
-  if (!await idbEnqueueOutbox(item)) throw new Error('STORAGE_FAILED');
+function currentQueueOwner(): string | null {
+  const fb = getCurrentFirebaseAuthUser();
+  const staff = getStaffPasswordSessionUser();
+  if (fb && staff && fb.uid !== staff.uid) return null;
+  return fb ? (fb.emailVerified ? fb.uid : null) : staff?.uid || null;
+}
+
+async function enqueueOwned(uid: string | undefined, item: OutboxMutation) {
+  const ownerUid = uid || null;
+  return idbEnqueueOutbox({...item, ownerUid,
+    id: JSON.stringify([ownerUid, item.id]),
+    idempotencyKey: item.idempotencyKey || crypto.randomUUID()});
+}
+
+async function requireQueued(uid: string | undefined, item: OutboxMutation) {
+  if (!await enqueueOwned(uid, item)) throw new Error('STORAGE_FAILED');
 }
 
 const LIVE_WINDOW_LIMIT = 300;
@@ -538,6 +553,23 @@ interface ClinicContextValue {
 }
 
 const ClinicContext = createContext<ClinicContextValue | null>(null);
+
+function findConflictVersion(boot: Awaited<ReturnType<typeof fetchSqlBootstrap>>, entityType: string, entityId: string) {
+  const mapCollection: Record<string, unknown[] | undefined> = {
+    patient: boot.patients,
+    appointment: boot.appointments,
+    treatment: boot.treatments,
+    labOrder: boot.labOrders,
+    implant: boot.implants,
+    financial: boot.financials,
+    inventory: boot.inventory,
+    message: boot.messages,
+    reminder: boot.customReminders,
+    staff: boot.staff,
+  };
+  const list = mapCollection[entityType] as Array<Record<string, unknown>> | undefined;
+  return list?.find((r) => String(r.id || '') === entityId);
+}
 
 function genId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${secureRandomToken(8)}`;
@@ -1048,7 +1080,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
       const { customReminders: _drop, ...cleanPrefs } = nextPrefs;
       const enqueueAudit = () => {
-        void idbEnqueueOutbox({
+        void enqueueOwned(firebaseUser?.uid, {
           id: `catalogs:audit:${auditEntry.id}`,
           method: 'CATALOGS',
           payload: { reminderPrefs: cleanPrefs },
@@ -1069,7 +1101,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         enqueueAudit();
       });
     },
-    [refreshOutboxCount]
+    [refreshOutboxCount, firebaseUser]
   );
 
   // Hydrate from high-capacity async IndexedDB once on mount + listen for instant cross-tab local sync
@@ -2038,7 +2070,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const pendingUpserts = (type: string) =>
         pendingOutbox
-          .filter((m) => m.method === 'UPSERT' && m.entityType === type && m.payload)
+          .filter((m) => !!m.ownerUid && m.ownerUid === currentQueueOwner() && m.method === 'UPSERT' && m.entityType === type && m.payload)
           .map((m) => m.payload);
 
       const unpackedBootPatients = (boot.patients || []).map((p) => unpackPatientItem(p));
@@ -2152,21 +2184,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let serverUpdatedAt = opts.err.serverUpdatedAt;
       try {
         const boot = await fetchSqlBootstrap({ patientsLimit: 300 });
-        applySqlBootstrap(boot, []);
-        const mapCollection: Record<string, unknown[] | undefined> = {
-          patient: boot.patients,
-          appointment: boot.appointments,
-          treatment: boot.treatments,
-          labOrder: boot.labOrders,
-          implant: boot.implants,
-          financial: boot.financials,
-          inventory: boot.inventory,
-          message: boot.messages,
-          reminder: boot.customReminders,
-          staff: boot.staff,
-        };
-        const list = mapCollection[opts.entityType] as Array<Record<string, unknown>> | undefined;
-        const found = list?.find((r) => String(r.id || '') === opts.entityId);
+        const found = findConflictVersion(boot, opts.entityType, opts.entityId);
         if (found) {
           serverPayload = found;
           if (typeof found.updatedAtIso === 'string') {
@@ -2185,7 +2203,8 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : `${opts.entityType} (${opts.entityId})`;
 
       return {
-        id: `${opts.entityType}:${opts.entityId}`,
+        id: crypto.randomUUID(),
+        ownerUid: firebaseUser?.uid ?? null,
         entityType: opts.entityType,
         entityId: opts.entityId,
         title: entityLabel.trim(),
@@ -2198,7 +2217,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAt: Date.now(),
       };
     },
-    [applySqlBootstrap]
+    [firebaseUser]
   );
 
   const flushingOutboxPromiseRef = useRef<Promise<void> | null>(null);
@@ -2208,11 +2227,14 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return flushingOutboxPromiseRef.current;
     }
     const runFlush = (async () => {
-      const queued = await idbReadOutbox();
+      const queued = await idbReadOutbox(true);
       const initialSummary = summarizeOutboxItems(queued);
       setPendingOutboxCount(initialSummary.pending);
       setBlockedOutboxCount(initialSummary.blocked);
       if (!queued.length) return;
+      if (queued.some(item => !item.ownerUid)) {
+        showSecurityAlert('بعضی تغییرات شناسهٔ کاربر ندارند. تا بررسی، روی دستگاه باقی می‌مانند.');
+      }
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
       // Skip already-blocked or unassigned entries so they never stall valid queued mutations,
@@ -2222,6 +2244,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       let flushedAny = false;
       for (const item of ordered) {
+        if (!item.ownerUid || item.ownerUid !== firebaseUser?.uid || item.ownerUid !== currentQueueOwner()) continue;
         const idemKey = item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`;
         try {
           if (item.method === 'UPSERT' && item.entityType) {
@@ -2276,10 +2299,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               localExpectedUpdatedAt: item.expectedUpdatedAt,
               err,
             });
-            await idbUpsertConflict(conflictItem);
+            if (!await moveOutboxToConflict(item, conflictItem)) {
+              showSecurityAlert('انتقال به صندوق تعارض تأیید نشد. صف دستگاه را بررسی کنید.');
+              break;
+            }
             const allConflicts = await idbReadConflicts();
             setSyncConflicts(allConflicts);
-            if (!await acknowledgeOutboxItem(item)) break;
             flushedAny = true;
             showSecurityAlert('تعارض همگام‌سازی آفلاین ثبت شد — صندوق تعارض را بررسی کنید.');
           } else if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
@@ -2317,7 +2342,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }
         }
       }
-      const remaining = await idbReadOutbox();
+      const remaining = await idbReadOutbox(true);
       const remainingSummary = summarizeOutboxItems(remaining);
       setPendingOutboxCount(remainingSummary.pending);
       setBlockedOutboxCount(remainingSummary.blocked);
@@ -2329,10 +2354,15 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     flushingOutboxPromiseRef.current = runFlush;
     try {
       await runFlush;
+    } catch (err) {
+      if (err instanceof Error && err.message === 'QUEUE_READ_FAILED') {
+        showSecurityAlert('خواندن صف دستگاه ممکن نشد. همگام‌سازی متوقف شد. داده‌های مرورگر را پاک نکنید.');
+      }
+      throw err;
     } finally {
       flushingOutboxPromiseRef.current = null;
     }
-  }, [showSecurityAlert, buildConflictRecord]);
+  }, [showSecurityAlert, buildConflictRecord, firebaseUser]);
 
   const syncNow = useCallback(async () => {
     if (!firebaseUser || !firebaseUser.emailVerified) return;
@@ -2342,7 +2372,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await flushOfflineOutboxToSql();
       const rev = await fetchSqlRevision();
       if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
-      const pending = await idbReadOutbox();
+      const pending = await idbReadOutbox(true);
       if (!lastSqlRevisionRef.current || (rev.revision && rev.revision !== lastSqlRevisionRef.current)) {
         const boot = await fetchSqlBootstrap({
           patientsLimit: LIVE_WINDOW_LIMIT,
@@ -2408,7 +2438,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         void syncServerClockFromHealth();
         if (await enforceRemoteWipeIfNeeded()) return;
         await flushOfflineOutboxToSql();
-        const pending = await idbReadOutbox();
+        const pending = await idbReadOutbox(true);
         let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
         if (cancelled) return;
         if (!boot.exists && firebaseUser.email?.toLowerCase() === OWNER_EMAIL) {
@@ -2439,7 +2469,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (cancelled) return;
         if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
         if (rev.revision && rev.revision !== lastSqlRevisionRef.current) {
-          const pending = await idbReadOutbox();
+          const pending = await idbReadOutbox(true);
           const boot = await fetchSqlBootstrap({
             patientsLimit: LIVE_WINDOW_LIMIT,
             since: lastSqlSyncTimeRef.current || undefined,
@@ -2964,29 +2994,36 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const resolveSyncConflict = useCallback(
     async (conflictId: string, strategy: 'keep_local' | 'keep_server') => {
       const target = syncConflicts.find((c) => c.id === conflictId);
-      if (!target) return;
+      if (!target || !target.ownerUid || target.ownerUid !== currentQueueOwner()) throw new Error('CONFLICT_OWNER_REQUIRED');
       if (strategy === 'keep_server') {
+        const freshBoot = await fetchSqlBootstrap({});
+        const remote = findConflictVersion(freshBoot, target.entityType, target.entityId);
+        if (!remote || !target.serverUpdatedAt || remote.updatedAtIso !== target.serverUpdatedAt ||
+            target.ownerUid !== currentQueueOwner()) {
+          showSecurityAlert('نسخهٔ سرور تغییر کرده یا در دسترس نیست. تعارض حفظ شد.');
+          throw new Error('CONFLICT_REVIEW_REQUIRED');
+        }
+        applySqlBootstrap(freshBoot, await idbReadOutbox(true));
         await idbRemoveConflict(conflictId);
         setSyncConflicts(await idbReadConflicts());
-        const freshBoot = await fetchSqlBootstrap({}).catch(() => null);
-        if (freshBoot) applySqlBootstrap(freshBoot, []);
         showCommittedNotice('پذیرش نسخه سرور', target.title, 'update');
         return;
       }
 
       const entityType = target.entityType as Parameters<typeof upsertSqlEntity>[0];
-      const latestExpected =
-        target.serverUpdatedAt || getRecordedEntityUpdatedAt(target.entityType, target.entityId);
-      const rev = await upsertSqlEntity(entityType, target.localPayload, undefined, latestExpected);
+      const latestExpected = target.serverUpdatedAt;
+      if (!latestExpected) throw new Error('CONFLICT_VERSION_REQUIRED');
+      const rev = await upsertSqlEntity(entityType, target.localPayload, 'resolve-' + target.id, latestExpected);
+      if (rev.ok !== true || !rev.revision) throw new Error('UNCONFIRMED_WRITE');
       lastSqlRevisionRef.current = rev.revision;
       lastSqlSyncTimeRef.current = rev.serverTime;
       await idbRemoveConflict(conflictId);
       setSyncConflicts(await idbReadConflicts());
       const freshBoot = await fetchSqlBootstrap({}).catch(() => null);
-      if (freshBoot) applySqlBootstrap(freshBoot, []);
+      if (freshBoot) applySqlBootstrap(freshBoot, await idbReadOutbox(true));
       showCommittedNotice('اعمال نسخه محلی به سرور', target.title, 'update');
     },
-    [syncConflicts, applySqlBootstrap, showCommittedNotice]
+    [syncConflicts, applySqlBootstrap, showCommittedNotice, showSecurityAlert]
   );
 
   const assertCanEditExisting = useCallback(
@@ -3168,7 +3205,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : undefined;
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          if (!await idbEnqueueOutbox({
+          if (!await enqueueOwned(firebaseUser?.uid, {
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -3189,7 +3226,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // 1. Write to Cloud SQL (authoritative relational sync across all clinic staff & platforms)
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          if (!await idbEnqueueOutbox({
+          if (!await enqueueOwned(firebaseUser?.uid, {
             id: `${sqlType}:${id}`,
             method: 'UPSERT',
             entityType: sqlType,
@@ -3231,7 +3268,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setHasPendingCloudWrites(false);
               return 'forbidden';
             }
-            if (!await idbEnqueueOutbox({
+            if (!await enqueueOwned(firebaseUser?.uid, {
               id: `${sqlType}:${id}`,
               idempotencyKey: operationKey,
             method: 'UPSERT',
@@ -3306,7 +3343,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const sqlType = ENTITY_TYPE_MAP[colName];
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {
-          await requireQueued({
+          await requireQueued(firebaseUser?.uid, {
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -3322,7 +3359,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setHasPendingCloudWrites(true);
       if (sqlType) {
         if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          await requireQueued({
+          await requireQueued(firebaseUser?.uid, {
             id: `del:${sqlType}:${id}`,
             method: 'DELETE',
             entityType: sqlType,
@@ -3346,7 +3383,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setHasPendingCloudWrites(false);
               return false;
             }
-            await requireQueued({
+            await requireQueued(firebaseUser?.uid, {
               id: `del:${sqlType}:${id}`,
               method: 'DELETE',
               entityType: sqlType,
@@ -5041,7 +5078,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           !firebaseUser.emailVerified ||
           (typeof navigator !== 'undefined' && !navigator.onLine)
         ) {
-          await requireQueued({
+          await requireQueued(firebaseUser?.uid, {
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: catalogPayload,
@@ -5066,7 +5103,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
               throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
             }
-            await requireQueued({
+            await requireQueued(firebaseUser?.uid, {
               id: 'catalogs:main',
               method: 'CATALOGS',
               payload: catalogPayload,
@@ -5150,7 +5187,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return next;
       });
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await requireQueued({
+        await requireQueued(firebaseUser?.uid, {
           id: `invops:${Date.now().toString(36)}`,
           method: 'INVENTORY_OPS',
           payload: opsPatch,
@@ -5165,7 +5202,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await requireQueued({
+          await requireQueued(firebaseUser?.uid, {
             id: `invops:${Date.now().toString(36)}`,
             method: 'INVENTORY_OPS',
             payload: opsPatch,
@@ -5194,10 +5231,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const queueOfflineOutboxMutation = useCallback(
     async (item: OutboxMutation) => {
-      await requireQueued(item);
+      await requireQueued(firebaseUser?.uid, item);
       await refreshOutboxCount();
     },
-    [refreshOutboxCount]
+    [refreshOutboxCount, firebaseUser]
   );
 
   const updateExtendedOps = useCallback(
@@ -5236,7 +5273,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
 
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await requireQueued({
+        await requireQueued(firebaseUser?.uid, {
           id: `extops:${Date.now().toString(36)}`,
           method: 'EXTENDED_OPS',
           payload: opsPatch,
@@ -5258,7 +5295,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .catch(() => {});
           return;
         }
-        await requireQueued({
+        await requireQueued(firebaseUser?.uid, {
           id: `extops:${Date.now().toString(36)}`,
           method: 'EXTENDED_OPS',
           payload: opsPatch,
@@ -6062,7 +6099,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextMovements = [...persistedMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
       setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await requireQueued({
+        await requireQueued(firebaseUser?.uid, {
           id: `invops:trt:${params.treatmentId}`,
           method: 'INVENTORY_OPS',
           payload: { inventoryMovements: nextMovements },
@@ -6076,7 +6113,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           lastSqlSyncTimeRef.current = rev.serverTime;
         } catch (err) {
           if (!(err instanceof SqlForbiddenError)) {
-            await requireQueued({
+            await requireQueued(firebaseUser?.uid, {
               id: `invops:trt:${params.treatmentId}`,
               method: 'INVENTORY_OPS',
               payload: { inventoryMovements: nextMovements },
@@ -6875,7 +6912,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         !firebaseUser.emailVerified ||
         (typeof navigator !== 'undefined' && !navigator.onLine)
       ) {
-        await requireQueued({
+        await requireQueued(firebaseUser?.uid, {
           id: 'catalogs:main',
           method: 'CATALOGS',
           payload: { reminderPrefs: cleanPrefs },
@@ -6890,7 +6927,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lastSqlSyncTimeRef.current = rev.serverTime;
       } catch (err) {
         if (!(err instanceof SqlForbiddenError)) {
-          await requireQueued({
+          await requireQueued(firebaseUser?.uid, {
             id: 'catalogs:main',
             method: 'CATALOGS',
             payload: { reminderPrefs: cleanPrefs },
@@ -8689,7 +8726,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       totalOpenFinancials,
       pendingOutboxCount,
       blockedOutboxCount,
-      syncConflicts,
+      syncConflicts: syncConflicts.filter(c => !!c.ownerUid && c.ownerUid === firebaseUser?.uid),
       resolveSyncConflict,
       canAccessModule,
       loadingMorePatients,
