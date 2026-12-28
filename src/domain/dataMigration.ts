@@ -511,6 +511,18 @@ export function compareParallelRunDays(
   };
 }
 
+export function sanitizeSpreadsheetCell(raw: string): string {
+  const leadingNormalized = raw.replace(/^[\s\u200B-\u200F\u202A-\u202E\uFEFF]+/, '');
+  const startsWithDangerControl = /^[\t\r\n]/.test(raw);
+  const startsWithFormula =
+    /^[=@]/.test(leadingNormalized) ||
+    (/^[+-]/.test(leadingNormalized) && !/^[+-]?[0-9۰-۹٬,.\s]+$/.test(leadingNormalized));
+  if (startsWithDangerControl || startsWithFormula) {
+    return `'${raw}`;
+  }
+  return raw;
+}
+
 export function buildPersianRtlCsv(
   headers: string[],
   rows: Array<Array<string | number>>,
@@ -520,10 +532,7 @@ export function buildPersianRtlCsv(
   const formatCell = (v: string | number): string => {
     const raw = String(v ?? '—');
     const localized = usePersianDigits ? toPersianDigits(raw) : raw;
-    const isFormulaTrigger =
-      /^[=@\t\r]/.test(localized) ||
-      (/^[+-]/.test(localized) && !/^[+-]?[0-9۰-۹٬,.\s]+$/.test(localized));
-    const safeCell = isFormulaTrigger ? `'${localized}` : localized;
+    const safeCell = sanitizeSpreadsheetCell(localized);
     return `"${safeCell.replace(/"/g, '""')}"`;
   };
   const body = [

@@ -40,6 +40,7 @@ import {
   setCustomImplantBrandsCache,
   setImplantAdjunctOverridesCache,
 } from '../data/implantCatalog';
+import { partitionStandaloneImplants } from '../utils/implantDomain';
 import {
   mergeImplantAdjunctOverrides,
   mergePrescriptionHistories,
@@ -415,12 +416,12 @@ interface ClinicContextValue {
   ) => Promise<{ attachmentsCount?: number; consentsCount?: number } | null>;
   upsertPatient: (
     p: Omit<Patient, 'id' | 'createdByUid'> & { id?: string },
-    options?: { skipConfirmation?: boolean }
+    options?: { skipConfirmation?: boolean; onSaved?: (outcome: 'ok' | 'offline_queued') => void }
   ) => Promise<Patient>;
   deletePatient: (id: string) => Promise<void>;
   upsertAppointment: (
     a: Omit<Appointment, 'id'> & { id?: string },
-    options?: { skipConfirmation?: boolean }
+    options?: { skipConfirmation?: boolean; onSaved?: (outcome: 'ok' | 'offline_queued') => void }
   ) => Promise<Appointment>;
   deleteAppointment: (id: string) => Promise<void>;
   upsertTreatment: (
@@ -3421,7 +3422,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const upsertPatient = useCallback(
     async (
       input: Omit<Patient, 'id' | 'createdByUid'> & { id?: string },
-      options?: { skipConfirmation?: boolean }
+      options?: { skipConfirmation?: boolean; onSaved?: (outcome: 'ok' | 'offline_queued') => void }
     ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش پرونده بیمار')) {
@@ -3514,6 +3515,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, patTitle, patSummary, isNew ? 'create' : 'update');
       }
+      options?.onSaved?.(writeResult);
       return record;
     },
     [patients, firebaseUser, writeDocCloud, totalCloudPatients, requestTwoStepConfirmation, assertCanEditExisting, emitWriteNotice]
@@ -3570,7 +3572,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const upsertAppointment = useCallback(
     async (
       input: Omit<Appointment, 'id'> & { id?: string },
-      options?: { skipConfirmation?: boolean }
+      options?: { skipConfirmation?: boolean; onSaved?: (outcome: 'ok' | 'offline_queued') => void }
     ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش نوبت بیمار')) {
@@ -3707,6 +3709,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!options?.skipConfirmation) {
         emitWriteNotice(writeResult, aptTitle, aptSummary, isNew ? 'create' : 'update');
       }
+      options?.onSaved?.(writeResult);
       return record;
     },
     [appointments, writeDocCloud, requestTwoStepConfirmation, assertCanEditExisting, emitWriteNotice, activeStaff]
@@ -6763,25 +6766,12 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return Math.max(im.paidAmount || 0, sessionsPaid);
       };
 
-      // Avoid double-counting when both a treatment and an implant case exist for the same tooth,
-      // while preserving the full itemized implant ledger (e.g. surgery + bone graft + crown).
-      const matchedImplantByTreatmentId = new Map<string, ImplantCase>();
-      const matchedTreatmentIds = new Set<string>();
-      const unmatchedImplants: ImplantCase[] = [];
-      for (const im of rawImplants) {
-        const matchTrt = patientTreatments.find(
-          (t) =>
-            !matchedTreatmentIds.has(t.id) &&
-            t.toothPalmer === im.toothPalmer &&
-            (t.title.includes('ایمپلنت') || t.serviceId.includes('imp'))
-        );
-        if (matchTrt) {
-          matchedImplantByTreatmentId.set(matchTrt.id, im);
-          matchedTreatmentIds.add(matchTrt.id);
-        } else {
-          unmatchedImplants.push(im);
-        }
-      }
+      // Canonical 1-to-1 matching strictly against active (non-planned) implant treatments
+      // with normalized Palmer keys — single source of truth shared with patientLedger & PatientDetailSheet.
+      const {
+        matchedImplantByTreatmentId,
+        standaloneImplants: unmatchedImplants,
+      } = partitionStandaloneImplants(rawImplants, patientTreatments);
 
       const plannedImplants = unmatchedImplants.filter((im) => im.stage === 'planned');
       const activeImplants = unmatchedImplants.filter((im) => im.stage !== 'planned');

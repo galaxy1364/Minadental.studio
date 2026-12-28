@@ -1,5 +1,6 @@
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
 import { getInstallmentRemainingAmount } from './guaranteeValidation';
+import { partitionStandaloneImplants } from './implantDomain';
 import { getJalaliKeyInTehran } from './jalali';
 import { formatTreatmentInvoiceDetail } from './treatmentInvoiceDetail';
 
@@ -49,6 +50,11 @@ export interface PatientDebtAsOfResult {
   entryCount: number;
 }
 
+function safeNonNegAmount(raw: number | undefined | null): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
 function resolveEffectiveDateKey(explicitDateKey: string | undefined, occurredAtIso: string | undefined, fallbackDateKey: string): string {
   if (occurredAtIso) {
     const parsed = new Date(occurredAtIso);
@@ -56,7 +62,8 @@ function resolveEffectiveDateKey(explicitDateKey: string | undefined, occurredAt
       return getJalaliKeyInTehran(parsed);
     }
   }
-  return explicitDateKey || fallbackDateKey;
+  const cleanExplicit = typeof explicitDateKey === 'string' ? explicitDateKey.trim() : '';
+  return cleanExplicit || fallbackDateKey;
 }
 
 /**
@@ -115,9 +122,9 @@ export function buildPatientRunningLedger(params: {
   let plannedCount = 0;
 
   treatments.forEach((t, idx) => {
-    const grossFee = Math.max(0, t.finalPrice || 0);
-    const insShare = Math.min(grossFee, Math.max(0, t.insuranceShare || 0));
-    const trtDateKey = t.dateKey || fallbackDateKey;
+    const grossFee = safeNonNegAmount(t.finalPrice);
+    const insShare = Math.min(grossFee, safeNonNegAmount(t.insuranceShare));
+    const trtDateKey = (typeof t.dateKey === 'string' && t.dateKey.trim()) || fallbackDateKey;
 
     if (!isOnOrBeforeCutoff(trtDateKey)) {
       return;
@@ -131,7 +138,7 @@ export function buildPatientRunningLedger(params: {
 
     totalInsuranceShare += insShare;
     const patientFee = Math.max(0, grossFee - insShare);
-    const paidOnVisit = Math.max(0, t.paidAmount || 0);
+    const paidOnVisit = safeNonNegAmount(t.paidAmount);
 
     const formatted = formatTreatmentInvoiceDetail(t);
 
@@ -149,23 +156,47 @@ export function buildPatientRunningLedger(params: {
     });
   });
 
-  const standaloneImplants = implants.filter(
-    (im) =>
-      !treatments.some(
-        (t) =>
-          t.toothPalmer === im.toothPalmer &&
-          (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
-      )
-  );
+  // Collect linked implant financial IDs across ALL implants so linked receipts are never double-counted
   const linkedImplantFinIds = new Set<string>();
+  for (const im of implants) {
+    for (const sp of im.sessionPayments || []) {
+      if (sp.linkedFinancialId) linkedImplantFinIds.add(sp.linkedFinancialId);
+    }
+  }
+
+  // 1-to-1 matching strictly against active (non-planned) implant treatments with normalized Palmer keys
+  const { standaloneImplants, matchedImplantByTreatmentId } = partitionStandaloneImplants(
+    implants,
+    treatments
+  );
+
+  // If a matched active implant treatment carries a higher itemized total or paid sum than the treatment row,
+  // fold the delta onto that treatment event so ledger balance aligns with ClinicContext.
+  for (const [trtId, im] of matchedImplantByTreatmentId.entries()) {
+    const ev = rawEvents.find((e) => e.id === `led-trt-${trtId}`);
+    if (!ev) continue;
+    const itemsFee = (im.surgeryItems || []).reduce(
+      (s, it) => s + safeNonNegAmount(it.patientFee),
+      0
+    );
+    const impTotal = Math.max(safeNonNegAmount(im.totalCost), itemsFee);
+    const sessionsPaid = (im.sessionPayments || []).reduce(
+      (s, sp) => s + safeNonNegAmount(sp.amount),
+      0
+    );
+    const impPaid = Math.max(safeNonNegAmount(im.paidAmount), sessionsPaid);
+    if (impTotal > ev.debit) ev.debit = impTotal;
+    if (impPaid > ev.credit) ev.credit = impPaid;
+  }
 
   standaloneImplants.forEach((im, idx) => {
     const itemsFee = (im.surgeryItems || []).reduce(
-      (s, it) => s + Math.max(0, Number(it.patientFee || 0)),
+      (s, it) => s + safeNonNegAmount(it.patientFee),
       0
     );
-    const impTotal = Math.max(im.totalCost || 0, itemsFee);
-    const impDateKey = im.surgeryDateKey || fallbackDateKey;
+    const impTotal = Math.max(safeNonNegAmount(im.totalCost), itemsFee);
+    const impDateKey =
+      (typeof im.surgeryDateKey === 'string' && im.surgeryDateKey.trim()) || fallbackDateKey;
 
     if (!isOnOrBeforeCutoff(impDateKey)) {
       return;
@@ -176,11 +207,11 @@ export function buildPatientRunningLedger(params: {
       plannedEstimateTotal += impTotal;
       return;
     }
-    const sessionsPaid = (im.sessionPayments || []).reduce((s, sp) => {
-      if (sp.linkedFinancialId) linkedImplantFinIds.add(sp.linkedFinancialId);
-      return s + Math.max(0, Number(sp.amount || 0));
-    }, 0);
-    const impPaid = Math.max(im.paidAmount || 0, sessionsPaid);
+    const sessionsPaid = (im.sessionPayments || []).reduce(
+      (s, sp) => s + safeNonNegAmount(sp.amount),
+      0
+    );
+    const impPaid = Math.max(safeNonNegAmount(im.paidAmount), sessionsPaid);
 
     rawEvents.push({
       id: `led-imp-${im.id}`,
@@ -223,7 +254,7 @@ export function buildPatientRunningLedger(params: {
         title: f.title || 'استرداد وجه به بیمار',
         doctorName: f.doctorName || 'صندوق',
         notes: f.refundReason || 'عودت وجه',
-        debit: Math.max(0, f.amount || 0),
+        debit: safeNonNegAmount(f.amount),
         credit: 0,
       });
       return;
@@ -245,7 +276,7 @@ export function buildPatientRunningLedger(params: {
         title: f.title || 'تعدیل بدهکار دفتر کل',
         doctorName: f.doctorName || 'حسابداری',
         notes: f.notes || 'تعدیل بدهکار',
-        debit: Math.max(0, f.amount || 0),
+        debit: safeNonNegAmount(f.amount),
         credit: 0,
       });
       return;
@@ -268,7 +299,7 @@ export function buildPatientRunningLedger(params: {
         doctorName: f.doctorName || 'حسابداری',
         notes: f.notes || 'تعدیل بستانکار',
         debit: 0,
-        credit: Math.max(0, f.amount || 0),
+        credit: safeNonNegAmount(f.amount),
       });
       return;
     }
@@ -295,7 +326,7 @@ export function buildPatientRunningLedger(params: {
             ? 'کارت‌به‌کارت'
             : 'کارتخوان',
         debit: 0,
-        credit: Math.max(0, f.amount || 0),
+        credit: safeNonNegAmount(f.amount),
       });
     } else if (
       f.kind === 'check' &&
@@ -320,7 +351,7 @@ export function buildPatientRunningLedger(params: {
         doctorName: f.doctorName || 'صندوق',
         notes: f.endorsedTo ? `خرج‌شده به ${f.endorsedTo}` : f.bankName ? `بانک ${f.bankName}` : undefined,
         debit: 0,
-        credit: Math.max(0, f.amount || 0),
+        credit: safeNonNegAmount(f.amount),
       });
     }
   });

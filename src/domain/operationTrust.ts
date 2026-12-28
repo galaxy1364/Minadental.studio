@@ -367,3 +367,66 @@ export function mapWriteOutcomeToTrustState(
 export function getOperationTrustMeta(state: OperationTrustState): OperationTrustMeta {
   return OPERATION_TRUST_META[state];
 }
+
+/**
+ * Shared error classifier mapping thrown errors from ClinicContext/SQL writes
+ * into canonical OperationTrustState without ever misclassifying timeouts or conflicts
+ * as safe blind-retry errors.
+ */
+export function classifyOperationErrorToTrustState(err: unknown): {
+  state: OperationTrustState;
+  message: string;
+} {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  if (msg === 'CANCELLED') {
+    return { state: 'CANCELLED', message: 'عملیات توسط کاربر لغو شد.' };
+  }
+  if (msg === 'CONFLICT_STALE_VERSION' || /conflict/i.test(msg)) {
+    return {
+      state: 'CONFLICT',
+      message: 'تعارض نسخه رخ داد — این رکورد در جای دیگری تغییر کرده است. ابتدا تعارض را بررسی کنید.',
+    };
+  }
+  if (msg === 'FORBIDDEN_ADMIN_ONLY_EDIT' || /forbidden|unauthorized/i.test(msg)) {
+    return {
+      state: 'FAILED',
+      message: 'دسترسی کافی برای انجام این تغییر ندارید.',
+    };
+  }
+  if (/timeout|aborted|timed out/i.test(msg)) {
+    return {
+      state: 'UNKNOWN_OUTCOME',
+      message:
+        'پاسخ سرور دریافت نشد (نتیجه نامشخص). پیش از ثبت دوباره، فهرست رکوردها را بررسی کنید تا تکراری ثبت نشود.',
+    };
+  }
+  if (/network|failed to fetch|offline/i.test(msg)) {
+    return {
+      state: 'RETRYABLE_ERROR',
+      message: 'ارتباط با سرور موقتاً برقرار نشد. پس از بررسی اتصال می‌توانید دوباره تلاش کنید.',
+    };
+  }
+  return {
+    state: 'FAILED',
+    message: 'ذخیره عملیات تکمیل نشد. لطفاً اطلاعات را بررسی کرده و دوباره تلاش کنید.',
+  };
+}
+
+/**
+ * Determines trust state immediately after a local/optimistic ClinicContext write resolves.
+ * Never falsely returns SERVER_CONFIRMED unless explicitly confirmed by the server.
+ */
+export function resolvePostCommitTrustState(options?: {
+  online?: boolean;
+  serverConfirmed?: boolean;
+}): OperationTrustState {
+  if (options?.serverConfirmed) return 'SERVER_CONFIRMED';
+  const isOnline =
+    typeof options?.online === 'boolean'
+      ? options.online
+      : typeof navigator !== 'undefined'
+      ? navigator.onLine
+      : true;
+  return isOnline ? 'LOCAL_COMMITTED' : 'PENDING_SYNC';
+}
+

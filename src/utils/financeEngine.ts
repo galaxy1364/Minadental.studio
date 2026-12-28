@@ -1,3 +1,4 @@
+import { normalizePersianTextPure } from '../domain/clinicRules';
 import {
   ClinicBankAccount,
   ClinicExpenseCategory,
@@ -18,7 +19,13 @@ import {
   ImplantItemShareRow,
 } from './implantShareCalc';
 import { getInstallmentRemainingAmount } from './guaranteeValidation';
+import { normalizeToothPalmerKey } from './implantDomain';
 import { diffJalaliDays, formatPersianNumber, parseJalaliKey, toPersianDigits } from './jalali';
+
+function safeNonNegMoney(raw: number | undefined | null): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 export const EXPENSE_CATEGORY_LABELS: Record<ClinicExpenseCategory, string> = {
   rent: 'اجاره و شارژ',
@@ -608,15 +615,17 @@ export interface DoctorShareReportRow {
 
 export function isDoctorPayoutExpense(f: FinancialItem, docName: string): boolean {
   if (f.kind !== 'expense' || f.status === 'returned') return false;
-  const docMatch =
-    (f.doctorName && f.doctorName.trim() === docName.trim()) ||
-    f.title.includes(docName.trim());
+  const normDoc = normalizePersianTextPure(docName);
+  if (!normDoc) return false;
+  const normFinDoc = normalizePersianTextPure(f.doctorName);
+  const normTitle = normalizePersianTextPure(f.title);
+  const docMatch = (Boolean(normFinDoc) && normFinDoc === normDoc) || normTitle.includes(normDoc);
   if (!docMatch) return false;
   return (
     f.subType === 'doctor_payout' ||
-    f.title.includes('تسویه پزشک') ||
-    f.title.includes('پرداخت سهم پزشک') ||
-    f.title.includes('حق‌الزحمه پزشک')
+    normTitle.includes('تسویه پزشک') ||
+    normTitle.includes('پرداخت سهم پزشک') ||
+    normTitle.includes('حق الزحمه پزشک')
   );
 }
 
@@ -744,9 +753,12 @@ export function computeDoctorSharesReport(params: {
     staff
   );
   const labRowByDocName = new Map<string, DoctorLabLedgerSummary>();
-  perDoctorLabLedger.forEach((r) => labRowByDocName.set(r.doctorName, r));
+  perDoctorLabLedger.forEach((r) => {
+    const key = normalizePersianTextPure(r.doctorName);
+    if (key) labRowByDocName.set(key, r);
+  });
 
-  // Pre-group treatments by doctor ID and trimmed doctor name in O(T)
+  // Pre-group treatments by doctor ID and normalized doctor name in O(T)
   const trtsByDocId = new Map<string, Treatment[]>();
   const trtsByDocName = new Map<string, Treatment[]>();
   for (const t of periodTreatmentsAll) {
@@ -758,7 +770,7 @@ export function computeDoctorSharesReport(params: {
       }
       arr.push(t);
     }
-    const dn = t.doctorName.trim();
+    const dn = normalizePersianTextPure(t.doctorName);
     if (dn) {
       let arr = trtsByDocName.get(dn);
       if (!arr) {
@@ -769,18 +781,20 @@ export function computeDoctorSharesReport(params: {
     }
   }
 
-  // Pre-index implants for quick lab-order deduplication O(I)
+  // Pre-index implants for quick lab-order deduplication O(I) with normalized Palmer tooth keys
   const implantKeysAll = new Set<string>();
   const implantItemPatToothCosts = new Map<string, number[]>();
   const allImplantEconomics = implants.map((im) => {
-    if (im.patientId && im.toothPalmer) {
-      implantKeysAll.add(`${im.patientId}::${im.toothPalmer}`);
-      let arr = implantItemPatToothCosts.get(`${im.patientId}::${im.toothPalmer}`);
+    const toothKey = normalizeToothPalmerKey(im.toothPalmer);
+    if (im.patientId && toothKey) {
+      const k = `${im.patientId}::${toothKey}`;
+      implantKeysAll.add(k);
+      let arr = implantItemPatToothCosts.get(k);
       if (!arr) {
         arr = [];
-        implantItemPatToothCosts.set(`${im.patientId}::${im.toothPalmer}`, arr);
+        implantItemPatToothCosts.set(k, arr);
       }
-      (im.surgeryItems || []).forEach((it) => arr!.push(it.labCost || 0));
+      (im.surgeryItems || []).forEach((it) => arr!.push(safeNonNegMoney(it.labCost)));
     }
     return {
       im,
@@ -788,7 +802,7 @@ export function computeDoctorSharesReport(params: {
     };
   });
 
-  // Pre-bucket implant stage entries by doctor name and compute owner aggregate fixture/remainder stats once O(I * items)
+  // Pre-bucket implant stage entries by normalized doctor name and compute owner aggregate fixture/remainder stats once O(I * items)
   const implantItemsByDoc = new Map<string, DoctorImplantStageEntry[]>();
   let totalPeriodOwnerFixtureCostBorne = 0;
   let totalClinicUnallocatedRemainder = 0;
@@ -798,12 +812,13 @@ export function computeDoctorSharesReport(params: {
       const itemDk = r.dateKey || im.surgeryDateKey;
       if (!inPeriod(itemDk)) continue;
       if (r.isPerformed) {
-        totalPeriodOwnerFixtureCostBorne += r.fixtureOwnerCost;
-        totalClinicUnallocatedRemainder += r.clinicUnallocatedRemainderAfterFixture;
+        totalPeriodOwnerFixtureCostBorne += safeNonNegMoney(r.fixtureOwnerCost);
+        totalClinicUnallocatedRemainder += safeNonNegMoney(r.clinicUnallocatedRemainderAfterFixture);
       }
       const shares = r.doctorShares;
       for (const ds of shares) {
-        const dName = ds.doctorName.trim();
+        const dName = normalizePersianTextPure(ds.doctorName);
+        if (!dName) continue;
         let arr = implantItemsByDoc.get(dName);
         if (!arr) {
           arr = [];
@@ -824,10 +839,11 @@ export function computeDoctorSharesReport(params: {
     }
   }
 
-  // Pre-index period lab orders by doctor name
+  // Pre-index period lab orders by normalized doctor name
   const labOrdersByDocName = new Map<string, LabOrder[]>();
   for (const l of periodLabOrders) {
-    const dn = (l.doctorName || '').trim();
+    const dn = normalizePersianTextPure(l.doctorName);
+    if (!dn) continue;
     let arr = labOrdersByDocName.get(dn);
     if (!arr) {
       arr = [];
@@ -849,10 +865,11 @@ export function computeDoctorSharesReport(params: {
 
   return docs.map((doc) => {
     const docNameTrim = doc.name.trim();
+    const docNameNorm = normalizePersianTextPure(docNameTrim);
     const isOwnerDoc = doc.shareModel === 'owner_full' || doc.role === 'admin';
 
     const byIdList = trtsByDocId.get(doc.id) ?? [];
-    const byNameList = trtsByDocName.get(docNameTrim) ?? [];
+    const byNameList = trtsByDocName.get(docNameNorm) ?? [];
     let docTrts: Treatment[];
     if (byIdList.length === 0) {
       docTrts = byNameList;
@@ -884,39 +901,41 @@ export function computeDoctorSharesReport(params: {
 
     for (const t of completedTrts) {
       completedTrtIds.add(t.id);
-      if ((t.labCost || 0) > 0 && t.patientId && t.toothPalmer) {
-        completedTrtLabPatTooth.add(`${t.patientId}::${t.toothPalmer}`);
+      const tToothKey = normalizeToothPalmerKey(t.toothPalmer);
+      if (safeNonNegMoney(t.labCost) > 0 && t.patientId && tToothKey) {
+        completedTrtLabPatTooth.add(`${t.patientId}::${tToothKey}`);
       }
-      const fp = Math.max(0, t.finalPrice || 0);
+      const fp = safeNonNegMoney(t.finalPrice);
       trtGross += fp;
-      trtLabDirect += Math.max(0, t.labCost || 0);
-      materials += Math.max(0, t.materialCost ?? 0);
-      other += Math.max(0, t.otherCost ?? 0);
-      discount += Math.max(0, t.discount || 0);
-      const ins = Math.min(fp, Math.max(0, t.insuranceShare || 0));
-      patientDebtToClinicOnDocWorks += Math.max(0, Math.max(0, fp - ins) - (t.paidAmount || 0));
+      trtLabDirect += safeNonNegMoney(t.labCost);
+      materials += safeNonNegMoney(t.materialCost);
+      other += safeNonNegMoney(t.otherCost);
+      discount += safeNonNegMoney(t.discount);
+      const ins = Math.min(fp, safeNonNegMoney(t.insuranceShare));
+      patientDebtToClinicOnDocWorks += Math.max(0, Math.max(0, fp - ins) - safeNonNegMoney(t.paidAmount));
     }
 
     const inProgressGross = inProgressTrts.reduce(
-      (s, t) => s + Math.max(0, t.finalPrice || 0),
+      (s, t) => s + safeNonNegMoney(t.finalPrice),
       0
     );
 
-    const docLabRow = labRowByDocName.get(docNameTrim);
-    const docPeriodLabs = labOrdersByDocName.get(docNameTrim) ?? [];
+    const docLabRow = labRowByDocName.get(docNameNorm);
+    const docPeriodLabs = labOrdersByDocName.get(docNameNorm) ?? [];
     let extraNonImplantLabOrders = 0;
     for (const l of docPeriodLabs) {
       if (l.linkedTreatmentId && completedTrtIds.has(l.linkedTreatmentId)) continue;
-      if (l.patientId && l.toothPalmer && completedTrtLabPatTooth.has(`${l.patientId}::${l.toothPalmer}`)) {
+      const lToothKey = normalizeToothPalmerKey(l.toothPalmer);
+      if (l.patientId && lToothKey && completedTrtLabPatTooth.has(`${l.patientId}::${lToothKey}`)) {
         continue;
       }
-      const impKey = `${l.patientId}::${l.toothPalmer}`;
-      if (implantKeysAll.has(impKey)) {
-        if (l.workType.includes('ایمپلنت')) continue;
+      const impKey = `${l.patientId}::${lToothKey}`;
+      if (l.patientId && lToothKey && implantKeysAll.has(impKey)) {
+        if (normalizePersianTextPure(l.workType).includes('ایمپلنت')) continue;
         const costs = implantItemPatToothCosts.get(impKey);
-        if (costs?.some((c) => Math.abs(c - (l.cost || 0)) < 1000)) continue;
+        if (costs?.some((c) => Math.abs(c - safeNonNegMoney(l.cost)) < 1000)) continue;
       }
-      extraNonImplantLabOrders += Math.max(0, l.cost || 0);
+      extraNonImplantLabOrders += safeNonNegMoney(l.cost);
     }
 
     const trtLabTotal = Math.round(trtLabDirect + extraNonImplantLabOrders);
@@ -928,14 +947,14 @@ export function computeDoctorSharesReport(params: {
     } else if (doc.shareModel === 'net_half') {
       trtDoctorShare = Math.round(trtNet / 2);
     } else if (doc.shareModel === 'fixed') {
-      const safeFixed = Math.max(0, Math.round(Number(doc.fixedSurgeryFee ?? 0) || 0));
+      const safeFixed = Math.round(safeNonNegMoney(doc.fixedSurgeryFee));
       trtDoctorShare = Math.round(completedTrts.length * safeFixed);
     } else if (doc.shareModel === 'percent') {
-      const safePct = Math.min(100, Math.max(0, Number(doc.sharePercent ?? 0) || 0));
+      const safePct = Math.min(100, safeNonNegMoney(doc.sharePercent));
       trtDoctorShare = Math.round((trtNet * safePct) / 100);
     }
 
-    const docImplantItems = implantItemsByDoc.get(docNameTrim) ?? [];
+    const docImplantItems = implantItemsByDoc.get(docNameNorm) ?? [];
     let performedCount = 0;
     let pendingCount = 0;
     let implantGross = 0;
@@ -947,19 +966,21 @@ export function computeDoctorSharesReport(params: {
     for (const x of docImplantItems) {
       const isPrimary = x.isPrimaryAllocation !== false;
       const entryShare =
-        typeof x.allocatedDoctorShare === 'number' ? x.allocatedDoctorShare : x.row.doctorShare;
+        typeof x.allocatedDoctorShare === 'number'
+          ? safeNonNegMoney(x.allocatedDoctorShare)
+          : safeNonNegMoney(x.row.doctorShare);
       if (x.row.isPerformed) {
         performedCount += 1;
         if (isPrimary) {
-          implantGross += x.row.patientFee;
-          implantLab += x.row.labCost;
-          if (isOwnerDoc) ownerOwnFixtureCost += x.row.fixtureOwnerCost;
+          implantGross += safeNonNegMoney(x.row.patientFee);
+          implantLab += safeNonNegMoney(x.row.labCost);
+          if (isOwnerDoc) ownerOwnFixtureCost += safeNonNegMoney(x.row.fixtureOwnerCost);
         }
         implantDoctorShare += entryShare;
       } else {
         pendingCount += 1;
         if (isPrimary) {
-          pendingImplantGross += x.row.patientFee;
+          pendingImplantGross += safeNonNegMoney(x.row.patientFee);
         }
       }
     }
@@ -988,7 +1009,7 @@ export function computeDoctorSharesReport(params: {
     const docPayouts: FinancialItem[] = [];
     for (const f of periodPayouts) {
       if (isDoctorPayoutExpense(f, docNameTrim)) {
-        doctorPaidOut += Math.max(0, f.amount || 0);
+        doctorPaidOut += safeNonNegMoney(f.amount);
         docPayouts.push(f);
       }
     }

@@ -54,12 +54,14 @@ import {
 } from 'lucide-react';
 import { useClinic } from '../context/ClinicContext';
 import { getAllImplantBrandPresets } from '../data/implantCatalog';
+import { normalizePersianTextPure } from '../domain/clinicRules';
 import {
   buildConsolidatedFixtureRows,
   buildHealingPackageRow,
   buildImmediateExtractionRow,
   buildSeparateCrownRow,
   getDefaultExtractionFeeFromCatalog,
+  partitionStandaloneImplants,
   sanitizeAdjunctSurgeryItems,
   validateImplantDraft,
 } from '../utils/implantDomain';
@@ -672,13 +674,25 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     });
 
     pFinancials.forEach((f) => {
+      if (f.subType === 'shift_close' || f.subType === 'pos_transfer') return;
+      const isBouncedOrReplacedCheck =
+        (f.kind === 'check' || f.kind === 'guarantee_check') &&
+        (f.status === 'bounced' ||
+          f.sayadiStatus === 'bounced' ||
+          f.sayadiStatus === 'replaced');
       const kindLabel =
-        f.kind === 'payment'
+        f.subType === 'refund'
+          ? 'استرداد وجه'
+          : f.subType === 'adjustment_debit'
+          ? 'تعدیل بدهکار'
+          : f.subType === 'adjustment_credit'
+          ? 'تعدیل بستانکار'
+          : f.kind === 'payment'
           ? 'پرداخت'
           : f.kind === 'installment'
           ? 'قسط'
           : f.kind === 'guarantee_check'
-          ? 'چک ضمانت'
+          ? 'چک ضمانت (خارج از بدهی)'
           : f.kind === 'check'
           ? 'چک'
           : f.kind === 'promissory_note'
@@ -692,22 +706,28 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         subtitle: `${f.bankName ? `بانک ${f.bankName} · ` : ''}تاریخ/سررسید: ${formatJalaliDisplay(
           f.dueDateKey
         )}`,
-        badgeText:
-          f.status === 'paid'
-            ? f.endorsedTo
-              ? `خرج به ${f.endorsedTo}`
-              : 'تسویه / وصول'
-            : f.status === 'returned'
-            ? 'عودت‌شده'
-            : f.status === 'bounced'
-            ? 'برگشتی'
-            : 'در جریان',
-        badgeCls:
-          f.status === 'paid'
-            ? 'bg-emerald-100 text-emerald-700'
-            : f.status === 'bounced'
-            ? 'bg-rose-100 text-rose-700'
-            : 'bg-amber-100 text-amber-800',
+        badgeText: isBouncedOrReplacedCheck
+          ? f.sayadiStatus === 'replaced'
+            ? 'جایگزین‌شده'
+            : 'برگشتی'
+          : f.status === 'paid'
+          ? f.endorsedTo
+            ? `خرج به ${f.endorsedTo}`
+            : 'تسویه / وصول'
+          : f.status === 'returned'
+          ? 'عودت‌شده'
+          : f.status === 'bounced'
+          ? 'برگشتی'
+          : 'در جریان',
+        badgeCls: isBouncedOrReplacedCheck
+          ? f.sayadiStatus === 'replaced'
+            ? 'bg-slate-200 text-slate-700'
+            : 'bg-rose-100 text-rose-700'
+          : f.status === 'paid'
+          ? 'bg-emerald-100 text-emerald-700'
+          : f.status === 'bounced'
+          ? 'bg-rose-100 text-rose-700'
+          : 'bg-amber-100 text-amber-800',
         amountText: formatToman(f.amount),
         toothPalmer: f.toothPalmer || undefined,
       });
@@ -807,53 +827,89 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     .filter((t) => (t.insuranceShare || 0) > 0 && t.insuranceClaimStatus !== 'settled')
     .reduce((s, t) => s + Math.min(Math.max(0, t.finalPrice), Math.max(0, t.insuranceShare || 0)), 0);
 
-  // Standalone implant cases not already duplicated as an implant treatment row on the same tooth
-  const standaloneImplants = pImplants.filter(
-    (im) =>
-      im.stage !== 'planned' &&
-      !activeTreatments.some(
-        (t) => t.toothPalmer === im.toothPalmer && t.title.includes('ایمپلنت')
-      )
-  );
+  // Standalone implant cases via canonical 1-to-1 active-treatment matching (normalized Palmer keys)
+  const {
+    matchedImplantByTreatmentId,
+    standaloneImplants: allStandaloneImplants,
+  } = partitionStandaloneImplants(pImplants, pTreatments);
+  const standaloneImplants = allStandaloneImplants.filter((im) => im.stage !== 'planned');
   const linkedImplantFinIds = new Set(
-    standaloneImplants.flatMap((im) =>
+    pImplants.flatMap((im) =>
       (im.sessionPayments || []).map((sp) => sp.linkedFinancialId).filter(Boolean)
     )
   );
-  const implantCostTotal = standaloneImplants.reduce((s, im) => {
-    const itemsSum = (im.surgeryItems || []).reduce((acc, it) => acc + (it.patientFee || 0), 0);
-    return s + (itemsSum > 0 ? itemsSum : Math.max(0, im.totalCost || 0));
-  }, 0);
-  const paidFromImplants = standaloneImplants.reduce((s, im) => {
-    const sessionSum = (im.sessionPayments || []).reduce((acc, sp) => acc + (sp.amount || 0), 0);
-    return s + Math.max(im.paidAmount || 0, sessionSum);
-  }, 0);
+  const getImplantFeeSafe = (im: ImplantCase) => {
+    const itemsSum = (im.surgeryItems || []).reduce(
+      (acc, it) => acc + Math.max(0, Number.isFinite(Number(it.patientFee)) ? Number(it.patientFee) : 0),
+      0
+    );
+    const total = Number.isFinite(Number(im.totalCost)) ? Math.max(0, Number(im.totalCost)) : 0;
+    return Math.max(total, itemsSum);
+  };
+  const getImplantPaidSafe = (im: ImplantCase) => {
+    const sessionSum = (im.sessionPayments || []).reduce(
+      (acc, sp) => acc + Math.max(0, Number.isFinite(Number(sp.amount)) ? Number(sp.amount) : 0),
+      0
+    );
+    const paid = Number.isFinite(Number(im.paidAmount)) ? Math.max(0, Number(im.paidAmount)) : 0;
+    return Math.max(paid, sessionSum);
+  };
+  const implantCostTotal = standaloneImplants.reduce((s, im) => s + getImplantFeeSafe(im), 0);
+  const paidFromImplants = standaloneImplants.reduce((s, im) => s + getImplantPaidSafe(im), 0);
+
+  const debitAdjustments = pFinancials
+    .filter((f) => f.subType === 'adjustment_debit' && f.status === 'paid')
+    .reduce((s, f) => s + Math.max(0, Math.round(Number(f.amount) || 0)), 0);
+  const creditAdjustments = pFinancials
+    .filter((f) => f.subType === 'adjustment_credit' && f.status === 'paid')
+    .reduce((s, f) => s + Math.max(0, Math.round(Number(f.amount) || 0)), 0);
 
   const totalCost =
     activeTreatments.reduce((s, t) => {
       const gross = Math.max(0, t.finalPrice);
       const ins = Math.min(gross, Math.max(0, t.insuranceShare || 0));
-      return s + Math.max(0, gross - ins);
-    }, 0) + implantCostTotal;
+      const baseNet = Math.max(0, gross - ins);
+      const linkedImp = matchedImplantByTreatmentId.get(t.id);
+      return s + (linkedImp ? Math.max(baseNet, getImplantFeeSafe(linkedImp)) : baseNet);
+    }, 0) +
+    implantCostTotal +
+    debitAdjustments;
   const paidFromTreatments =
-    activeTreatments.reduce((s, t) => s + Math.max(0, t.paidAmount), 0) + paidFromImplants;
+    activeTreatments.reduce((s, t) => {
+      const basePaid = Math.max(0, t.paidAmount);
+      const linkedImp = matchedImplantByTreatmentId.get(t.id);
+      return s + (linkedImp ? Math.max(basePaid, getImplantPaidSafe(linkedImp)) : basePaid);
+    }, 0) + paidFromImplants;
   const paidFromReceipts = pPayments
     .filter(
       (p) =>
         p.status === 'paid' &&
         p.subType !== 'credit_usage' &&
+        p.subType !== 'shift_close' &&
+        p.subType !== 'insurance_settlement' &&
+        p.subType !== 'pos_transfer' &&
+        p.subType !== 'adjustment_debit' &&
+        p.subType !== 'adjustment_credit' &&
+        p.subType !== 'refund' &&
         !linkedImplantFinIds.has(p.id)
     )
     .reduce((s, p) => s + Math.max(0, p.amount), 0);
   const paidFromClearedChecks = pChecks
-    .filter((c) => c.kind === 'check' && c.status === 'paid' && !linkedImplantFinIds.has(c.id))
+    .filter(
+      (c) =>
+        c.kind === 'check' &&
+        c.status === 'paid' &&
+        c.sayadiStatus !== 'bounced' &&
+        c.sayadiStatus !== 'replaced' &&
+        !linkedImplantFinIds.has(c.id)
+    )
     .reduce((s, c) => s + Math.max(0, c.amount), 0);
   const refundsToPatient = pFinancials
     .filter((f) => f.subType === 'refund' && f.status === 'paid')
     .reduce((s, f) => s + Math.max(0, f.amount), 0);
   const totalPaid = Math.max(
     0,
-    paidFromTreatments + paidFromReceipts + paidFromClearedChecks - refundsToPatient
+    paidFromTreatments + paidFromReceipts + paidFromClearedChecks + creditAdjustments - refundsToPatient
   );
   const remaining = Math.max(0, totalCost - totalPaid);
   const creditBalance = Math.max(0, totalPaid - totalCost);
@@ -5907,24 +5963,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                         </div>
                       )}
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] tabular-nums">
-                        <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                          <span className="block text-slate-400 font-bold">جراحی</span>
-                          <span className="font-black text-slate-800">{formatJalaliDisplay(im.surgeryDateKey)}</span>
-                        </div>
-                        <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                          <span className="block text-slate-400 font-bold">هیلینگ</span>
-                          <span className="font-black text-slate-800">{formatJalaliDisplay(im.healingDateKey)}</span>
-                        </div>
-                        <div className="rounded-xl bg-slate-50 px-2 py-1.5">
-                          <span className="block text-slate-400 font-bold">قالب‌گیری</span>
-                          <span className="font-black text-slate-800">{formatJalaliDisplay(im.impressionDateKey)}</span>
-                        </div>
-                        <div className="rounded-xl bg-cyan-50 px-2 py-1.5">
-                          <span className="block text-cyan-700 font-bold">تحویل</span>
-                          <span className="font-black text-cyan-900">{formatJalaliDisplay(im.deliveryDateKey)}</span>
-                        </div>
-                      </div>
                       <div className="flex items-center gap-1">
                         {IMPLANT_7_STAGES.map((st, sIdx) => (
                           <div key={st.id} className="flex-1 flex flex-col items-center gap-1">

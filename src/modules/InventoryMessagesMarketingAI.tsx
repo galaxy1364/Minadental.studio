@@ -42,6 +42,8 @@ import { AIAgentWorkspace } from '../components/AIAgentWorkspace';
 import { CustomImplantBrandSheet } from '../components/CustomImplantBrandSheet';
 import { GlassBottomSheet } from '../components/GlassBottomSheet';
 import { JalaliDatePicker } from '../components/JalaliDatePicker';
+import { OperationTrustBadge } from '../components/common/OperationTrustBadge';
+import { useOperationTrust } from '../hooks/useOperationTrust';
 import { StatCard } from '../components/ui';
 import type { ScannedImplantBarcodeResult } from '../components/LiveBarcodeScannerModal';
 
@@ -190,9 +192,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [lotFormError, setLotFormError] = useState('');
   const [isSavingInv, setIsSavingInv] = useState(false);
   const [editingInvId, setEditingInvId] = useState<string | undefined>(undefined);
+  const invTrust = useOperationTrust('IDLE');
   const [msgModalOpen, setMsgModalOpen] = useState(false);
   const [msgFormError, setMsgFormError] = useState('');
   const [isSendingMsg, setIsSendingMsg] = useState(false);
+  const msgTrust = useOperationTrust('IDLE');
   const [msgPriority, setMsgPriority] = useState<NonNullable<ClinicMessage['priority']>>('normal');
 
   // Inventory form (starts unselected)
@@ -973,9 +977,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     e.preventDefault();
     if (invSaveLockRef.current) return;
     setInvFormError('');
+    invTrust.markValidating();
     if (!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation) {
       const msg = 'لطفاً نام کالا، دسته‌بندی، واحد شمارش و محل نگهداری (انبار/یونیت) را مشخص کنید.';
       setInvFormError(msg);
+      invTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
@@ -987,12 +993,14 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     ) {
       const msg = 'موجودی، حداقل موجودی و مبالغ خرید نمی‌توانند منفی یا نامعتبر باشند.';
       setInvFormError(msg);
+      invTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (!editingInvId && invExp && !isValidJalaliDateOrder(today, invExp)) {
       const msg = 'تاریخ انقضای کالای جدید نمی‌تواند در گذشته باشد.';
       setInvFormError(msg);
+      invTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
@@ -1008,6 +1016,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     ) {
       const msg = 'این بارکد قبلاً برای کالای دیگری در انبار ثبت شده است.';
       setInvFormError(msg);
+      invTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
@@ -1043,6 +1052,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
     invSaveLockRef.current = true;
     setIsSavingInv(true);
+    invTrust.markSubmitting();
     let savedInvId: string | null = null;
     try {
       if (invPurchaseCost > 0) {
@@ -1112,6 +1122,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           id: editingInvId,
         });
       }
+      invTrust.markCommitted(false, invPurchaseCost > 0 ? 'کالا و هزینه خرید ثبت شد.' : 'تغییرات انبار ذخیره شد.');
       setInvName('');
       setInvPurchaseCost(0);
       setEditingInvId(undefined);
@@ -1125,15 +1136,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           : 'کالا به انبار اضافه شد.'
       );
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
       const rollbackFailed = Boolean(
         err && typeof err === 'object' && 'rollbackFailed' in err && (err as { rollbackFailed?: boolean }).rollbackFailed
       );
+      if (err instanceof Error && err.message === 'CANCELLED') {
+        invTrust.markError(err);
+        return;
+      }
       const msg = rollbackFailed
         ? 'هشدار مهم: ثبت سند هزینه مالی ناموفق بود و برگشت خودکار موجودی انبار هم کامل نشد. لطفاً موجودی انبار و بخش هزینه‌ها را دستی تطبیق دهید.'
         : savedInvId
         ? 'ثبت سند هزینه مالی انجام نشد و تغییر انبار برگردانده شد.'
         : 'ذخیره کالای انبار تکمیل نشد.';
+      invTrust.markError(err, msg);
       setInvFormError(msg);
       setErrorFeedback(msg);
     } finally {
@@ -1277,20 +1292,24 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     e.preventDefault();
     if (msgSendLockRef.current) return;
     setMsgFormError('');
+    msgTrust.markValidating();
     if (!msgTargetName.trim() || !msgTitle.trim() || !msgBody.trim()) {
       const msg = 'لطفاً گیرنده، عنوان و متن پیام را مشخص کنید.';
       setMsgFormError(msg);
+      msgTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (mode !== 'marketing' && msgTargetPhone.trim() && !isValidLandlineOrMobile(msgTargetPhone)) {
       const msg = 'شماره تماس گیرنده معتبر نیست (شماره موبایل یا ثابت معتبر وارد کنید).';
       setMsgFormError(msg);
+      msgTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     msgSendLockRef.current = true;
     setIsSendingMsg(true);
+    msgTrust.markSubmitting();
     const nowTime = formatPersianTimeHHMM();
     try {
       await upsertMessage({
@@ -1306,6 +1325,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         read: false,
         status: 'sent',
       });
+      msgTrust.markCommitted(false, mode === 'marketing' ? 'کمپین ثبت شد.' : 'پیام در صف ثبت شد.');
       setMsgTargetName('');
       setMsgTargetPhone('');
       setMsgTitle('');
@@ -1315,8 +1335,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       setFeedback(mode === 'marketing' ? 'کمپین ثبت شد.' : 'پیام ثبت شد.');
       setActiveChip(mode === 'marketing' ? 'campaigns' : 'history');
     } catch (err) {
-      if (err instanceof Error && err.message === 'CANCELLED') return;
+      if (err instanceof Error && err.message === 'CANCELLED') {
+        msgTrust.markError(err);
+        return;
+      }
       const msg = 'ثبت پیام تکمیل نشد.';
+      msgTrust.markError(err, msg);
       setMsgFormError(msg);
       setErrorFeedback(msg);
     } finally {
@@ -3779,6 +3803,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         }
       >
         <form id="inv-item-form" onSubmit={handleSaveInventory} className="space-y-3">
+          {invTrust.state !== 'IDLE' && (
+            <OperationTrustBadge state={invTrust.state} detail={invTrust.detail || undefined} />
+          )}
           {invFormError && (
             <div
               role="alert"
@@ -4979,6 +5006,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         icon={mode === 'marketing' ? <Megaphone className="w-5 h-5" /> : <Mail className="w-5 h-5" />}
       >
         <form onSubmit={handleSendMessage} className="space-y-3">
+          {msgTrust.state !== 'IDLE' && (
+            <OperationTrustBadge state={msgTrust.state} detail={msgTrust.detail || undefined} />
+          )}
           {msgFormError && (
             <div
               role="alert"

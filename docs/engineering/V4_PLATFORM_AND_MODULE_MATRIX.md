@@ -1,6 +1,6 @@
 # ماتریس ۱۸ ماژول، جریان‌های V4، سطوح ۲۰گانه آزمون و پلتفرم‌ها (`V4_PLATFORM_AND_MODULE_MATRIX.md`)
 
-> مرجع دائمی مکمل `MASTER_ENGINEERING_DIRECTIVE_V4.md` — آخرین به‌روزرسانی: `2026-12-28` (`v1.3.0 build 10699`).
+> مرجع دائمی مکمل `MASTER_ENGINEERING_DIRECTIVE_V4.md` — آخرین به‌روزرسانی: `2026-12-28` (`v1.3.0 build 10700`, `2026-12-28T14:31:26.515Z`).
 > تمام آمارها دقیقاً برابر با اجرای واقعی هستند و هیچ وضعیت `NOT_RUN` یا `BLOCKED` به‌عنوان `PASS` علامت‌گذاری نشده است.
 
 ## ۱. ۵ خروجی الزامی جریان کاربر برای ماژول‌های اولویت‌دار V4
@@ -22,28 +22,78 @@
 4. **Implemented User Flow:** اضافه شدن `medicalHistoryStatus` به `Patient` و `patientMeta.ts`، به‌روزرسانی `patientMedicalAlerts.ts` و `ClinicalStepHeader.tsx`، افزودن `findSimilarPatientCandidates` در `clinicRules.ts`، و سیم‌کشی کامل در `PatientsAndTreatmentsModule.tsx`، `PatientDetailSheet.tsx` و `ClinicContext.tsx`.
 5. **Verified User Flow:** تست‌های دامنه (`M02-20K` + `v4-trust-and-mutation.test.ts`): **VERIFIED (دامنه + Mutation)** · تست تعاملی مرورگر و UAT انسانی: **BLOCKED / PENDING**.
 
+### `M03` — پرونده بیمار، درمان و تایم‌لاین بالینی
+1. **Current User Flow:** ثبت طرح درمان/درمان فعال روی چارت پالمر (`┘ └ ┐ ┌`)، مشاهده تاریخچه یکپارچه (`unifiedTimeline`) و سوابق پزشکی داخل `PatientDetailSheet.tsx`.
+2. **Problems and Missing Steps:**
+   - `matchesRecord` در `PatientDetailSheet.tsx` در صورت وجود `patientId` متفاوت، همچنان با نام یا شماره موبایل مشترک خانواده سابقه بیمار دیگر را وارد پرونده می‌کرد (`BUG-V4-007`).
+   - مقایسه نام پیامک‌ها بدون نرمال‌سازی `ي`/`ك`/نیم‌فاصله انجام می‌شد.
+3. **Optimized User Flow:** جداسازی قطعی `patientId` (حتی بین اعضای یک خانواده با شماره تماس مشترک)، نرمال‌سازی متن فارسی/عربی برای سوابق قدیمی فاقد `patientId`، و تفکیک شفاف `not_collected` از `confirmed_none`.
+4. **Implemented User Flow:** اصلاح `matchesRecord` و `pMessages` در `PatientDetailSheet.tsx` با `normalizePersianTextPure` و شرط بازگشت قطعی `rec.patientId === patient.id`.
+5. **Verified User Flow:** `M03-20K` + `52` Palmer + `V4-TRUST-006`: **VERIFIED (دامنه)** · اجرای تعاملی مرورگر/صفحه‌خوان: **BLOCKED (محیطی)**.
+
+### `M04` — مالی، دفتر کل بیمار و تایم‌لاین تراکنش‌ها
+1. **Current User Flow:** محاسبه مانده بیمار در سه نقطه (`patientLedger.ts`، `PatientDetailSheet.tsx`، `ClinicContext.tsx`) و نمایش رویدادهای مالی در `unifiedTimeline`.
+2. **Problems and Missing Steps:**
+   - عدم هم‌راستایی `standaloneImplants` بین `patientLedger.ts`، `PatientDetailSheet.tsx` و `ClinicContext.tsx`؛ یک طرح درمان `planned` باعث حذف بی‌صدای هزینه ایمپلنت جراحی‌شده فعال می‌شد (`BUG-V4-004`).
+   - جمع‌آوری `linkedImplantFinIds` فقط روی ایمپلنت‌های مستقل انجام می‌شد و در حالت تطبیق‌شده، رسید متصل می‌توانست دو بار شمرده شود.
+   - `unifiedTimeline` رکوردهای داخلی `pos_transfer` و `shift_close` را نشان می‌داد و روی چک `bounced`/`replaced` با `status='paid'` برچسب سبز «تسویه / وصول» نمایش می‌داد (`BUG-V4-005`).
+   - عدم مهار مقادیر غیرمتناهی (`Infinity`/`NaN`) در `patientLedger.ts` و عدم حذف `refund`/`adjustment_*` از `paidFromReceipts` در `PatientDetailSheet.tsx`.
+3. **Optimized User Flow:** یک منبع حقیقت واحد (`partitionStandaloneImplants`) بین هر سه مصرف‌کننده، حذف `pos_transfer`/`shift_close` از تایم‌لاین بیمار، برچسب دقیق `برگشتی`/`جایگزین‌شده` روی چک‌های نامعتبر، و محافظت در برابر `NaN`/`Infinity`.
+4. **Implemented User Flow:** افزودن `safeNonNegAmount` و `partitionStandaloneImplants` در `patientLedger.ts`، هم‌راستاسازی `PatientDetailSheet.tsx` و `ClinicContext.tsx`، و اصلاح `unifiedTimeline`.
+5. **Verified User Flow:** `M04-50K` + `V4-TIMELINE-001/002` + `MUT-009/011`: **VERIFIED (دامنه)** · `BUG-P1-009` روی DB زنده: **OPEN / HOLD**.
+
+### `M06` — ایمپلنت و استقلال چندپرونده‌ای
+1. **Current User Flow:** ثبت یک یا چند کیس ایمپلنت مستقل روی پایه‌های مختلف برای یک بیمار، مدیریت مراحل ۷گانه، لینک چک/اقساط و نمایش تاریخ‌های مراحل در پرونده بیمار.
+2. **Problems and Missing Steps:**
+   - در `LabAndImplantModule.tsx` (`caseChecksAndInst`) و `PatientDetailSheet.tsx` (`syncClearedFinancialToImplant`)، چک/قسط دارای تگ دندان مشخص (`16┐`) با عنوان حاوی «ایمپلنت» به کیس دندان دیگر (`46┘`) نیز نشت می‌کرد و برای بیمار دارای چند ایمپلنت بدون تگ دندان، پرداخت به‌صورت کورکورانه روی اولین کیس ثبت می‌شد (`BUG-V4-006`).
+   - در کارت ایمپلنت داخل `PatientDetailSheet.tsx` شبکه ۴ تاریخ (جراحی/هیلینگ/قالب‌گیری/تحویل) دو بار پشت سر هم نمایش داده می‌شد (`BUG-V4-005`).
+3. **Optimized User Flow:** تطبیق یک‌به‌یک با نرمال‌سازی کلید پالمر و `extraUnits` (`matchesFinancialToImplantCase`)، منع کامل نشت مالی بین دو کیس یا دو بیمار هم‌نام، و نمایش فقط یک شبکه تاریخ رنگی منظم در کارت ایمپلنت.
+4. **Implemented User Flow:** پیاده‌سازی `normalizeToothPalmerKey`, `getImplantToothKeys`, `matchesFinancialToImplantCase`, `partitionStandaloneImplants` در `implantDomain.ts` و مصرف در `LabAndImplantModule.tsx` و `PatientDetailSheet.tsx` + حذف شبکه تاریخ تکراری.
+5. **Verified User Flow:** `M06-10K` + `V4-IMPLANT-001` + `MUT-010/012`: **VERIFIED (دامنه)** · اجرای تعاملی دستگاه هدف: **BLOCKED (محیطی)**.
+
+### `M05` — چک صیادی، اقساط و پوشش ضمانت
+1. **Current User Flow:** ثبت چک‌های صیادی، چک ضمانت (جدا از بدهی نقدی)، اقساط ماهانه و بررسی سقف پوشش ضمانت (`evaluatePatientGuaranteeCoverage`) پیش از عودت چک ضمانت.
+2. **Problems and Missing Steps:** در `guaranteeValidation.ts` تطابق نام بیمار در صورت وجود `patientId` متفاوت نشت می‌کرد، یک طرح درمان `planned` ایمپلنت جراحی‌شده فعال را از بدهی حذف می‌کرد، و `linkedImplantFinIds` فقط روی ایمپلنت‌های مستقل جمع می‌شد (`BUG-V4-009`).
+3. **Optimized User Flow:** جداسازی قطعی `patientId`، استفاده مشترک از `partitionStandaloneImplants`، جمع‌آوری `linkedImplantFinIds` روی تمام ایمپلنت‌های بیمار و مهار `Infinity`/`NaN`.
+4. **Implemented User Flow:** اصلاح `src/utils/guaranteeValidation.ts` هم‌تراز با `patientLedger.ts`، `PatientDetailSheet.tsx` و `ClinicContext.tsx`.
+5. **Verified User Flow:** `M05-50K` + `M05-MANDATORY-60M` + `V4-M05-001` + `MUT-014/016`: **VERIFIED (دامنه)** · اجرای تعاملی مرورگر/استعلام واقعی صیادی: **BLOCKED (محیطی)**.
+
+### `M07` — لابراتوار و رهگیری مرسوله
+1. **Current User Flow:** ثبت سفارش لابراتوار، رنگ/شید، تاریخ ارسال/تحویل، پیک، مراحل ۵گانه، ثبت remake و تسویه با لابراتوار با `labTrust` (`LabOrderFormSheet.tsx`).
+2. **Problems and Missing Steps:** کسر دوبار هزینه لابراتوار از سهم پزشک هنگام تفاوت ارقام فارسی/فاصله در `toothPalmer` یا حروف عربی/نیم‌فاصله نام پزشک (`BUG-V4-008` در `financeEngine.ts`).
+3. **Optimized User Flow:** نرمال‌سازی `toothPalmer` (`normalizeToothPalmerKey`) و نام پزشک (`normalizePersianTextPure`) در تطبیق سفارش‌های لابراتوار با درمان/ایمپلنت.
+4. **Implemented User Flow:** به‌روزرسانی `computeDoctorSharesReport` در `src/utils/financeEngine.ts` با حفظ `validateLabOrderDomainRules` (`BUG-M07-001`).
+5. **Verified User Flow:** `M07-10K` + `M07-REG-001` + `V4-M13-001`: **VERIFIED (دامنه)** · چاپ برچسب و QR پیک فیزیکی: **BLOCKED (محیطی)**.
+
+### `M08` — یادآوری و پیگیری
+1. **Current User Flow:** ثبت یادآوری سفارشی از طریق `ReminderActionSheets.tsx` و پایش صف پیگیری‌های خودکار (قسط، چک، ایمپلنت، رادیوگرافی).
+2. **Problems and Missing Steps:** فرم ثبت یادآوری سفارشی (`#rem-entry-form`) فاقد نمایشگر اعتماد تراکنشی ۱۷وضعیتی (`OperationTrustBadge`) بود.
+3. **Optimized User Flow:** عبور ثبت یادآوری از `remTrust` (`VALIDATING` → `VALIDATION_ERROR`/`SUBMITTING` → `LOCAL_COMMITTED`/`PENDING_SYNC`/`FAILED`) با بازخورد دسترس‌پذیر درون فرم.
+4. **Implemented User Flow:** افزودن `remTrust` به `FinanceAndRemindersModule.tsx` و اتصال به `ReminderActionSheets.tsx` (`V4-TRUST-007`).
+5. **Verified User Flow:** `M08-10K` + `M08-REG-001/002` + `V4-TRUST-007`: **VERIFIED (دامنه)** · نوتیفیکیشن Push روی iOS 27/Android واقعی: **BLOCKED (محیطی)**.
+
 ## ۲. ماتریس ۱۸ ماژول (ساختار ترکیبی: `18` تکی · `153` جفت غیرمرتب · `816` سه‌تایی غیرمرتب)
 - فرمول ترکیبی ریاضی: `C(18,1) = 18`، `C(18,2) = 153`، `C(18,3) = 816`.
 - تعداد جفت‌ها/سه‌تایی‌های **تأییدشده در سطح مرورگر تعاملی زنده**: `0` (BLOCKED محیطی).
-- تعداد ماژول‌های دارای سوئیت ترکیبی قطعی سطح دامنه (`TEST_SEED=14050101`): **۱۰ از ۱۸** (`M01`–`M08`, `M10`, `M18` = `220,000` ترکیب یکتا، `29/29 PASS` + سوئیت جدید `v4-trust-and-mutation`).
+- تعداد ماژول‌های دارای سوئیت ترکیبی قطعی سطح دامنه (`TEST_SEED=14050101`): **۱۰ از ۱۸** (`M01`–`M08`, `M10`, `M18` = `220,000` ترکیب یکتا، `29/29 PASS` + ۳ سوئیت V4 با **`16/16` جهش کشته‌شده**).
 
 | کد | نام ماژول | سوئیت دامنه V3/V4 | ۵ خروجی جریان V4 | وضعیت عملیاتی |
 |---|---|---|---|---|
-| `M01` | نوبت‌دهی و تقویم | `20,000` PASS | تکمیل‌شده | `YELLOW` (داده تستی) |
+| `M01` | نوبت‌دهی و تقویم | `20,000` PASS + V4 Trust | تکمیل‌شده | `YELLOW` (داده تستی) |
 | `M02` | بیماران و پذیرش | `20,000` PASS + V4 Trust/Dup | تکمیل‌شده | `YELLOW` (داده تستی) |
-| `M03` | درمان و چارت پالمر | `20,000` + `52` Palmer PASS | پایه ثبت‌شده | `YELLOW` (داده تستی) |
-| `M04` | مالی و دریافت/پرداخت | `50,000` PASS | پایه ثبت‌شده | `YELLOW` (`BUG-P1-009` باز) |
-| `M05` | چک صیادی و اقساط | `50,000` + سناریوی `60M` PASS | پایه ثبت‌شده | `YELLOW` (داده تستی) |
-| `M06` | ایمپلنت | `10,000` PASS | پایه ثبت‌شده | `YELLOW` (داده تستی) |
-| `M07` | لابراتوار | `10,000` PASS | پایه ثبت‌شده | `YELLOW` (داده تستی) |
-| `M08` | یادآوری و پیگیری | `10,000` PASS | پایه ثبت‌شده | `YELLOW` (داده تستی) |
-| `M09` | پیامک و اطلاع‌رسانی | `NOT_RUN` (SMS زنده) | منتظر بررسی | `RED / BLOCKED` |
-| `M10` | انبار و FEFO | `10,000` PASS | پایه ثبت‌شده | `YELLOW` (داده تستی) |
-| `M11` | کاربران، نقش‌ها و RBAC | بخشی در `test:audit` | منتظر بررسی | `RED` (`STAFF_SESSION_SECRET` و `0002..0004` باز) |
+| `M03` | درمان و چارت پالمر | `20,000` + `52` Palmer + V4 Trust/Timeline | تکمیل‌شده | `YELLOW` (داده تستی) |
+| `M04` | مالی و دریافت/پرداخت | `50,000` PASS + V4 Trust/Ledger | تکمیل‌شده | `YELLOW` (`BUG-P1-009` باز) |
+| `M05` | چک صیادی و اقساط | `50,000` + `60M` + V4 Trust/Guarantee | تکمیل‌شده | `YELLOW` (داده تستی) |
+| `M06` | ایمپلنت | `10,000` PASS + V4 Trust/Multi-Case | تکمیل‌شده | `YELLOW` (داده تستی) |
+| `M07` | لابراتوار | `10,000` PASS + V4 Trust/Dedup | تکمیل‌شده | `YELLOW` (داده تستی) |
+| `M08` | یادآوری و پیگیری | `10,000` PASS + `remTrust` | تکمیل‌شده | `YELLOW` (داده تستی) |
+| `M09` | پیامک و اطلاع‌رسانی | Trust Wiring (`msgTrust`) · SMS زنده `NOT_RUN` | سیم‌کشی اعتماد تکمیل | `RED / BLOCKED` |
+| `M10` | انبار و FEFO | `10,000` PASS + Trust Wiring (`invTrust`) | سیم‌کشی اعتماد تکمیل | `YELLOW` (داده تستی) |
+| `M11` | کاربران، نقش‌ها و RBAC | بخشی در `test:audit` + Trust (`staffTrust`) | منتظر بررسی | `RED` (`STAFF_SESSION_SECRET` و `0002..0004` باز) |
 | `M12` | گزارش‌های مدیریتی | بخشی در `test:audit` | منتظر بررسی | `YELLOW` (مشروط به `BUG-P1-009`) |
-| `M13` | حقوق، پورسانت و پرسنل | بخشی در `M06` | منتظر بررسی | `ORANGE / PENDING` |
-| `M14` | تنظیمات و تعرفه‌ها | بخشی در `test:audit` | منتظر بررسی | `YELLOW` |
-| `M15` | فرم پذیرش آنلاین / لینک بیمار | API موجود | منتظر بررسی | `ORANGE / PENDING` |
+| `M13` | حقوق، پورسانت و پرسنل | `V4-M13-001` (`BUG-V4-008` رفع شد) | پایه دامنه تأیید شد | `YELLOW` (داده تستی) |
+| `M14` | تنظیمات و تعرفه‌ها | بخشی در `test:audit` + Trust (`serviceTrust`, `staffTrust`) | سیم‌کشی اعتماد تکمیل | `YELLOW` |
+| `M15` | فرم پذیرش آنلاین / لینک بیمار | `V4-M15-001` (`BUG-V4-010` رفع شد) | پایه اعتبارسنجی تأیید شد | `ORANGE` (تست E2E مرورگر باز) |
 | `M16` | چاپ، رسید و نسخه | `NOT_RUN` روی پرینتر واقعی | منتظر بررسی | `BLOCKED` |
 | `M17` | بسته‌بندی iOS 27 / Android / PWA / Windows | `gate:triple-sync` PASS | ماتریس ثبت‌شده | `BLOCKED` (فاقد دستگاه واقعی) |
 | `M18` | همگام‌سازی آفلاین و Outbox | `20,000` PASS + V4 FSM | پایه ثبت‌شده | `YELLOW` (داده تستی) |

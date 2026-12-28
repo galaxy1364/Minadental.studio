@@ -712,12 +712,24 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
       message: 'شماره موبایل معتبر ۱۱ رقمی ایرانی (شروع با ۰۹) الزامی است.',
     };
   }
-  if (input.idType === 'foreign') {
-    const doc = toAsciiDigitsPure(input.nationalId || '').trim().toUpperCase();
-    return /^[A-Z0-9]{6,16}$/.test(doc) ? {ok:true} :
-      {ok:false, code:'INVALID_PATIENT_DATA', message:'شناسه اتباع یا گذرنامه را بررسی کنید.'};
+  return validatePatientDocument(input.idType, input.nationalId);
+}
+
+/** Never invent a different ID by stripping invalid characters from user input.
+ * Quick registration can omit a national ID. Full reception requires it for Iranian adults.
+ */
+export function validatePatientDocument(
+  idType: DomainPatientCandidate['idType'],
+  raw: string | undefined,
+  fullRegistration = false
+): {ok: true; value: string} | Extract<PatientRuleResult, {ok:false}> {
+  const natAscii = toAsciiDigitsPure(String(raw ?? '')).trim();
+  if (idType === 'foreign') {
+    return /^[A-Za-z0-9]{6,16}$/.test(natAscii)
+      ? {ok:true, value:natAscii.toUpperCase()}
+      : {ok:false, code:'INVALID_PATIENT_DATA', message:'شناسه اتباع یا گذرنامه باید ۶ تا ۱۶ رقم یا حرف انگلیسی باشد.'};
   }
-  const natAscii = toAsciiDigitsPure(String(input.nationalId || '')).trim();
+  if (!natAscii && (!fullRegistration || idType === 'infant')) return {ok:true, value:''};
   if (natAscii.length > 0 && !/^[\d\s-]+$/.test(natAscii)) {
     return {
       ok: false,
@@ -726,7 +738,7 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
     };
   }
   const natRaw = natAscii.replace(/[\s-]/g, '');
-  if (natRaw.length > 0 && !/^\d{10}$/.test(natRaw)) {
+  if (!/^\d{10}$/.test(natRaw)) {
     return {
       ok: false,
       code: 'INVALID_PATIENT_DATA',
@@ -756,7 +768,7 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
       };
     }
   }
-  return { ok: true };
+  return { ok: true, value: natRaw };
 }
 
 export interface DomainImplantCandidate {

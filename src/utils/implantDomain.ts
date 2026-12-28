@@ -1,8 +1,9 @@
-import type { ImplantStage, ImplantSurgeryItem, ImplantCase } from '../types/clinic';
+import type { FinancialItem, ImplantStage, ImplantSurgeryItem, ImplantCase, Treatment } from '../types/clinic';
 import {
   getAllImplantAdjunctPresets,
   type ImplantAdjunctPriceOverrideMap,
 } from '../data/implantCatalog';
+import { normalizePersianTextPure } from '../domain/clinicRules';
 import { distributeCombinedFeeAcrossItems } from './implantShareCalc';
 import { securePrefixedId } from './secureId';
 
@@ -283,4 +284,106 @@ export function sanitizeAdjunctSurgeryItems(
       discountAmount: 0,
       materialOwnerCost: 0,
     }));
+}
+
+/**
+ * Normalizes a Palmer tooth key for reliable cross-record comparison
+ * (converts Persian/Arabic digits to ASCII and strips spaces/ZWNJ/control chars).
+ */
+export function normalizeToothPalmerKey(raw?: string): string {
+  return normalizePersianTextPure(raw).replace(/\s+/g, '');
+}
+
+/**
+ * Returns all normalized Palmer tooth keys covered by an implant case
+ * (primary tooth + any extraUnits in a multi-unit surgical case).
+ */
+export function getImplantToothKeys(
+  im: Pick<ImplantCase, 'toothPalmer' | 'extraUnits'>
+): Set<string> {
+  const keys = new Set<string>();
+  const primary = normalizeToothPalmerKey(im.toothPalmer);
+  if (primary) keys.add(primary);
+  for (const unit of im.extraUnits || []) {
+    const k = normalizeToothPalmerKey(unit.toothPalmer);
+    if (k) keys.add(k);
+  }
+  return keys;
+}
+
+export function isImplantTreatmentRecord(
+  t: Pick<Treatment, 'title' | 'serviceId'>
+): boolean {
+  const normTitle = normalizePersianTextPure(t.title);
+  return normTitle.includes('ایمپلنت') || String(t.serviceId || '').toLowerCase().includes('imp');
+}
+
+/**
+ * Unambiguously matches a patient financial record (check/installment/guarantee_check)
+ * to a specific ImplantCase, preventing cross-contamination across multiple implant cases
+ * belonging to the same patient or different patients sharing a name.
+ */
+export function matchesFinancialToImplantCase(
+  fin: Pick<FinancialItem, 'patientId' | 'patientName' | 'toothPalmer' | 'title'>,
+  im: Pick<ImplantCase, 'patientId' | 'patientName' | 'toothPalmer' | 'extraUnits'>,
+  samePatientImplantCount: number
+): boolean {
+  if (fin.patientId) {
+    if (!im.patientId || fin.patientId !== im.patientId) return false;
+  } else {
+    const finName = normalizePersianTextPure(fin.patientName);
+    const impName = normalizePersianTextPure(im.patientName);
+    if (!finName || !impName || finName !== impName) return false;
+  }
+
+  const finTooth = normalizeToothPalmerKey(fin.toothPalmer);
+  if (finTooth) {
+    return getImplantToothKeys(im).has(finTooth);
+  }
+
+  // No tooth tag on financial item: only attach when the patient has a single unambiguous implant case
+  // and the title explicitly references an implant.
+  return (
+    samePatientImplantCount === 1 &&
+    normalizePersianTextPure(fin.title).includes('ایمپلنت')
+  );
+}
+
+/**
+ * 1-to-1 matching between active (non-planned) implant treatments and ImplantCases.
+ * Prevents:
+ * - A `planned` treatment proposal from silently dropping an active surgical implant charge.
+ * - Multiple distinct implants on the same tooth (e.g. re-implant) from both vanishing.
+ * - Whitespace/digit formatting differences in Palmer keys from causing double-counts.
+ */
+export function partitionStandaloneImplants(
+  implants: ImplantCase[],
+  treatments: Treatment[]
+): {
+  matchedImplantByTreatmentId: Map<string, ImplantCase>;
+  standaloneImplants: ImplantCase[];
+} {
+  const activeImplTreatments = treatments.filter(
+    (t) => t.status !== 'planned' && isImplantTreatmentRecord(t)
+  );
+  const usedTreatmentIds = new Set<string>();
+  const matchedImplantByTreatmentId = new Map<string, ImplantCase>();
+  const standaloneImplants: ImplantCase[] = [];
+
+  for (const im of implants) {
+    const imKeys = getImplantToothKeys(im);
+    const matchedTrt = activeImplTreatments.find((t) => {
+      if (usedTreatmentIds.has(t.id)) return false;
+      const trtTooth = normalizeToothPalmerKey(t.toothPalmer);
+      return Boolean(trtTooth) && imKeys.has(trtTooth);
+    });
+    if (matchedTrt) {
+      usedTreatmentIds.add(matchedTrt.id);
+      matchedImplantByTreatmentId.set(matchedTrt.id, im);
+    } else {
+      standaloneImplants.push(im);
+    }
+  }
+
+  return { matchedImplantByTreatmentId, standaloneImplants };
 }

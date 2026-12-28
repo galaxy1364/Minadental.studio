@@ -18,3 +18,5 @@
 - تمام اعداد ترکیب داده با `TZ=Asia/Tehran` و `TEST_SEED` ثابت قابل بازتولید باشند.
 
 در شاخهٔ QA مکمل [V4](./MASTER_ENGINEERING_DIRECTIVE_V4.md) و [شواهد](./docs/engineering/QA-2627885.md) نیز خوانده شوند. پیش از پذیرش، نتایج را روی نسخهٔ دقیق بازبینی کنید.
+
+برای ادامهٔ V5 [تقسیم کار](./MASTER_ENGINEERING_DIRECTIVE_V5.md) و [داشبورد](./docs/engineering/V5_QUALITY.md) را نیز بررسی کنید. نتایج قبلی را به نسخهٔ جدید تعمیم ندهید.

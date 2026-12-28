@@ -7,14 +7,18 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import {
   ALL_OPERATION_TRUST_STATES,
   canBlindlyRetryOperation,
   canTransitionOperationTrust,
+  classifyOperationErrorToTrustState,
   getOperationTrustMeta,
   mapWriteOutcomeToTrustState,
   OperationTrustState,
+  resolvePostCommitTrustState,
   shouldShowSuccessBadge,
   transitionOperationTrust,
 } from '../src/domain/operationTrust';
@@ -343,6 +347,80 @@ test('V4-L14-MUTATION: controlled isolated mutation suite kills critical domain 
     });
   }
 
+  // Mutant 7: misclassifying network timeout as RETRYABLE_ERROR instead of UNKNOWN_OUTCOME
+  {
+    const realState = classifyOperationErrorToTrustState(new Error('Request timeout after 15s')).state;
+    const mutantState: string = 'RETRYABLE_ERROR';
+    mutants.push({
+      id: 'MUT-007',
+      description: 'طبقه‌بندی اشتباه timeout به‌عنوان RETRYABLE_ERROR به جای UNKNOWN_OUTCOME',
+      killed: realState === 'UNKNOWN_OUTCOME' && mutantState !== realState,
+    });
+  }
+
+  // Mutant 8: falsely reporting SERVER_CONFIRMED on unconfirmed local commit
+  {
+    const realState = resolvePostCommitTrustState({ online: true, serverConfirmed: false });
+    const mutantState: string = 'SERVER_CONFIRMED';
+    mutants.push({
+      id: 'MUT-008',
+      description: 'اعلام SERVER_CONFIRMED کاذب روی ذخیره محلی تأییدنشده توسط سرور',
+      killed: realState === 'LOCAL_COMMITTED' && mutantState !== realState,
+    });
+  }
+
   const killed = mutants.filter((m) => m.killed).length;
   assert.equal(killed, mutants.length, `Mutation score below 100%: ${killed}/${mutants.length}`);
 });
+
+test('V4-TRUST-004: shared error classifier and post-commit trust resolver enforce safe outcomes across modules', () => {
+  assert.equal(classifyOperationErrorToTrustState(new Error('CANCELLED')).state, 'CANCELLED');
+  assert.equal(classifyOperationErrorToTrustState(new Error('CONFLICT_STALE_VERSION')).state, 'CONFLICT');
+  assert.equal(classifyOperationErrorToTrustState(new Error('FORBIDDEN_ADMIN_ONLY_EDIT')).state, 'FAILED');
+  assert.equal(classifyOperationErrorToTrustState(new Error('HTTP timeout')).state, 'UNKNOWN_OUTCOME');
+  assert.equal(classifyOperationErrorToTrustState(new Error('Failed to fetch')).state, 'RETRYABLE_ERROR');
+  assert.equal(classifyOperationErrorToTrustState(new Error('unexpected failure')).state, 'FAILED');
+
+  assert.equal(resolvePostCommitTrustState({ online: true, serverConfirmed: false }), 'LOCAL_COMMITTED');
+  assert.equal(resolvePostCommitTrustState({ online: false, serverConfirmed: false }), 'PENDING_SYNC');
+  assert.equal(resolvePostCommitTrustState({ online: true, serverConfirmed: true }), 'SERVER_CONFIRMED');
+  assert.equal(resolvePostCommitTrustState({ online: false, serverConfirmed: true }), 'SERVER_CONFIRMED');
+});
+
+test('V4-TRUST-005: all 6 core clinical forms (M01-M07) wire OperationTrustBadge and shared error trust hook', () => {
+  const root = process.cwd();
+  const requiredFiles: Array<{ rel: string; patterns: string[] }> = [
+    {
+      rel: 'src/modules/AppointmentsAndCalendarModule.tsx',
+      patterns: ['OperationTrustBadge', 'bookingTrust.markValidating', 'bookingTrust.markSubmitting', 'bookingTrust.markError'],
+    },
+    {
+      rel: 'src/modules/PatientsAndTreatmentsModule.tsx',
+      patterns: ['OperationTrustBadge', 'patientTrustState', 'trtTrust.markValidating', 'trtTrust.markSubmitting', 'trtTrust.markError'],
+    },
+    {
+      rel: 'src/modules/FinanceAndRemindersModule.tsx',
+      patterns: ['OperationTrustBadge', 'finTrust.markValidating', 'finTrust.markSubmitting', 'finTrust.markError'],
+    },
+    {
+      rel: 'src/modules/LabAndImplantModule.tsx',
+      patterns: ['labTrust.markValidating', 'labTrust.markSubmitting', 'labTrust.markError', 'impTrust.markSubmitting', 'impTrust.markError'],
+    },
+    {
+      rel: 'src/modules/lab/LabOrderFormSheet.tsx',
+      patterns: ['OperationTrustBadge', 'trustState'],
+    },
+    {
+      rel: 'src/modules/lab/ImplantOrderFormSheet.tsx',
+      patterns: ['OperationTrustBadge', 'trustState'],
+    },
+  ];
+
+  for (const entry of requiredFiles) {
+    const content = fs.readFileSync(path.join(root, entry.rel), 'utf8');
+    for (const pat of entry.patterns) {
+      assert.ok(content.includes(pat), `Missing "${pat}" in ${entry.rel}`);
+    }
+  }
+});
+

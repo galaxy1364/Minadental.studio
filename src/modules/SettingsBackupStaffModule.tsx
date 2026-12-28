@@ -53,6 +53,8 @@ import { PrintSlipData, PrintSlipModal } from '../components/PrintSlipModal';
 import { RadioSelectField } from '../components/RadioListPickerModal';
 import { PWAInstallButton } from '../components/PWAInstall';
 import { TomanAmountInput } from '../components/TomanAmountInput';
+import { OperationTrustBadge } from '../components/common/OperationTrustBadge';
+import { useOperationTrust } from '../hooks/useOperationTrust';
 import { useClinic } from '../context/ClinicContext';
 import { getFirebaseIdToken } from '../firebase';
 import { MODULE_THEMES } from '../theme/moduleThemes';
@@ -663,9 +665,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [serviceFormError, setServiceFormError] = useState('');
   const [isSavingService, setIsSavingService] = useState(false);
   const [editingServiceId, setEditingServiceId] = useState<string | undefined>(undefined);
+  const serviceTrust = useOperationTrust('IDLE');
   const [staffModalOpen, setStaffModalOpen] = useState(false);
   const [staffFormError, setStaffFormError] = useState('');
   const [isSavingStaff, setIsSavingStaff] = useState(false);
+  const staffTrust = useOperationTrust('IDLE');
   const [staffPermsSheetOpen, setStaffPermsSheetOpen] = useState(false);
   const [editingStaffId, setEditingStaffId] = useState<string | undefined>(undefined);
 
@@ -809,16 +813,19 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     e.preventDefault();
     if (serviceSaveLockRef.current) return;
     setServiceFormError('');
+    serviceTrust.markValidating();
     const cleanTitle = srvTitle.trim();
     if (!srvCat || !cleanTitle || !Number.isFinite(srvPrice) || srvPrice <= 0) {
       const msg = 'لطفاً دسته‌بندی، نام خدمت و مبلغ تعرفه معتبر (بیش از صفر) را مشخص کنید.';
       setServiceFormError(msg);
+      serviceTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (!Number.isFinite(srvLab) || srvLab < 0) {
       const msg = 'هزینه پیش‌فرض لابراتوار نمی‌تواند منفی یا نامعتبر باشد.';
       setServiceFormError(msg);
+      serviceTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
@@ -830,11 +837,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     if (dupService) {
       const msg = `تعرفه «${cleanTitle}» قبلاً در لیست خدمات ثبت شده است.`;
       setServiceFormError(msg);
+      serviceTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     serviceSaveLockRef.current = true;
     setIsSavingService(true);
+    serviceTrust.markSubmitting();
     try {
       const next = editingServiceId
         ? services.map((x) =>
@@ -860,6 +869,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             },
           ];
       await updateClinicCatalogs({ services: next });
+      serviceTrust.markCommitted(false, 'تعرفه ذخیره شد.');
       setSrvTitle('');
       setSrvCat('');
       setSrvPrice(0);
@@ -873,8 +883,11 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           : 'تعرفه جدید ذخیره شد و در درمان‌ها اعمال می‌شود.'
       );
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+      if (err instanceof Error && err.message === 'CANCELLED') {
+        serviceTrust.markError(err);
+      } else {
         const msg = 'ذخیره تعرفه تکمیل نشد. لطفاً دوباره تلاش کنید.';
+        serviceTrust.markError(err, msg);
         setServiceFormError(msg);
         setErrorFeedback(msg);
       }
@@ -888,23 +901,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     e.preventDefault();
     if (staffSaveLockRef.current) return;
     setStaffFormError('');
+    staffTrust.markValidating();
     const cleanName = stName.trim();
     const cleanEmail = stEmail.trim().toLowerCase();
     if (!cleanName || !cleanEmail || !stRole) {
       const msg = 'لطفاً نام، ایمیل و نقش پرسنل را انتخاب کنید.';
       setStaffFormError(msg);
+      staffTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (!isValidEmailAddress(cleanEmail)) {
       const msg = 'قالب ایمیل واردشده معتبر نیست.';
       setStaffFormError(msg);
+      staffTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (stPhone.trim() && !isValidLandlineOrMobile(stPhone)) {
       const msg = 'شماره تماس پرسنل معتبر نیست.';
       setStaffFormError(msg);
+      staffTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
@@ -914,12 +931,14 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     if (dupStaffEmail) {
       const msg = `این ایمیل قبلاً برای «${dupStaffEmail.name}» ثبت شده است.`;
       setStaffFormError(msg);
+      staffTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     if (stRole === 'doctor' && !stShare) {
       const msg = 'لطفاً مدل سهم پزشک را انتخاب کنید.';
       setStaffFormError(msg);
+      staffTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
@@ -930,11 +949,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     ) {
       const msg = 'درصد سهم (۰ تا ۱۰۰) و مبالغ دستمزد نمی‌توانند منفی یا نامعتبر باشند.';
       setStaffFormError(msg);
+      staffTrust.markValidationError(msg);
       setErrorFeedback(msg);
       return;
     }
     staffSaveLockRef.current = true;
     setIsSavingStaff(true);
+    staffTrust.markSubmitting();
     try {
       await upsertStaff({
         id: editingStaffId,
@@ -949,12 +970,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         permissions: stPerms,
         active: true,
       });
+      staffTrust.markCommitted(false, `اطلاعات ${cleanName} ذخیره شد.`);
       setStaffFormError('');
       setStaffModalOpen(false);
       setFeedback(`اطلاعات ${cleanName} ذخیره شد.`);
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+      if (err instanceof Error && err.message === 'CANCELLED') {
+        staffTrust.markError(err);
+      } else {
         const msg = 'ذخیره اطلاعات پرسنل تکمیل نشد. لطفاً دوباره تلاش کنید.';
+        staffTrust.markError(err, msg);
         setStaffFormError(msg);
         setErrorFeedback(msg);
       }
@@ -3752,6 +3777,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         icon={editingServiceId ? <Edit3 className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
       >
         <form onSubmit={handleSaveService} className="space-y-3">
+          {serviceTrust.state !== 'IDLE' && (
+            <OperationTrustBadge state={serviceTrust.state} detail={serviceTrust.detail || undefined} />
+          )}
           {serviceFormError && (
             <div
               role="alert"
@@ -3931,6 +3959,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         }
       >
         <form id="staff-member-form" onSubmit={handleSaveStaff} className="space-y-3">
+          {staffTrust.state !== 'IDLE' && (
+            <OperationTrustBadge state={staffTrust.state} detail={staffTrust.detail || undefined} />
+          )}
           {staffFormError && (
             <div
               role="alert"
