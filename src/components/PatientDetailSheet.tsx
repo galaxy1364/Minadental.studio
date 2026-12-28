@@ -1,3 +1,4 @@
+import { installmentStep } from '../domain/collection';
 import { ownsRecord, resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId, secureRandomDigits } from '../utils/secureId';
@@ -1136,14 +1137,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             { label: 'سررسید قسط', afterValue: formatJalaliDisplay(item.dueDateKey) },
           ],
         });
-        await upsertFinancial(
-          {
-            ...item,
-            installmentPaidCount: 1,
-            status: 'paid',
-          },
-          { skipConfirmation: true }
-        );
         const createdPay = await upsertFinancial(
           {
             patientId: patient.id,
@@ -1162,7 +1155,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             reminderDaysBefore: 0,
             notes: `سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
           },
-          { skipConfirmation: true }
+          { skipConfirmation: true, collect: item }
         );
         await syncClearedFinancialToImplant(item, item.amount, createdPay.id, createdPay.paymentMethod);
         setSheetSuccess(`پرداخت ${item.title} ثبت شد.`);
@@ -1171,13 +1164,8 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
       const totalSteps = Math.max(1, item.installmentTotalCount || 1);
       const paidSteps = Math.min(totalSteps, item.installmentPaidCount || 0);
-      const remBefore = getInstallmentRemainingAmount(item);
-      const stepAmt = Math.min(
-        remBefore,
-        item.installmentAmountEach || Math.round(remBefore / Math.max(1, totalSteps - paidSteps))
-      );
-      const nextPaid = Math.min(totalSteps, paidSteps + 1);
-      const nextRem = Math.max(0, remBefore - stepAmt);
+      const {amount: stepAmt, remaining: nextRem} = installmentStep(item);
+      const nextPaid = paidSteps + 1;
       await requestTwoStepConfirmation({
         kind: 'update',
         moduleLabel: 'اقساط و دریافتی بیمار',
@@ -1189,16 +1177,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           { label: 'مانده اقساط پس از پرداخت', afterValue: formatToman(nextRem), isChanged: true },
         ],
       });
-      await upsertFinancial(
-        {
-          ...item,
-          installmentTotalCount: totalSteps,
-          installmentPaidCount: nextPaid,
-          status: nextPaid >= totalSteps || nextRem <= 0 ? 'paid' : 'pending',
-          dueDateKey: addDaysToJalaliKey(item.dueDateKey, 30),
-        },
-        { skipConfirmation: true }
-      );
       const createdPay = await upsertFinancial(
         {
           patientId: patient.id,
@@ -1217,12 +1195,14 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           reminderDaysBefore: 0,
           notes: `وصول قسط ${item.title}`,
         },
-        { skipConfirmation: true }
+        { skipConfirmation: true, collect: item }
       );
       await syncClearedFinancialToImplant(item, stepAmt, createdPay.id, createdPay.paymentMethod);
       setSheetSuccess(`قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalSteps)} ثبت شد.`);
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
+      if (err instanceof Error && err.message === 'COLLECTION_PENDING') {
+        setSheetError('درخواست در صف است. برای تأیید وصول منتظر همگام‌سازی بمانید.');
+      } else if (!(err instanceof Error && err.message === 'CANCELLED')) {
         setSheetError(err instanceof ImplantAllocationError ? err.message : 'وصول کامل تأیید نشد. پیش از تکرار، قسط و سند دریافت را بررسی کنید.');
       }
     } finally {
