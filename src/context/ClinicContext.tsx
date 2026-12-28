@@ -1,3 +1,4 @@
+import { hasRestoreCollections } from '../domain/restoreShape';
 import React, {
   createContext,
   useCallback,
@@ -6282,6 +6283,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const timeStr = getCurrentIranTehranTimeHHMM();
       const { payloadJson, summaryOverride, source } = await fetchFullExportJsonWithFallback();
       const snapshot = JSON.parse(payloadJson) as ClinicSnapshotPayload;
+      if (source === 'server_full' && !hasRestoreCollections(snapshot)) throw new Error('INCOMPLETE_EXPORT');
       const backup: ClinicBackup = {
         id: genId('bkp'),
         label,
@@ -6428,12 +6430,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Restore locally + SQL (with automatic pre-restore checkpoint!) + Firestore batch sync
   const restoreFromBackupPayload = useCallback(
     async (payload: ClinicSnapshotPayload) => {
-      const required = ['patients','staff','services','labs','appointments','treatments','labOrders',
-        'implants','financials','inventory','messages','customReminders','archivedPatientsRaw',
-        'patientAttachmentsRaw','patientConsentsRaw','ledgerEntriesRaw','taxInvoicesRaw',
-        'patientIntakesRaw','smsOptOutsRaw','dsarRequestsRaw','storageObjectsRaw','auditHashChainRaw'] as const;
-      if (!payload || !payload.clinicName || !('reminderPrefs' in payload) ||
-          required.some(field => !Array.isArray(payload[field]))) {
+      if (!hasRestoreCollections(payload)) {
         throw new Error('نسخه ناقص است. برای بازیابی کل مطب، خروجی کامل سرور لازم است.');
       }
       if (!firebaseUser?.emailVerified || !navigator.onLine) throw new Error('RESTORE_REQUIRES_SERVER');
