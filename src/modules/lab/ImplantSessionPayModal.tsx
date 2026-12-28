@@ -50,6 +50,7 @@ export interface ImplantSessionPayModalProps {
   setNote: React.Dispatch<React.SetStateAction<string>>;
   onSubmit: (e: React.FormEvent) => void;
   onClose: () => void;
+  isSubmitting?: boolean;
 }
 
 export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
@@ -85,20 +86,34 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
   setNote,
   onSubmit,
   onClose,
+  isSubmitting = false,
 }) => {
+  const isCheckDoc = docKind === 'check' || docKind === 'guarantee_check';
+  const missingCheckFields = isCheckDoc && (!bankName.trim() || !checkNumber.trim());
   const cleanSayadi = normalizeSayadiId(sayadiId);
   const sayadiInvalid =
-    (docKind === 'check' || docKind === 'guarantee_check') &&
+    isCheckDoc &&
     cleanSayadi.length > 0 &&
     !isValidSayadiIdFormat(cleanSayadi);
   const dateOrderInvalid =
     docKind !== 'payment' && Boolean(date && dueDate && !isValidJalaliDateOrder(date, dueDate));
   const canSubmit =
+    !isSubmitting &&
     amount > 0 &&
     Boolean(doctor) &&
     (docKind !== 'payment' || Boolean(method)) &&
+    !missingCheckFields &&
     !sayadiInvalid &&
     !dateOrderInvalid;
+  const submitLabel = isSubmitting
+    ? 'در حال ثبت...'
+    : docKind === 'check'
+    ? 'ثبت چک صیادی'
+    : docKind === 'guarantee_check'
+    ? 'ثبت چک ضمانت'
+    : docKind === 'installment'
+    ? `ثبت ${toPersianDigits(installmentMonths)} قسط ماهانه`
+    : 'ثبت دریافتی';
 
   return (
     <GlassBottomSheet
@@ -266,10 +281,11 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             ) : (
               <div>
                 <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                  بانک
+                  بانک <span className="text-rose-600 dark:text-rose-400">*</span>
                 </label>
                 <input
                   type="text"
+                  required
                   value={bankName}
                   onChange={(e) => setBankName(e.target.value)}
                   placeholder="ملت، ملی..."
@@ -278,14 +294,15 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
               </div>
             )}
 
-            {(docKind === 'check' || docKind === 'guarantee_check') && (
+            {isCheckDoc && (
               <>
                 <div>
                   <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                    شماره چک
+                    شماره چک <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <input
                     type="text"
+                    required
                     inputMode="numeric"
                     value={checkNumber ? toPersianDigits(checkNumber) : ''}
                     onChange={(e) => setCheckNumber(toEnglishDigits(e.target.value))}
@@ -329,6 +346,14 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                           : 'border-slate-200 dark:border-slate-700 focus-visible:ring-emerald-500'
                       }`}
                     />
+                    {sayadiInvalid && (
+                      <p
+                        role="alert"
+                        className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400"
+                      >
+                        شناسه صیادی باید دقیقاً ۱۶ رقم معتبر باشد.
+                      </p>
+                    )}
                   </div>
                 )}
               </>
@@ -348,7 +373,25 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                     سررسید <span className="text-rose-600 dark:text-rose-400">*</span>
                   </label>
                   <JalaliDatePicker value={dueDate} onChange={setDueDate} />
+                  {dateOrderInvalid && (
+                    <p
+                      role="alert"
+                      className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400"
+                    >
+                      سررسید نمی‌تواند قبل از تاریخ ثبت باشد.
+                    </p>
+                  )}
                 </div>
+                {docKind === 'installment' && amount > 0 && installmentMonths > 1 && (
+                  <div className="col-span-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 px-3 py-2 flex items-center justify-between text-xs tabular-nums">
+                    <span className="font-bold text-emerald-900 dark:text-emerald-200">
+                      مبلغ حدودی هر قسط ({toPersianDigits(installmentMonths)} قسط)
+                    </span>
+                    <span className="font-black text-emerald-700 dark:text-emerald-300">
+                      {shortToman(Math.round(amount / installmentMonths))}
+                    </span>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                     یادآور (روز قبل)
@@ -381,7 +424,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             </div>
           </div>
 
-          {!canSubmit && (
+          {!canSubmit && !isSubmitting && (
             <p
               role={sayadiInvalid || dateOrderInvalid ? 'alert' : 'status'}
               className={`rounded-xl border px-3 py-2 text-[11px] font-bold text-center ${
@@ -394,7 +437,9 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
                 ? 'شناسه صیادی باید دقیقاً ۱۶ رقم معتبر و غیرتکراری باشد.'
                 : dateOrderInvalid
                 ? 'تاریخ سررسید نمی‌تواند قبل از تاریخ ثبت سند باشد.'
-                : 'برای ثبت، مبلغ، پزشک و روش پرداخت (در پرداخت نقدی) را مشخص کنید.'}
+                : missingCheckFields
+                ? 'برای ثبت چک، وارد کردن نام بانک و شماره چک الزامی است.'
+                : 'برای ثبت، فیلدهای ستاره‌دار را تکمیل کنید.'}
             </p>
           )}
           <button
@@ -402,7 +447,7 @@ export const ImplantSessionPayModal: React.FC<ImplantSessionPayModalProps> = ({
             disabled={!canSubmit}
             className="w-full min-h-[44px] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
           >
-            ثبت
+            {submitLabel}
           </button>
         </form>
       )}

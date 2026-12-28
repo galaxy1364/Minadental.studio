@@ -118,7 +118,7 @@ export const PalmerBadge: React.FC<PalmerBadgeProps> = ({
     return (
       <span
         title={rawText || 'عمومی'}
-        className={`inline-flex items-center justify-center rounded-xl border px-2 py-0.5 text-[10.5px] font-black tracking-tight max-w-full truncate ${className}`}
+        className={`inline-flex items-center justify-center rounded-xl border px-2 py-0.5 text-[11px] font-black tracking-tight max-w-full truncate ${className}`}
         style={{
           backgroundColor: `${accentHex}14`,
           borderColor: `${accentHex}33`,
@@ -170,7 +170,7 @@ export const PalmerBadge: React.FC<PalmerBadgeProps> = ({
         {parsed.displayTooth}
       </span>
       {extraCount > 0 && (
-        <span className="text-[10px] font-black leading-none opacity-85">
+        <span className="text-[11px] font-black leading-none opacity-85">
           +{toPersianDigits(extraCount)}
         </span>
       )}
@@ -275,7 +275,7 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
               <button
                 type="button"
                 onClick={() => setDentition('permanent')}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                   dentition === 'permanent' ? 'bg-slate-900 text-white' : 'text-slate-600'
                 }`}
               >
@@ -284,7 +284,7 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
               <button
                 type="button"
                 onClick={() => setDentition('deciduous')}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                className={`px-2 py-0.5 rounded text-[11px] font-bold ${
                   dentition === 'deciduous' ? 'bg-slate-900 text-white' : 'text-slate-600'
                 }`}
               >
@@ -427,13 +427,13 @@ export const PalmerMultiToothPicker: React.FC<PalmerMultiToothPickerProps> = ({
           <div className="overflow-x-auto no-scrollbar">
             <div className="min-w-[460px] grid grid-cols-2">
               <div className="border-b-2 border-r-2 border-slate-400 p-1.5">
-                <div className="text-[10px] font-bold text-slate-500 mb-1 text-left">بالا راست</div>
+                <div className="text-[11px] font-bold text-slate-500 mb-1 text-left">بالا راست</div>
                 <div className="flex items-center justify-end gap-1">
                   {PERMANENT_TEETH.map((n) => renderBtn('UR', n))}
                 </div>
               </div>
               <div className="border-b-2 border-slate-400 p-1.5">
-                <div className="text-[10px] font-bold text-slate-500 mb-1 text-right">بالا چپ</div>
+                <div className="text-[11px] font-bold text-slate-500 mb-1 text-right">بالا چپ</div>
                 <div className="flex items-center justify-start gap-1">
                   {PERMANENT_TEETH_REV.map((n) => renderBtn('UL', n))}
                 </div>
@@ -442,13 +442,13 @@ export const PalmerMultiToothPicker: React.FC<PalmerMultiToothPickerProps> = ({
                 <div className="flex items-center justify-end gap-1">
                   {PERMANENT_TEETH.map((n) => renderBtn('LR', n))}
                 </div>
-                <div className="text-[10px] font-bold text-slate-500 mt-1 text-left">پایین راست</div>
+                <div className="text-[11px] font-bold text-slate-500 mt-1 text-left">پایین راست</div>
               </div>
               <div className="p-1.5">
                 <div className="flex items-center justify-start gap-1">
                   {PERMANENT_TEETH_REV.map((n) => renderBtn('LL', n))}
                 </div>
-                <div className="text-[10px] font-bold text-slate-500 mt-1 text-right">پایین چپ</div>
+                <div className="text-[11px] font-bold text-slate-500 mt-1 text-right">پایین چپ</div>
               </div>
             </div>
           </div>

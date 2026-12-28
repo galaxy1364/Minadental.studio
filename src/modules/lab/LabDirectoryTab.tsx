@@ -3,7 +3,7 @@ import { Clock, Edit3, FlaskConical, Phone, Power, Trash2, Truck } from 'lucide-
 import { RadioSelectField } from '../../components/RadioListPickerModal';
 import { Badge } from '../../components/ui';
 import type { LabCatalogItem } from '../../types/clinic';
-import { buildTelHref } from '../../utils/iranValidation';
+import { buildTelHref, isValidLandlineOrMobile } from '../../utils/iranValidation';
 import { toEnglishDigits, toPersianDigits } from '../../utils/jalali';
 import { shortToman } from './constants';
 import type { LabPartnerLedgerEntry } from './LabAccountingTab';
@@ -66,12 +66,18 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
   onToggleLabActive,
   onDeleteLab,
 }) => {
+  const labPhoneInvalid = Boolean(newLabPhone.trim() && !isValidLandlineOrMobile(newLabPhone));
+  const courierPhoneInvalid = Boolean(
+    newLabCourierPhone.trim() && !isValidLandlineOrMobile(newLabCourierPhone)
+  );
+  const canSubmitLabDir = Boolean(newLabName.trim()) && !labPhoneInvalid && !courierPhoneInvalid;
+
   return (
     <div className="space-y-3">
       {canManageLab && (editingLabCatId ? canEditExistingRecords : true) && (
         <form
           onSubmit={onSubmit}
-          className="rounded-[20px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2"
+          className="rounded-[20px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5"
         >
           {editingLabCatId && (
             <div className="rounded-xl bg-pink-50 dark:bg-pink-950/50 border border-pink-200 dark:border-pink-800/70 px-2.5 py-1.5 text-[11px] font-black text-pink-800 dark:text-pink-200">
@@ -79,56 +85,106 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input
-              type="text"
-              required
-              value={newLabName}
-              onChange={(e) => setNewLabName(e.target.value)}
-              placeholder={editingLabCatId ? 'نام جدید لابراتوار...' : 'نام لابراتوار جدید...'}
-              className={`${INPUT_CLS} font-bold`}
-            />
-            <RadioSelectField
-              title="نوع لابراتوار"
-              value={newLabType}
-              accentHex="#EC4899"
-              stackLevel={1}
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
-              options={[
-                { value: 'fixed', label: 'لابراتوار ثابت' },
-                { value: 'mobile', label: 'لابراتوار متحرک' },
-              ]}
-              onChange={(val) => setNewLabType(val as 'fixed' | 'mobile')}
-            />
-            <input
-              type="tel"
-              value={newLabPhone}
-              onChange={(e) => setNewLabPhone(e.target.value)}
-              placeholder="تلفن ثابت / همراه لابراتوار"
-              className={`${INPUT_CLS} tabular-nums`}
-            />
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                نام لابراتوار <span className="text-rose-600 dark:text-rose-400">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={newLabName}
+                onChange={(e) => setNewLabName(e.target.value)}
+                placeholder={editingLabCatId ? 'نام جدید لابراتوار...' : 'نام لابراتوار جدید...'}
+                className={`w-full ${INPUT_CLS} font-bold`}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                نوع لابراتوار
+              </label>
+              <RadioSelectField
+                title="نوع لابراتوار"
+                value={newLabType}
+                accentHex="#EC4899"
+                stackLevel={1}
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
+                options={[
+                  { value: 'fixed', label: 'لابراتوار ثابت' },
+                  { value: 'mobile', label: 'لابراتوار متحرک' },
+                ]}
+                onChange={(val) => setNewLabType(val as 'fixed' | 'mobile')}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                تلفن لابراتوار
+              </label>
+              <input
+                type="tel"
+                inputMode="tel"
+                dir={newLabPhone ? 'ltr' : 'rtl'}
+                aria-invalid={labPhoneInvalid}
+                value={newLabPhone}
+                onChange={(e) => setNewLabPhone(e.target.value)}
+                placeholder="مثلاً ۰۲۱۸۸۱۲۳۴۵۶"
+                className={`w-full ${INPUT_CLS} text-right tabular-nums ${
+                  labPhoneInvalid ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
+              />
+              {labPhoneInvalid && (
+                <p role="alert" className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                  شماره تلفن لابراتوار معتبر نیست.
+                </p>
+              )}
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <input
-              type="text"
-              value={newLabCourierName}
-              onChange={(e) => setNewLabCourierName(e.target.value)}
-              placeholder="نام پیک پیش‌فرض لابراتوار (اختیاری)"
-              className={`${INPUT_CLS} font-bold`}
-            />
-            <input
-              type="tel"
-              value={newLabCourierPhone}
-              onChange={(e) => setNewLabCourierPhone(e.target.value)}
-              placeholder="موبایل پیک جهت پیامک خودکار (۰۹...)"
-              className={`${INPUT_CLS} tabular-nums`}
-            />
-            <input
-              type="text"
-              value={newLabAddress}
-              onChange={(e) => setNewLabAddress(e.target.value)}
-              placeholder="آدرس یا نام مسئول لابراتوار"
-              className={`${INPUT_CLS} font-bold`}
-            />
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                نام پیک پیش‌فرض
+              </label>
+              <input
+                type="text"
+                value={newLabCourierName}
+                onChange={(e) => setNewLabCourierName(e.target.value)}
+                placeholder="اختیاری"
+                className={`w-full ${INPUT_CLS} font-bold`}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                موبایل پیک (پیامک)
+              </label>
+              <input
+                type="tel"
+                inputMode="tel"
+                dir={newLabCourierPhone ? 'ltr' : 'rtl'}
+                aria-invalid={courierPhoneInvalid}
+                value={newLabCourierPhone}
+                onChange={(e) => setNewLabCourierPhone(e.target.value)}
+                placeholder="۰۹۱۲۱۲۳۴۵۶۷"
+                className={`w-full ${INPUT_CLS} text-right tabular-nums ${
+                  courierPhoneInvalid ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
+              />
+              {courierPhoneInvalid && (
+                <p role="alert" className="mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                  شماره موبایل پیک معتبر نیست.
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                آدرس یا نام مسئول
+              </label>
+              <input
+                type="text"
+                value={newLabAddress}
+                onChange={(e) => setNewLabAddress(e.target.value)}
+                placeholder="اختیاری"
+                className={`w-full ${INPUT_CLS} font-bold`}
+              />
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-2.5 py-1.5 shrink-0">
@@ -149,7 +205,8 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
             </div>
             <button
               type="submit"
-              className="flex-1 rounded-xl bg-pink-500 hover:bg-pink-600 dark:bg-pink-600 dark:hover:bg-pink-500 text-white text-xs font-black py-2 px-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
+              disabled={!canSubmitLabDir}
+              className="flex-1 min-h-[40px] rounded-xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 dark:bg-pink-600 dark:hover:bg-pink-500 text-white text-xs font-black py-2 px-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
             >
               {editingLabCatId ? 'ذخیره و همگام‌سازی نام' : 'افزودن لابراتوار'}
             </button>
@@ -157,7 +214,7 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
               <button
                 type="button"
                 onClick={onCancelEdit}
-                className="px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
+                className="min-h-[40px] px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-500"
               >
                 لغو
               </button>
@@ -166,6 +223,11 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
         </form>
       )}
 
+      {labs.length === 0 ? (
+        <div className="rounded-[20px] bg-white/95 dark:bg-slate-900/95 border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+          هنوز لابراتواری ثبت نشده است. از فرم بالا اولین لابراتوار همکار را اضافه کنید.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {labs.map((lb) => {
           const stat = partners.find((p) => p.labName === lb.name);
@@ -290,6 +352,7 @@ export const LabDirectoryTab: React.FC<LabDirectoryTabProps> = ({
           );
         })}
       </div>
+      )}
     </div>
   );
 };

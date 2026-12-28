@@ -464,37 +464,32 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                         setFullScreenCard('queue');
                       }
                     }}
-                    className={`rounded-[15px] px-2.5 py-1.5 text-right border transition-transform duration-100 active:scale-[0.98] flex flex-col justify-between min-w-0 ${
-                      u.isBlue
-                        ? 'bg-sky-50 border-sky-200/90 text-sky-950'
-                        : 'bg-amber-50 border-amber-200/90 text-amber-950'
+                    className={`rounded-[15px] px-2.5 py-1.5 text-right border transition-all duration-150 active:scale-[0.98] flex flex-col justify-between min-w-0 bg-white dark:bg-slate-900/90 ${
+                      isTreating
+                        ? 'border-emerald-300/90 dark:border-emerald-700/70'
+                        : isArrived
+                        ? 'border-amber-300/90 dark:border-amber-700/70'
+                        : 'border-slate-200/90 dark:border-slate-800'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 w-full min-w-0">
-                      <div className="flex items-center gap-1 min-w-0">
-                        <span
-                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                            u.isBlue ? 'bg-sky-500' : 'bg-amber-500'
-                          }`}
-                        />
-                        <span className="text-[11.5px] font-black truncate whitespace-nowrap">
-                          {shortUnitLabel}
-                        </span>
-                      </div>
+                      <span className="text-[11.5px] font-bold text-slate-900 dark:text-slate-100 truncate whitespace-nowrap">
+                        یونیت {shortUnitLabel}
+                      </span>
 
                       <span
-                        className={`px-1.5 py-0.5 rounded-md text-[11px] font-black shrink-0 whitespace-nowrap tabular-nums ${
+                        className={`text-[11px] font-bold shrink-0 whitespace-nowrap tabular-nums ${
                           isTreating
-                            ? 'bg-emerald-600 text-white'
+                            ? 'text-emerald-700 dark:text-emerald-400'
                             : isArrived
-                            ? 'bg-rose-600 text-white'
-                            : u.isBlue
-                            ? 'bg-sky-200/80 text-sky-900'
-                            : 'bg-amber-200/80 text-amber-900'
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : isScheduled
+                            ? 'text-sky-700 dark:text-sky-400'
+                            : 'text-slate-500 dark:text-slate-400'
                         }`}
                       >
                         {isTreating
-                          ? 'فعال'
+                          ? 'در حال درمان'
                           : isArrived
                           ? 'حاضر'
                           : isScheduled
@@ -503,7 +498,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300 truncate mt-0.5 w-full tabular-nums">
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5 w-full tabular-nums">
                       {u.appointment
                         ? u.appointment.patientName
                         : u.countToday > 0
@@ -521,11 +516,11 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                 triggerHaptic('keyPress');
                 onOpenIncomingCall();
               }}
-              className="w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full sm:rounded-[14px] bg-emerald-50 hover:bg-emerald-100/80 border border-emerald-200/90 text-emerald-900 text-[11px] font-black flex items-center justify-center gap-1 shrink-0 transition-transform duration-100 active:scale-95"
+              className="w-10 h-10 sm:w-auto sm:h-auto sm:px-3 sm:py-2 rounded-full sm:rounded-[14px] bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-100 text-[11px] font-bold flex items-center justify-center gap-1.5 shrink-0 transition-transform duration-100 active:scale-95"
               title="تماس ورودی"
               aria-label="تماس ورودی"
             >
-              <PhoneIncoming className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-600 shrink-0" />
+              <PhoneIncoming className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
               <span className="hidden sm:inline">تماس ورودی</span>
             </button>
           </div>
@@ -580,20 +575,20 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('queue');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-sky-50 to-white border border-sky-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[20px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-white dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
                 <div className="flex items-center justify-between gap-1.5 min-w-0">
-                  <span className="text-[12px] sm:text-[13px] font-black text-sky-950 leading-tight whitespace-nowrap truncate">
+                  <span className="text-[12.5px] sm:text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap truncate">
                     صف نوبت امروز
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-sky-100 text-sky-800 text-[11px] font-black tabular-nums whitespace-nowrap">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[12px] font-bold text-sky-700 dark:text-sky-400 tabular-nums whitespace-nowrap">
                       {toPersianDigits(todayAppointments.length)}
                     </span>
-                    <Maximize2 className="w-3 h-3 text-sky-500 shrink-0" aria-hidden="true" />
+                    <Maximize2 className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                   </div>
                 </div>
-                <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2">
+                <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400 leading-snug line-clamp-2">
                   {nextAppointment
                     ? `${toPersianDigits(nextAppointment.time)} · ${nextAppointment.patientName} (${nextAppointment.reason})`
                     : 'نوبت فعالی برای امروز ثبت نشده است'}
@@ -604,19 +599,19 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       type="button"
                       disabled={busyActionId === nextAppointment.id}
                       onClick={() => void handleAdvanceAppointmentStatus(nextAppointment)}
-                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black truncate transition active:scale-95"
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold truncate transition active:scale-95"
                     >
                       {nextAppointment.status === 'in_progress'
-                        ? 'تکمیل درمان ✓'
+                        ? 'تکمیل درمان'
                         : nextAppointment.status === 'arrived'
-                        ? 'شروع درمان ←'
+                        ? 'شروع درمان'
                         : 'ثبت حضور بیمار'}
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setFullScreenCard('queue')}
-                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95"
+                      className="flex-1 py-1.5 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>ثبت نوبت فوری</span>
@@ -639,27 +634,27 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('clinical');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-violet-50 to-white border border-violet-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[20px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-white dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
                 <div className="flex items-center justify-between gap-1.5 min-w-0">
-                  <span className="text-[12px] sm:text-[13px] font-black text-violet-950 leading-tight whitespace-nowrap truncate">
+                  <span className="text-[12.5px] sm:text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap truncate">
                     میز درمان پزشک
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[11px] font-black tabular-nums whitespace-nowrap">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[12px] font-bold text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
                       {toPersianDigits(treatments.length)}
                     </span>
-                    <Maximize2 className="w-3 h-3 text-violet-500 shrink-0" aria-hidden="true" />
+                    <Maximize2 className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                   </div>
                 </div>
-                <div className="text-[11px] font-bold text-slate-700 leading-snug flex flex-col gap-0.5 min-w-0">
+                <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 leading-snug flex flex-col gap-0.5 min-w-0">
                   {latestTreatment ? (
                     <>
-                      <span className="truncate font-black text-slate-800">
+                      <span className="truncate font-bold text-slate-800 dark:text-slate-200">
                         {latestTreatment.patientName}
                       </span>
                       <div className="flex items-center justify-between gap-1 min-w-0">
-                        <span className="truncate text-[11px] text-slate-600 flex-1">
+                        <span className="truncate text-[11px] text-slate-500 dark:text-slate-400 flex-1">
                           {formatTreatmentInvoiceDetail(latestTreatment).fullTitle}
                         </span>
                         <PalmerInline code={latestTreatment.toothPalmer} className="text-[11px] shrink-0" />
@@ -673,7 +668,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenCard('clinical')}
-                    className="flex-1 py-1.5 px-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95"
+                    className="flex-1 py-1.5 px-2.5 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-[11px] font-bold flex items-center justify-center gap-1 transition active:scale-95"
                   >
                     <Stethoscope className="w-3.5 h-3.5" />
                     <span>ثبت درمان فوری</span>
@@ -695,20 +690,20 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('finance');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-emerald-50 to-white border border-emerald-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[20px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-white dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
                 <div className="flex items-center justify-between gap-1.5 min-w-0">
-                  <span className="text-[12px] sm:text-[13px] font-black text-emerald-950 leading-tight whitespace-nowrap truncate">
+                  <span className="text-[12.5px] sm:text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap truncate">
                     مالی و سررسید
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[11px] font-black tabular-nums whitespace-nowrap">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[12px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums whitespace-nowrap">
                       {toPersianDigits(dueTodayOrOverdueFinancials.length)}
                     </span>
-                    <Maximize2 className="w-3 h-3 text-emerald-500 shrink-0" aria-hidden="true" />
+                    <Maximize2 className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                   </div>
                 </div>
-                <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2 tabular-nums">
+                <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400 leading-snug line-clamp-2 tabular-nums">
                   {nextDueFinancial
                     ? `${nextDueFinancial.patientName} · ${formatToman(nextDueFinancial.amount)}`
                     : `دریافتی امروز: ${
@@ -723,7 +718,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                       type="button"
                       disabled={busyActionId === nextDueFinancial.id}
                       onClick={() => void handleQuickClearFinancialItem(nextDueFinancial.id)}
-                      className="flex-1 py-1.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black whitespace-nowrap transition active:scale-95"
+                      className="flex-1 py-1.5 px-2 rounded-xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-[11px] font-bold whitespace-nowrap transition active:scale-95"
                     >
                       وصول چک/قسط
                     </button>
@@ -731,7 +726,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenCard('finance')}
-                    className="flex-1 py-1.5 px-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-[11px] font-black whitespace-nowrap transition active:scale-95"
+                    className="flex-1 py-1.5 px-2 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-[11px] font-bold whitespace-nowrap transition active:scale-95"
                   >
                     صندوق / پوز
                   </button>
@@ -752,14 +747,14 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     setFullScreenCard('urgent');
                   }
                 }}
-                className="cursor-pointer rounded-[22px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-gradient-to-br from-rose-50 to-white border border-rose-200/90 shadow-xs hover:shadow-md flex flex-col justify-between gap-2 transition active:scale-[0.985]"
+                className="cursor-pointer rounded-[20px] p-3.5 sm:p-4 min-h-[132px] sm:min-h-[144px] bg-white dark:bg-slate-900/95 border border-slate-200/90 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between gap-2 transition active:scale-[0.985]"
               >
                 <div className="flex items-center justify-between gap-1.5 min-w-0">
-                  <span className="text-[12px] sm:text-[13px] font-black text-rose-950 leading-tight whitespace-nowrap truncate">
+                  <span className="text-[12.5px] sm:text-[13px] font-bold text-slate-900 dark:text-slate-100 leading-tight whitespace-nowrap truncate">
                     پیگیری‌های فوری
                   </span>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[11px] font-black tabular-nums whitespace-nowrap">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[12px] font-bold text-rose-700 dark:text-rose-400 tabular-nums whitespace-nowrap">
                       {toPersianDigits(
                         overdueLabOrders.length +
                           activeImplants.length +
@@ -768,10 +763,10 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                           postOpFollowups.length
                       )}
                     </span>
-                    <Maximize2 className="w-3 h-3 text-rose-500 shrink-0" aria-hidden="true" />
+                    <Maximize2 className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
                   </div>
                 </div>
-                <p className="text-[11px] font-bold text-slate-700 leading-snug line-clamp-2">
+                <p className="text-[11px] font-medium text-slate-600 dark:text-slate-400 leading-snug line-clamp-2">
                   {(() => {
                     const parts: string[] = [];
                     if (readinessSummary.blockedCount > 0) {
@@ -799,9 +794,9 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setFullScreenCard('urgent')}
-                    className="flex-1 py-1.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black flex items-center justify-center gap-1 truncate transition active:scale-95"
+                    className="flex-1 py-1.5 px-2 rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-[11px] font-bold flex items-center justify-center gap-1 truncate transition active:scale-95"
                   >
-                    <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                    <FlaskConical className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
                     <span>مشاهده همه ({toPersianDigits(activeLabOrders.length + activeImplants.length)})</span>
                   </button>
                 </div>
@@ -1026,16 +1021,15 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
         )}
 
         <div className="pt-3 pb-4 text-center">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-white/80 dark:bg-slate-900/75 border border-slate-200/90 dark:border-white/10 text-[11px] font-bold text-slate-600 dark:text-slate-300 shadow-2xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          <div className="inline-flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
             <span>مینادنتال — مدیریت یکپارچه کلینیک</span>
             {canAccessModule('settings') && (
               <>
-                <span className="text-slate-300 dark:text-slate-600">·</span>
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
                 <button
                   type="button"
                   onClick={() => onNavigate('settings')}
-                  className="font-black text-indigo-600 hover:text-indigo-800 underline underline-offset-2 transition"
+                  className="font-semibold text-sky-700 dark:text-sky-400 hover:underline underline-offset-2 transition"
                 >
                   تنظیمات و نسخه
                 </button>

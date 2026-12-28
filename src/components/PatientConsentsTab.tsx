@@ -628,7 +628,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
         <div
           role="alert"
           aria-live="assertive"
-          className="rounded-2xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-extrabold text-rose-700"
+          className="rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-xs font-extrabold text-rose-700 dark:text-rose-200"
         >
           {errorMsg}
         </div>
@@ -636,7 +636,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
       {/* Builder Form (Link OR In-person) */}
       {mode !== 'none' && (
-        <div className="rounded-2xl bg-white border border-indigo-200 p-3.5 space-y-3 shadow-sm">
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800/70 p-3.5 space-y-3 shadow-sm">
           <ClinicalStepHeader
             step={1}
             title="انتخاب قالب قانونی رضایت‌نامه و برائت"
@@ -656,13 +656,13 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   className={`p-2.5 rounded-xl border text-right transition ${
                     templateId === tpl.id
                       ? 'bg-indigo-600 text-white border-indigo-600'
-                      : 'bg-slate-50 text-slate-800 border-slate-200'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   <p className="text-[11.5px] font-black leading-snug">{tpl.title}</p>
                   <p
                     className={`text-[11px] mt-0.5 leading-snug ${
-                      templateId === tpl.id ? 'text-indigo-100' : 'text-slate-500'
+                      templateId === tpl.id ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {tpl.shortDesc}
@@ -687,7 +687,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
               compact
             />
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 شرح خدمت / جراحی (اختیاری)
               </label>
               <input
@@ -695,7 +695,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                 value={treatmentTitle}
                 onChange={(e) => setTreatmentTitle(e.target.value)}
                 placeholder="مثال: جراحی دندان عقل نهفته یا ایمپلنت اشترومن"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
@@ -709,7 +709,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
           />
 
           <div className="space-y-1.5">
-            <label className="flex items-center gap-2 text-xs font-bold text-slate-700 bg-slate-50 rounded-xl px-3 py-2 border border-slate-200 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 rounded-xl px-3 py-2 border border-slate-200 dark:border-slate-700 cursor-pointer">
               <input
                 type="checkbox"
                 checked={requirePhoto}
@@ -720,7 +720,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
             </label>
 
             {mode === 'link' && (
-              <label className="flex items-center gap-2 text-xs font-bold text-indigo-900 bg-indigo-50/70 rounded-xl px-3 py-2 border border-indigo-200 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs font-bold text-indigo-900 dark:text-indigo-200 bg-indigo-50/70 dark:bg-indigo-950/40 rounded-xl px-3 py-2 border border-indigo-200 dark:border-indigo-800/70 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={requireOtp}
@@ -733,7 +733,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
           </div>
 
           {/* Preview legal clauses */}
-          <div className="rounded-xl bg-indigo-50/50 border border-indigo-200/70 p-2.5 space-y-1 text-[11px] font-bold text-slate-700 max-h-40 overflow-y-auto">
+          <div className="rounded-xl bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 p-2.5 space-y-1 text-[11px] font-bold text-slate-700 dark:text-slate-300 max-h-40 overflow-y-auto">
             {activeTemplate.legalClauses.map((cl, i) => (
               <p key={i}>
                 {toPersianDigits(i + 1)}. {cl}
@@ -752,7 +752,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
               <span>{busy ? 'در حال ساخت لینک و کد تأیید...' : 'تولید لینک زنده قانونی + کد ۶ رقمی (اعتبار ۷۲ ساعت)'}</span>
             </button>
           ) : (
-            <form onSubmit={handleSignInPerson} className="space-y-3 pt-2 border-t border-slate-200">
+            <form onSubmit={handleSignInPerson} className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700">
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -760,7 +760,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   className={`flex-1 py-1.5 rounded-xl text-xs font-black border ${
                     signerRole === 'patient'
                       ? 'bg-teal-600 text-white border-teal-600'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   امضا توسط شخص بیمار
@@ -771,7 +771,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   className={`flex-1 py-1.5 rounded-xl text-xs font-black border ${
                     signerRole === 'guardian'
                       ? 'bg-teal-600 text-white border-teal-600'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   امضا توسط ولی قانونی
@@ -784,14 +784,14 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   value={signerFullName}
                   onChange={(e) => setSignerFullName(e.target.value)}
                   placeholder="نام و نام خانوادگی امضاکننده *"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-black"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100"
                 />
                 <input
                   type="text"
                   value={signerFatherName}
                   onChange={(e) => setSignerFatherName(e.target.value)}
                   placeholder="نام پدر امضاکننده *"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
 
@@ -803,14 +803,14 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   value={signerNationalId}
                   onChange={(e) => setSignerNationalId(e.target.value)}
                   placeholder="کد ملی ۱۰ رقمی معتبر *"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold tabular-nums text-right"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 tabular-nums text-right"
                 />
                 <input
                   type="text"
                   value={witnessName}
                   onChange={(e) => setWitnessName(e.target.value)}
                   placeholder="نام شاهد / مسئول پذیرش حاضر"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
 
@@ -820,11 +820,11 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   value={guardianRelation}
                   onChange={(e) => setGuardianRelation(e.target.value)}
                   placeholder="نسبت قانونی با بیمار * (مثال: پدر، مادر، قیم)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               )}
 
-              <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-teal-50 text-teal-800 text-xs font-black cursor-pointer border border-teal-200">
+              <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200 text-xs font-black cursor-pointer border border-teal-200 dark:border-teal-800/70">
                 <Camera className="w-4 h-4" />
                 <span>گرفتن یا انتخاب تصویر احراز هویت {requirePhoto ? '(الزامی *)' : '(اختیاری)'}</span>
                 <input
@@ -839,12 +839,12 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                 <img
                   src={photoDataUrl}
                   alt="تصویر بیمار"
-                  className="max-h-32 mx-auto rounded-xl border border-slate-200 object-contain"
+                  className="max-h-32 mx-auto rounded-xl border border-slate-200 dark:border-slate-700 object-contain"
                 />
               )}
 
               <div className="space-y-1.5">
-                <label className="flex items-start gap-2 text-[11px] font-bold text-slate-800 bg-slate-50 rounded-xl p-2.5 border border-slate-200 cursor-pointer">
+                <label className="flex items-start gap-2 text-[11px] font-bold text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 rounded-xl p-2.5 border border-slate-200 dark:border-slate-700 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={ackChecked}
@@ -853,7 +853,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                   />
                   <span>تمامی بندهای قانونی رضایت‌نامه، گزینه‌های جایگزین و سوابق پزشکی را مطالعه و تأیید می‌کنم.</span>
                 </label>
-                <label className="flex items-start gap-2 text-[11px] font-bold text-amber-950 bg-amber-50/70 rounded-xl p-2.5 border border-amber-200 cursor-pointer">
+                <label className="flex items-start gap-2 text-[11px] font-bold text-amber-950 dark:text-amber-200 bg-amber-50/70 dark:bg-amber-950/40 rounded-xl p-2.5 border border-amber-200 dark:border-amber-800/70 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={acquittalChecked}
@@ -880,9 +880,9 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
       {/* Consents List */}
       {loading && consents.length === 0 ? (
-        <p className="text-center py-6 text-xs font-bold text-slate-500">در حال بارگذاری رضایت‌نامه‌ها...</p>
+        <p className="text-center py-6 text-xs font-bold text-slate-500 dark:text-slate-400">در حال بارگذاری رضایت‌نامه‌ها...</p>
       ) : consents.length === 0 ? (
-        <div className="rounded-2xl bg-white/80 border border-dashed border-slate-300 p-6 text-center text-xs font-bold text-slate-500">
+        <div className="rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
           هنوز رضایت‌نامه و برائت‌نامه‌ای برای این بیمار صادر یا امضا نشده است.
         </div>
       ) : (
@@ -892,7 +892,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
             return (
               <div
                 key={c.id}
-                className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5 shadow-xs"
+                className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5 shadow-xs"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -900,10 +900,10 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                       <span
                         className={`px-2 py-0.5 rounded-lg text-[11px] font-black flex items-center gap-1 ${
                           c.status === 'signed'
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200'
                             : c.status === 'expired'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-amber-100 text-amber-800'
+                            ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200'
+                            : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200'
                         }`}
                       >
                         {c.status === 'signed' ? (
@@ -920,14 +920,14 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                         )}
                       </span>
                       {c.trackingCode && (
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-mono font-bold dir-ltr">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-mono font-bold dir-ltr">
                           {c.trackingCode}
                         </span>
                       )}
                       {c.toothPalmer && <PalmerBadge code={c.toothPalmer} size="sm" />}
                     </div>
-                    <h5 className="text-xs font-black text-slate-900 mt-1">{c.title}</h5>
-                    <p className="text-[11px] font-bold text-slate-500 mt-0.5 tabular-nums">
+                    <h5 className="text-xs font-black text-slate-900 dark:text-slate-100 mt-1">{c.title}</h5>
+                    <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                       {c.doctorName} · تنظیم: {formatJalaliDisplay(c.createdDateKey)}
                       {c.signedDateKey ? ` · امضا: ${formatJalaliDisplay(c.signedDateKey)}` : ''}
                     </p>
@@ -935,7 +935,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
                   {c.status === 'signed' ? (
                     <span
-                      className="px-2 py-1 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-black flex items-center gap-1 shrink-0"
+                      className="px-2 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-black flex items-center gap-1 shrink-0"
                       title="مطابق ماده ۱۲ قانون تجارت الکترونیک، سند امضاشده غیرقابل حذف و تغییر است"
                     >
                       <Lock className="w-3 h-3" />
@@ -946,7 +946,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleDelete(c)}
-                        className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-50"
+                        className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                         title="حذف پیش‌نویس امضانشده"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -957,17 +957,17 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
                 {/* Pending Live Link Share Controls */}
                 {c.status === 'pending' && c.publicUrl && (
-                  <div className="rounded-xl bg-indigo-50/70 border border-indigo-200/70 p-2.5 space-y-2">
-                    <p className="text-[11px] font-bold text-indigo-900 dir-ltr truncate select-all">
+                  <div className="rounded-xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200/70 dark:border-indigo-800/60 p-2.5 space-y-2">
+                    <p className="text-[11px] font-bold text-indigo-900 dark:text-indigo-200 dir-ltr truncate select-all">
                       {c.publicUrl}
                     </p>
                     {activeOtp && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-white border border-indigo-200 px-2.5 py-1.5 text-[11px]">
-                        <span className="font-bold text-indigo-800 flex items-center gap-1">
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800/70 px-2.5 py-1.5 text-[11px]">
+                        <span className="font-bold text-indigo-800 dark:text-indigo-200 flex items-center gap-1">
                           <KeyRound className="w-3.5 h-3.5" />
                           <span>کد اختصاصی امضای بیمار (OTP):</span>
                         </span>
-                        <span className="font-mono font-black text-sm text-indigo-950 tracking-widest dir-ltr select-all">
+                        <span className="font-mono font-black text-sm text-indigo-950 dark:text-indigo-100 tracking-widest dir-ltr select-all">
                           {activeOtp}
                         </span>
                       </div>
@@ -976,7 +976,7 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
                       <button
                         type="button"
                         onClick={() => handleCopyLink(c)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-800 text-[11px] font-black flex items-center gap-1"
+                        className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-700/70 text-indigo-800 dark:text-indigo-200 text-[11px] font-black flex items-center gap-1"
                       >
                         {copiedId === c.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedId === c.id ? 'متن و لینک کپی شد' : activeOtp ? 'کپی لینک + کد ۶ رقمی' : 'کپی لینک زنده'}</span>
@@ -995,29 +995,29 @@ export const PatientConsentsTab: React.FC<PatientConsentsTabProps> = ({
 
                 {/* Signed Thumbnails, Cryptographic Verification & Print Button */}
                 {c.status === 'signed' && (
-                  <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         {c.signatureDataUrl && (
                           <img
                             src={c.signatureDataUrl}
                             alt="امضا"
-                            className="h-10 w-20 object-contain rounded-lg border border-slate-200 bg-slate-50 p-0.5"
+                            className="h-10 w-20 object-contain rounded-lg border border-slate-200 dark:border-slate-700 bg-white p-0.5"
                           />
                         )}
                         {c.photoDataUrl && (
                           <img
                             src={c.photoDataUrl}
                             alt="تصویر بیمار"
-                            className="h-10 w-10 object-cover rounded-lg border border-slate-200"
+                            className="h-10 w-10 object-cover rounded-lg border border-slate-200 dark:border-slate-700"
                           />
                         )}
-                        <div className="text-[11px] font-bold text-slate-600 min-w-0">
-                          <p className="truncate text-slate-900 font-black">
+                        <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400 min-w-0">
+                          <p className="truncate text-slate-900 dark:text-slate-100 font-black">
                             {c.signerFullName || c.patientName}
                             {c.signerFatherName ? ` (فرزند ${c.signerFatherName})` : ''}
                           </p>
-                          <p className="flex items-center gap-1 text-emerald-700">
+                          <p className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                             <ShieldCheck className="w-3 h-3 shrink-0" />
                             <span>
                               {c.integrityVerified

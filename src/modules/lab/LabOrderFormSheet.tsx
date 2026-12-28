@@ -258,7 +258,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
     Boolean(resolvedMaterial) &&
     Boolean(labTooth.trim()) &&
     Boolean(labDoctor.trim()) &&
-    !labDateOrderInvalid;
+    !labDateOrderInvalid &&
+    !courierPhoneInvalid;
 
   return (
     <>
@@ -292,6 +293,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 <p className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200 text-center">
                   {labDateOrderInvalid
                     ? 'موعد تحویل نمی‌تواند قبل از تاریخ ارسال باشد.'
+                    : courierPhoneInvalid
+                    ? 'شماره تماس پیک معتبر نیست؛ در بخش «پیک و اتصال به درمان» اصلاح کنید.'
                     : 'برای ادامه، فیلدهای ستاره‌دار سفارش لابراتوار را تکمیل کنید.'}
                 </p>
               )}
@@ -370,7 +373,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     <span className="text-[11px] font-black text-pink-900 dark:text-pink-200 truncate">
                       پیشنهاد هوشمند: {latest.patientName} · {latest.title}
                     </span>
-                    <span className="text-[10.5px] font-black text-pink-700 dark:text-pink-300 shrink-0">انتخاب سریع</span>
+                    <span className="text-[11px] font-black text-pink-700 dark:text-pink-300 shrink-0">انتخاب سریع</span>
                   </button>
                 );
               })()}
@@ -424,7 +427,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                           className="w-full min-h-[40px] px-3 py-2 text-right hover:bg-pink-50 dark:hover:bg-pink-950/30 flex items-center justify-between gap-2 text-xs"
                         >
                           <span className="font-black text-slate-900 dark:text-slate-100">{rp.fullName}</span>
-                          <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 tabular-nums">
+                          <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 tabular-nums">
                             {toPersianDigits(rp.fileNumber)}
                           </span>
                         </button>
@@ -614,17 +617,22 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               </div>
 
               {workTypeChoice === CUSTOM_OTHER_VALUE && (
-                <input
-                  type="text"
-                  required
-                  value={customWorkType}
-                  onChange={(e) => {
-                    setCustomWorkType(e.target.value);
-                    setLabPipelineId(inferPipelineId(labType, e.target.value));
-                  }}
-                  placeholder="نام نوع کار *"
-                  className="w-full min-h-[42px] rounded-2xl border border-pink-300 dark:border-pink-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2 text-xs font-bold"
-                />
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    نام نوع کار دلخواه <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customWorkType}
+                    onChange={(e) => {
+                      setCustomWorkType(e.target.value);
+                      setLabPipelineId(inferPipelineId(labType, e.target.value));
+                    }}
+                    placeholder="مثلاً: لمینت سرامیکی E-max"
+                    className="w-full min-h-[42px] rounded-2xl border border-pink-300 dark:border-pink-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3.5 py-2 text-xs font-bold"
+                  />
+                </div>
               )}
 
               {/* Material + Doctor */}
@@ -665,14 +673,19 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               </div>
 
               {materialChoice === CUSTOM_OTHER_VALUE && (
-                <input
-                  type="text"
-                  required
-                  value={customMaterial}
-                  onChange={(e) => setCustomMaterial(e.target.value)}
-                  placeholder="نام متریال *"
-                  className="w-full min-h-[42px] rounded-2xl border border-pink-300 dark:border-pink-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold"
-                />
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                    نام متریال دلخواه <span className="text-rose-600 dark:text-rose-400">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customMaterial}
+                    onChange={(e) => setCustomMaterial(e.target.value)}
+                    placeholder="مثلاً: زیرکونیا مولتی‌لیر"
+                    className="w-full min-h-[42px] rounded-2xl border border-pink-300 dark:border-pink-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold"
+                  />
+                </div>
               )}
 
               {/* Palmer Tooth Picker + Quick Auto-Filled Treated Teeth */}
@@ -682,7 +695,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 </label>
                 {patTreatmentsForLab.length > 0 && (
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                    <span className="text-[10px] font-black text-pink-700 dark:text-pink-300 shrink-0">
+                    <span className="text-[11px] font-black text-pink-700 dark:text-pink-300 shrink-0">
                       دندان‌های درمان‌شده:
                     </span>
                     {patTreatmentsForLab.slice(0, 6).map((t) => (
@@ -694,7 +707,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                           setLabLinkedTreatmentId(t.id);
                           if (t.doctorName) setLabDoctor(t.doctorName);
                         }}
-                        className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[10px] font-black transition ${
+                        className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[11px] font-black transition ${
                           labTooth === t.toothPalmer
                             ? 'bg-pink-600 text-white border-pink-600'
                             : 'bg-pink-50 dark:bg-pink-950/40 text-pink-800 dark:text-pink-200 border-pink-200 dark:border-pink-800/70 hover:bg-pink-100 dark:hover:bg-pink-900/50'
@@ -808,15 +821,23 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               <SheetDrillRow
                 label="پیک و اتصال به درمان"
                 value={
-                  labCourierName
+                  courierPhoneInvalid
+                    ? 'شماره پیک نامعتبر'
+                    : labCourierName
                     ? labCourierName
                     : labLinkedTreatmentId
                     ? 'متصل ✓'
                     : 'تنظیم'
                 }
-                valueTone={labCourierName || labLinkedTreatmentId ? 'amber' : 'slate'}
+                valueTone={
+                  courierPhoneInvalid
+                    ? 'rose'
+                    : labCourierName || labLinkedTreatmentId
+                    ? 'amber'
+                    : 'slate'
+                }
                 icon={<Truck className="w-4 h-4" />}
-                iconBgClass="bg-amber-50 text-amber-600"
+                iconBgClass="bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-300"
                 onClick={() => setLabSubSheet('courier_link')}
               />
               <SheetDrillRow
@@ -839,7 +860,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     labPatientSnapshot?.fullName ||
                     'بیمار'}
                 </span>
-                <span className="px-2 py-0.5 rounded-lg bg-pink-100 dark:bg-pink-950/60 text-pink-800 dark:text-pink-200 text-[10.5px] font-black dir-ltr">
+                <span className="px-2 py-0.5 rounded-lg bg-pink-100 dark:bg-pink-950/60 text-pink-800 dark:text-pink-200 text-[11px] font-black dir-ltr">
                   {pendingTrackingCode}
                 </span>
               </div>
@@ -1014,13 +1035,15 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">موبایل پیک</label>
               <input
                 type="tel"
+                inputMode="tel"
+                dir={labCourierPhone ? 'ltr' : 'rtl'}
                 value={labCourierPhone}
                 onChange={(e) => setLabCourierPhone(e.target.value)}
-                placeholder="۰۹..."
+                placeholder="۰۹۱۲۱۲۳۴۵۶۷"
                 aria-invalid={courierPhoneInvalid}
-                className={`w-full min-h-[42px] rounded-2xl border bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs tabular-nums ${
+                className={`w-full min-h-[42px] rounded-2xl border bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-xs text-right tabular-nums ${
                   courierPhoneInvalid
-                    ? 'border-amber-400 dark:border-amber-600'
+                    ? 'border-rose-400 dark:border-rose-600'
                     : 'border-slate-200 dark:border-slate-700'
                 }`}
               />
@@ -1028,7 +1051,10 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
           </div>
 
           {courierPhoneInvalid && (
-            <p className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200">
+            <p
+              role="alert"
+              className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 px-3 py-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-200"
+            >
               شماره تماس پیک معتبر نیست (مثال: ۰۹۱۲۱۲۳۴۵۶۷ یا شماره ثابت با پیش‌شماره).
             </p>
           )}

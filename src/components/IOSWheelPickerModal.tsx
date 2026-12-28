@@ -173,17 +173,17 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 36, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className="relative z-10 w-full max-w-md rounded-[28px] bg-white shadow-[0_24px_60px_rgba(15,23,42,0.34)] border border-slate-200/80 overflow-hidden"
+            className="relative z-10 w-full max-w-md rounded-[28px] bg-white dark:bg-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.34)] border border-slate-200/80 dark:border-slate-700/80 overflow-hidden"
           >
             {/* Header */}
-            <div className="px-4 pt-3 pb-2.5 border-b border-slate-100 space-y-2">
-              <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
+            <div className="px-4 pt-3 pb-2.5 border-b border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 dark:bg-slate-700 sm:hidden" />
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-black text-slate-900">{title}</h3>
+                <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">{title}</h3>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-600 flex items-center justify-center"
+                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
                   aria-label="بستن"
                 >
                   <X className="w-4 h-4" />
@@ -198,7 +198,7 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="جستجو..."
-                    className="w-full rounded-2xl bg-slate-100 py-2 pr-8.5 pl-3 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-300"
+                    className="w-full rounded-2xl bg-slate-100 dark:bg-slate-800 py-2 pr-8.5 pl-3 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-slate-600"
                   />
                 </div>
               )}
@@ -217,7 +217,7 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
                         }}
                         style={active ? { backgroundColor: accentHex } : undefined}
                         className={`px-3 py-1 rounded-full text-[11px] font-black whitespace-nowrap shrink-0 transition ${
-                          active ? 'text-white shadow-xs' : 'bg-slate-100 text-slate-600'
+                          active ? 'text-white shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         {cat}
@@ -229,10 +229,10 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
             </div>
 
             {/* 3D Cylindrical Wheel Drum */}
-            <div className="relative bg-gradient-to-b from-slate-100/75 via-white to-slate-100/75 select-none">
+            <div className="relative bg-gradient-to-b from-slate-100/75 via-white to-slate-100/75 dark:from-slate-950/80 dark:via-slate-900 dark:to-slate-950/80 select-none">
               {/* Top & Bottom Fade Masks */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white via-white/80 to-transparent z-10" />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-white via-white/80 to-transparent z-10" />
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-white via-white/80 dark:from-slate-900 dark:via-slate-900/80 to-transparent z-10" />
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-white via-white/80 dark:from-slate-900 dark:via-slate-900/80 to-transparent z-10" />
 
               {/* iPhone Center Selection Highlight Lens */}
               <div
@@ -244,7 +244,7 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
               />
 
               {filteredOptions.length === 0 ? (
-                <div className="h-[240px] flex items-center justify-center text-xs font-bold text-slate-500">
+                <div className="h-[240px] flex items-center justify-center text-xs font-bold text-slate-500 dark:text-slate-400">
                   موردی یافت نشد
                 </div>
               ) : (
@@ -317,14 +317,14 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
                           <span
                             className={`block truncate ${
                               isCenter
-                                ? 'text-sm font-black text-slate-950'
-                                : 'text-xs font-bold text-slate-600'
+                                ? 'text-sm font-black text-slate-950 dark:text-slate-100'
+                                : 'text-xs font-bold text-slate-600 dark:text-slate-400'
                             }`}
                           >
                             {opt.label}
                           </span>
                           {opt.subtitle && isCenter && (
-                            <span className="block text-[11px] font-bold text-slate-500 truncate">
+                            <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
                               {opt.subtitle}
                             </span>
                           )}
@@ -345,11 +345,11 @@ export const IOSWheelPickerModal: React.FC<IOSWheelPickerModalProps> = ({
             </div>
 
             {/* Footer Actions */}
-            <div className="p-3 bg-white border-t border-slate-100 flex items-center gap-2">
+            <div className="p-3 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-black"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black"
               >
                 انصراف
               </button>

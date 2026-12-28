@@ -75,73 +75,73 @@ const ACTION_META: Record<
   appointment: {
     label: 'سند نوبت ویزیت',
     module: 'appointments',
-    badgeCls: 'bg-indigo-50 text-indigo-700 border border-indigo-200/80',
+    badgeCls: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70',
     stripeCls: 'bg-indigo-600',
-    iconBgCls: 'bg-indigo-50 text-indigo-700 border border-indigo-200/70',
+    iconBgCls: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70',
     icon: <Calendar className="w-4 h-4" />,
   },
   financial: {
     label: 'سند مالی / چک',
     module: 'finance',
-    badgeCls: 'bg-emerald-50 text-emerald-700 border border-emerald-200/80',
+    badgeCls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70',
     stripeCls: 'bg-emerald-600',
-    iconBgCls: 'bg-emerald-50 text-emerald-700 border border-emerald-200/70',
+    iconBgCls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/70',
     icon: <CreditCard className="w-4 h-4" />,
   },
   treatment: {
     label: 'سند ثبت درمان',
     module: 'treatments',
-    badgeCls: 'bg-violet-50 text-violet-700 border border-violet-200/80',
+    badgeCls: 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/70',
     stripeCls: 'bg-violet-600',
-    iconBgCls: 'bg-violet-50 text-violet-700 border border-violet-200/70',
+    iconBgCls: 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/70 dark:border-violet-800/70',
     icon: <Stethoscope className="w-4 h-4" />,
   },
   patient: {
     label: 'تشکیل پرونده بیمار',
     module: 'patients',
-    badgeCls: 'bg-teal-50 text-teal-700 border border-teal-200/80',
+    badgeCls: 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/70',
     stripeCls: 'bg-teal-600',
-    iconBgCls: 'bg-teal-50 text-teal-700 border border-teal-200/70',
+    iconBgCls: 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70',
     icon: <UserPlus className="w-4 h-4" />,
   },
   reminder: {
     label: 'یادآوری مطب',
     module: 'reminders',
-    badgeCls: 'bg-amber-50 text-amber-800 border border-amber-200/80',
+    badgeCls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70',
     stripeCls: 'bg-amber-500',
-    iconBgCls: 'bg-amber-50 text-amber-700 border border-amber-200/70',
+    iconBgCls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70',
     icon: <Sparkles className="w-4 h-4" />,
   },
   labOrder: {
     label: 'سفارش لابراتوار',
     module: 'lab',
-    badgeCls: 'bg-pink-50 text-pink-700 border border-pink-200/80',
+    badgeCls: 'bg-pink-50 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300 border border-pink-200/80 dark:border-pink-800/70',
     stripeCls: 'bg-pink-600',
-    iconBgCls: 'bg-pink-50 text-pink-700 border border-pink-200/70',
+    iconBgCls: 'bg-pink-50 dark:bg-pink-950/60 text-pink-700 dark:text-pink-300 border border-pink-200/70 dark:border-pink-800/70',
     icon: <FlaskConical className="w-4 h-4" />,
   },
   implant: {
     label: 'پرونده ایمپلنت',
     module: 'implant',
-    badgeCls: 'bg-cyan-50 text-cyan-700 border border-cyan-200/80',
+    badgeCls: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200/80 dark:border-cyan-800/70',
     stripeCls: 'bg-cyan-600',
-    iconBgCls: 'bg-cyan-50 text-cyan-700 border border-cyan-200/70',
+    iconBgCls: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border border-cyan-200/70 dark:border-cyan-800/70',
     icon: <Sparkles className="w-4 h-4" />,
   },
   inventory: {
     label: 'گردش انبار',
     module: 'inventory',
-    badgeCls: 'bg-orange-50 text-orange-700 border border-orange-200/80',
+    badgeCls: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 border border-orange-200/80 dark:border-orange-800/70',
     stripeCls: 'bg-orange-500',
-    iconBgCls: 'bg-orange-50 text-orange-700 border border-orange-200/70',
+    iconBgCls: 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 border border-orange-200/70 dark:border-orange-800/70',
     icon: <Package className="w-4 h-4" />,
   },
   sms: {
     label: 'پیامک به بیمار',
     module: 'messages',
-    badgeCls: 'bg-sky-50 text-sky-700 border border-sky-200/80',
+    badgeCls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/70',
     stripeCls: 'bg-sky-600',
-    iconBgCls: 'bg-sky-50 text-sky-700 border border-sky-200/70',
+    iconBgCls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/70 dark:border-sky-800/70',
     icon: <MessageSquareText className="w-4 h-4" />,
   },
 };
@@ -660,6 +660,10 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         case 'financial': {
           const pl = proposal.payload;
           if (pl.amount <= 0) throw new Error('مبلغ سند مالی باید بیشتر از صفر باشد.');
+          const isCheck = pl.financialKind === 'check' || pl.financialKind === 'guarantee_check';
+          if (isCheck && pl.sayadiId && !isValidSayadiIdFormat(pl.sayadiId)) {
+            throw new Error('شناسه صیادی باید دقیقاً ۱۶ رقم معتبر باشد.');
+          }
           await upsertFinancial({
             patientId: pl.patientId || '',
             patientName: pl.patientName || 'بیمار مطب',
@@ -751,6 +755,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         }
         case 'labOrder': {
           const pl = proposal.payload;
+          if (!pl.workType?.trim()) throw new Error('نوع کار پروتز برای سفارش لابراتوار الزامی است.');
           await upsertLabOrder({
             patientId: pl.patientId,
             patientName: pl.patientName,
@@ -774,6 +779,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
         }
         case 'implant': {
           const pl = proposal.payload;
+          if (!pl.brand?.trim()) throw new Error('برند ایمپلنت برای ثبت پرونده الزامی است.');
           const osseoDays = (pl.osseoMonths || 3) * 30;
           const surgKey = pl.surgeryDateKey || today;
           await upsertImplant({
@@ -1284,6 +1290,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                       type="text"
                       inputMode="numeric"
                       maxLength={16}
+                      aria-invalid={Boolean(p.sayadiId && !isValidSayadiIdFormat(p.sayadiId)) || undefined}
                       value={p.sayadiId ? toPersianDigits(normalizeSayadiId(p.sayadiId)) : ''}
                       onChange={(e) => {
                         const clean = normalizeSayadiId(e.target.value);
@@ -1302,6 +1309,11 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
                           : 'border-slate-200 dark:border-slate-700'
                       }`}
                     />
+                    {p.sayadiId && !isValidSayadiIdFormat(p.sayadiId) && (
+                      <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-0.5">
+                        شناسه صیادی باید دقیقاً ۱۶ رقم باشد.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">نام بانک</label>
@@ -1328,20 +1340,26 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           return (
             <div className="space-y-2 text-xs">
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={p.title}
-                  onChange={(e) =>
-                    updateProposalInTurns(proposal.id, (prev) => ({
-                      ...prev,
-                      payload: { ...(prev as AiTreatmentProposal).payload, title: e.target.value },
-                    }) as AiActionProposal)
-                  }
-                  placeholder="عنوان درمان"
-                  className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
-                />
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                    عنوان درمان <span className="text-rose-500 font-black">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={p.title}
+                    onChange={(e) =>
+                      updateProposalInTurns(proposal.id, (prev) => ({
+                        ...prev,
+                        payload: { ...(prev as AiTreatmentProposal).payload, title: e.target.value },
+                      }) as AiActionProposal)
+                    }
+                    placeholder="عنوان درمان"
+                    className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
+                  />
+                </div>
                 <JalaliDatePicker
                   modal
+                  label="تاریخ درمان"
                   value={p.dateKey}
                   onChange={(v) =>
                     updateProposalInTurns(proposal.id, (prev) => ({
@@ -1390,32 +1408,52 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
 
         {proposal.kind === 'patient' && (() => {
           const p = (proposal as AiPatientProposal).payload;
+          const phoneInvalid = Boolean(p.phone.trim()) && !isValidIranMobile(p.phone);
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <input
-                type="text"
-                value={p.fullName}
-                onChange={(e) =>
-                  updateProposalInTurns(proposal.id, (prev) => ({
-                    ...prev,
-                    payload: { ...(prev as AiPatientProposal).payload, fullName: e.target.value },
-                  }) as AiActionProposal)
-                }
-                placeholder="نام و نام خانوادگی *"
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 font-bold"
-              />
-              <input
-                type="tel"
-                value={p.phone}
-                onChange={(e) =>
-                  updateProposalInTurns(proposal.id, (prev) => ({
-                    ...prev,
-                    payload: { ...(prev as AiPatientProposal).payload, phone: e.target.value },
-                  }) as AiActionProposal)
-                }
-                placeholder="شماره موبایل * (۰۹۱۲...)"
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 font-bold dir-ltr tabular-nums"
-              />
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                  نام و نام خانوادگی <span className="text-rose-500 font-black">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={p.fullName}
+                  onChange={(e) =>
+                    updateProposalInTurns(proposal.id, (prev) => ({
+                      ...prev,
+                      payload: { ...(prev as AiPatientProposal).payload, fullName: e.target.value },
+                    }) as AiActionProposal)
+                  }
+                  placeholder="نام و نام خانوادگی"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                  شماره موبایل <span className="text-rose-500 font-black">*</span>
+                </label>
+                <input
+                  type="tel"
+                  inputMode="tel"
+                  aria-invalid={phoneInvalid || undefined}
+                  value={p.phone}
+                  onChange={(e) =>
+                    updateProposalInTurns(proposal.id, (prev) => ({
+                      ...prev,
+                      payload: { ...(prev as AiPatientProposal).payload, phone: e.target.value },
+                    }) as AiActionProposal)
+                  }
+                  placeholder="۰۹۱۲..."
+                  className={`w-full min-h-[38px] rounded-xl border bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 font-bold dir-ltr tabular-nums ${
+                    phoneInvalid ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                  }`}
+                />
+                {phoneInvalid && (
+                  <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-0.5">
+                    شماره موبایل معتبر (۱۱ رقم با ۰۹) وارد کنید.
+                  </p>
+                )}
+              </div>
             </div>
           );
         })()}
@@ -1467,30 +1505,38 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           const p = (proposal as AiLabOrderProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <input
-                type="text"
-                value={p.workType}
-                onChange={(e) =>
-                  updateProposalInTurns(proposal.id, (prev) => ({
-                    ...prev,
-                    payload: { ...(prev as AiLabOrderProposal).payload, workType: e.target.value },
-                  }) as AiActionProposal)
-                }
-                placeholder="نوع پروتز"
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
-              />
-              <input
-                type="text"
-                value={p.labName}
-                onChange={(e) =>
-                  updateProposalInTurns(proposal.id, (prev) => ({
-                    ...prev,
-                    payload: { ...(prev as AiLabOrderProposal).payload, labName: e.target.value },
-                  }) as AiActionProposal)
-                }
-                placeholder="نام لابراتوار"
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
-              />
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                  نوع پروتز <span className="text-rose-500 font-black">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={p.workType}
+                  onChange={(e) =>
+                    updateProposalInTurns(proposal.id, (prev) => ({
+                      ...prev,
+                      payload: { ...(prev as AiLabOrderProposal).payload, workType: e.target.value },
+                    }) as AiActionProposal)
+                  }
+                  placeholder="نوع پروتز"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">نام لابراتوار</label>
+                <input
+                  type="text"
+                  value={p.labName}
+                  onChange={(e) =>
+                    updateProposalInTurns(proposal.id, (prev) => ({
+                      ...prev,
+                      payload: { ...(prev as AiLabOrderProposal).payload, labName: e.target.value },
+                    }) as AiActionProposal)
+                  }
+                  placeholder="نام لابراتوار"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
+                />
+              </div>
               <JalaliDatePicker
                 modal
                 label="تاریخ تحویل"
@@ -1520,18 +1566,23 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
           const p = (proposal as AiImplantProposal).payload;
           return (
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <input
-                type="text"
-                value={p.brand}
-                onChange={(e) =>
-                  updateProposalInTurns(proposal.id, (prev) => ({
-                    ...prev,
-                    payload: { ...(prev as AiImplantProposal).payload, brand: e.target.value },
-                  }) as AiActionProposal)
-                }
-                placeholder="برند ایمپلنت"
-                className="min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
-              />
+              <div>
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
+                  برند ایمپلنت <span className="text-rose-500 font-black">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={p.brand}
+                  onChange={(e) =>
+                    updateProposalInTurns(proposal.id, (prev) => ({
+                      ...prev,
+                      payload: { ...(prev as AiImplantProposal).payload, brand: e.target.value },
+                    }) as AiActionProposal)
+                  }
+                  placeholder="برند ایمپلنت"
+                  className="w-full min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 font-bold"
+                />
+              </div>
               <JalaliDatePicker
                 modal
                 label="تاریخ جراحی"
@@ -1891,7 +1942,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             {autoSendVoice ? 'ارسال خودکار ویس به پیش‌نمایش: روشن' : 'ویس فقط تبدیل به متن'}
           </button>
           {recording && (
-            <span className="text-[11px] font-black text-rose-600 dark:text-rose-400 animate-pulse">
+            <span className="text-[11px] font-black text-rose-600 dark:text-rose-400">
               در حال گوش دادن... برای پایان بزنید
             </span>
           )}
@@ -1909,7 +1960,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             onClick={() => void toggleVoiceRecording()}
             className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition ${
               recording
-                ? 'bg-rose-600 text-white animate-pulse'
+                ? 'bg-rose-600 text-white ring-2 ring-rose-300 dark:ring-rose-500/50'
                 : transcribing
                 ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
                 : 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border border-violet-200/80 dark:border-violet-800/70 hover:bg-violet-100 dark:hover:bg-violet-900/60'

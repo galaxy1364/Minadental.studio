@@ -132,7 +132,12 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
       </div>
 
       <div className="space-y-2">
-        {filteredImplants.map((im) => {
+        {filteredImplants.length === 0 ? (
+          <div className="rounded-[20px] bg-white/95 dark:bg-slate-900/95 border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+            هیچ پرونده ایمپلنتی با فیلتر فعلی یافت نشد.
+          </div>
+        ) : (
+        filteredImplants.map((im) => {
           const econ = computeImplantCaseEconomics(im, doctorShareRules);
           const curStep = IMPLANT_STEPS.find((s) => s.id === im.stage) ?? IMPLANT_STEPS[0];
           const unitCount = 1 + (im.extraUnits?.length || 0);
@@ -284,7 +289,8 @@ export const ImplantPaymentsTab: React.FC<ImplantPaymentsTabProps> = ({
               </div>
             </MinaCard>
           );
-        })}
+        })
+        )}
       </div>
 
       {/* Focused Popup Editor for Session Payment (no confusing inline expansion) */}
@@ -527,7 +533,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
             <span className="text-xs font-black text-indigo-950 dark:text-indigo-200">
               موجودی لحظه‌ای فیکسچرها (برند و سایز)
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 text-[10.5px] font-black tabular-nums">
+            <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 text-[11px] font-black tabular-nums">
               کل مانده: {toPersianDigits(implantStockByBrand.reduce((s, g) => s + g.totalQty, 0))} عدد
             </span>
           </div>
@@ -542,7 +548,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     {g.brand}
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums shrink-0 ${
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-black tabular-nums shrink-0 ${
                       g.lowStock
                         ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-200'
                         : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
@@ -555,7 +561,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   {g.sizes.map((sz) => (
                     <span
                       key={sz.size}
-                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border tabular-nums ${
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border tabular-nums ${
                         sz.low
                           ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-200 dark:border-amber-400/30 text-amber-800 dark:text-amber-200'
                           : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -572,7 +578,12 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
       )}
 
       <div className="space-y-2">
-        {filteredImplants.map((im) => {
+        {filteredImplants.length === 0 ? (
+          <div className="rounded-[20px] bg-white/95 dark:bg-slate-900/95 border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+            هیچ پرونده ایمپلنتی با فیلتر فعلی یافت نشد.
+          </div>
+        ) : (
+        filteredImplants.map((im) => {
           const unitCount = 1 + (im.extraUnits?.length || 0);
           return (
             <MinaCard
@@ -657,7 +668,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     {im.extraUnits.map((ex) => (
                       <div
                         key={ex.id}
-                        className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2 py-1.5 flex items-center justify-between gap-2 text-[10.5px]"
+                        className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 px-2 py-1.5 flex items-center justify-between gap-2 text-[11px]"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <PalmerBadge code={ex.toothPalmer} accentHex="#0891B2" size="xs" />
@@ -666,7 +677,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                               {ex.brand || im.brand}
                             </span>
                             {(ex.doctorName || ex.surgeryDateKey) && (
-                              <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
+                              <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">
                                 {[ex.doctorName, ex.surgeryDateKey ? formatJalaliDisplay(ex.surgeryDateKey) : '']
                                   .filter(Boolean)
                                   .join(' · ')}
@@ -684,7 +695,8 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
               </div>
             </MinaCard>
           );
-        })}
+        })
+        )}
       </div>
 
       <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-3.5 space-y-2.5">
@@ -749,7 +761,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="font-black text-slate-900 dark:text-slate-100 dir-ltr truncate">{b.brand}</span>
                     {isCustom && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 text-[10px] font-black shrink-0">
+                      <span className="px-1.5 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-500/20 text-indigo-800 dark:text-indigo-200 text-[11px] font-black shrink-0">
                         تنظیم‌شده
                       </span>
                     )}
@@ -757,7 +769,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     {invMatch && (
                       <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                        className={`px-1.5 py-0.5 rounded-full text-[11px] font-black tabular-nums ${
                           invMatch.quantity <= invMatch.minQuantity
                             ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-200'
                             : 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-200'
@@ -770,7 +782,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                       <button
                         type="button"
                         onClick={handleEditBrandPrice}
-                        className="min-h-[36px] px-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-400/30 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-black flex items-center gap-1"
+                        className="min-h-[36px] px-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-200 dark:border-indigo-400/30 text-indigo-700 dark:text-indigo-300 text-[11px] font-black flex items-center gap-1"
                       >
                         <Edit3 className="w-3 h-3" />
                         <span>قیمت</span>
@@ -780,14 +792,14 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                       <button
                         type="button"
                         onClick={() => onQuickCreatePreset(b.brand)}
-                        className="min-h-[36px] px-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[10.5px] font-black"
+                        className="min-h-[36px] px-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-black"
                       >
                         + ثبت
                       </button>
                     )}
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-700 text-[10.5px] tabular-nums">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-700 text-[11px] tabular-nums">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-500 dark:text-slate-400">پکیج بیمار</span>
                     <span className="font-black text-cyan-700 dark:text-cyan-300">
@@ -848,7 +860,7 @@ export const ImplantBarcodesTab: React.FC<ImplantBarcodesTabProps> = ({
                     <span className="block text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                       {adj.shortTitle}
                     </span>
-                    <span className="block text-[10.5px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                       {adj.unit}
                       {isOverridden ? ' · تنظیم‌شده' : ''}
                     </span>
@@ -1011,7 +1023,12 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
       </div>
 
       <div className="space-y-2">
-        {filteredImplants.map((im) => {
+        {filteredImplants.length === 0 ? (
+          <div className="rounded-[20px] bg-white/95 dark:bg-slate-900/95 border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+            هیچ پرونده ایمپلنتی با فیلتر فعلی یافت نشد.
+          </div>
+        ) : (
+        filteredImplants.map((im) => {
           const econ = computeImplantCaseEconomics(im, doctorShareRules);
           const perDocList = Object.values(econ.perDoctor);
           const unitCount = 1 + (im.extraUnits?.length || 0);
@@ -1093,12 +1110,12 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
                           سهم: {shortToman(d.doctorShare)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
                         <span>کارکرد انجام‌شده</span>
                         <span>{shortToman(d.grossRevenue)}</span>
                       </div>
                       {d.labDeduction > 0 && (
-                        <div className="flex items-center justify-between text-[10.5px] font-bold text-pink-600 dark:text-pink-300">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-pink-600 dark:text-pink-300">
                           <span>کسر لابراتوار</span>
                           <span>{shortToman(d.labDeduction)}</span>
                         </div>
@@ -1109,7 +1126,8 @@ export const ImplantSharesTab: React.FC<ImplantSharesTabProps> = ({
               </div>
             </MinaCard>
           );
-        })}
+        })
+        )}
       </div>
     </div>
   );

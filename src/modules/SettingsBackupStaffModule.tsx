@@ -688,14 +688,21 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [stMonthlySalary, setStMonthlySalary] = useState(0);
   const [stPerms, setStPerms] = useState<StaffPermission[]>([]);
 
-  // Backup Label
+  // Backup Label & Optional Drive AES-256 Encryption Passphrase
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
+  const [driveEncPassphrase, setDriveEncPassphrase] = useState('');
+  const [driveRestorePrompt, setDriveRestorePrompt] = useState<{ fileId: string; fileName: string } | null>(null);
+  const [driveRestorePass, setDriveRestorePass] = useState('');
+  const [driveRestoreError, setDriveRestoreError] = useState('');
+  const [driveRestoreBusy, setDriveRestoreBusy] = useState(false);
+  const [creatingBackupBusy, setCreatingBackupBusy] = useState(false);
   const [serverAutoBackupBusy, setServerAutoBackupBusy] = useState(false);
   const [samplePrintSlip, setSamplePrintSlip] = useState<PrintSlipData | null>(null);
 
   // Admin Staff Password Assignment Sheet
   const [passTargetStaff, setPassTargetStaff] = useState<StaffMember | null>(null);
   const [passDraft, setPassDraft] = useState('');
+  const [passError, setPassError] = useState('');
   const [passSaving, setPassSaving] = useState(false);
 
   const chips: ModuleChip[] = [
@@ -723,6 +730,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const openNewStaffSheet = () => {
     setEditingStaffId(undefined);
+    setStaffFormError('');
     setStName('');
     setStEmail('');
     setStPhone('');
@@ -737,6 +745,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const openEditStaffSheet = (m: StaffMember) => {
     setEditingStaffId(m.id);
+    setStaffFormError('');
     setStName(m.name);
     setStEmail(m.email);
     setStPhone(m.phone);
@@ -751,6 +760,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const openNewServiceSheet = () => {
     setEditingServiceId(undefined);
+    setServiceFormError('');
     setSrvCat('');
     setSrvTitle('');
     setSrvPrice(0);
@@ -760,6 +770,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
   const openEditServiceSheet = (s: (typeof services)[number]) => {
     setEditingServiceId(s.id);
+    setServiceFormError('');
     setSrvCat(s.category);
     setSrvTitle(s.title);
     setSrvPrice(s.price);
@@ -773,6 +784,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const confirmActionLockRef = useRef(false);
   const passSaveLockRef = useRef(false);
   const archiveRestoreLockRef = useRef(false);
+  const backupCreateLockRef = useRef(false);
   const settingsActionLockRef = useRef(false);
   const runSettingsAction = async (
     action: () => Promise<unknown>,
@@ -1237,18 +1249,26 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           {staffSubTab === 'salary' && (
             <div className="space-y-2.5">
               <div className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-500">جمع حقوق ماهانه پرسنل</span>
-                <span className="text-base font-black text-indigo-600 tabular-nums">
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">جمع حقوق ماهانه پرسنل</span>
+                <span className="text-base font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
                   {formatToman(staff.reduce((s, m) => s + (m.monthlySalary ?? 0), 0))}
                 </span>
               </div>
-              {filteredStaff.map((m, idx) => {
+              {filteredStaff.length === 0 ? (
+                <div
+                  role="status"
+                  className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-5 text-center text-xs font-bold text-slate-500 dark:text-slate-400"
+                >
+                  پرسنلی مطابق این جستجو یافت نشد.
+                </div>
+              ) : (
+              filteredStaff.map((m, idx) => {
                 const roleMeta = ROLE_LABELS_FA[m.role] ?? ROLE_LABELS_FA.assistant;
                 const avatarCls = AVATAR_PALETTE[idx % AVATAR_PALETTE.length];
                 return (
                   <div
                     key={m.id}
-                    className="rounded-[22px] bg-white/95 border border-slate-200/80 p-3.5 flex flex-wrap items-center justify-between gap-2.5"
+                    className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 p-3.5 flex flex-wrap items-center justify-between gap-2.5"
                   >
                     <div className="flex items-center gap-2.5">
                       <div
@@ -1257,7 +1277,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         {m.name.trim().slice(0, 1)}
                       </div>
                       <div>
-                        <h4 className="text-sm font-black text-slate-900">{m.name}</h4>
+                        <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">{m.name}</h4>
                         <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-black ${roleMeta.badge}`}>
                           {roleMeta.label}
                         </span>
@@ -1266,6 +1286,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     {canManageStaffAndBackup ? (
                       <div className="w-44">
                         <TomanAmountInput
+                          label="حقوق ماهانه (تومان)"
                           value={salaryDrafts[m.id] ?? m.monthlySalary ?? 0}
                           onChange={(val) => setSalaryDrafts((prev) => ({ ...prev, [m.id]: val }))}
                           onBlur={(val) => {
@@ -1286,17 +1307,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                             }
                           }}
                           placeholder="حقوق ماهانه"
-                          inputClassName="rounded-xl py-2 text-xs bg-slate-50"
+                          inputClassName="rounded-xl py-2 text-xs bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700"
                         />
                       </div>
                     ) : (
-                      <span className="text-sm font-black text-slate-900 tabular-nums">
+                      <span className="text-sm font-black text-slate-900 dark:text-slate-100 tabular-nums">
                         {formatToman(m.monthlySalary ?? 0)}
                       </span>
                     )}
                   </div>
                 );
-              })}
+              })
+              )}
             </div>
           )}
 
@@ -2095,6 +2117,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
+                aria-label="عنوان نقطه بازیابی پشتیبان"
                 value={backupLabel}
                 onChange={(e) => setBackupLabel(e.target.value)}
                 placeholder="عنوان نقطه بازیابی..."
@@ -2102,14 +2125,28 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               />
               <button
                 type="button"
+                disabled={creatingBackupBusy}
                 onClick={async () => {
-                  triggerHaptic('success');
-                  await createBackup(backupLabel);
-                  setFeedback('پشتیبان در حافظه دستگاه و سرور ثبت شد.');
+                  if (backupCreateLockRef.current) return;
+                  backupCreateLockRef.current = true;
+                  setCreatingBackupBusy(true);
+                  try {
+                    await createBackup(backupLabel.trim() || 'پشتیبان دستی مطب');
+                    triggerHaptic('success');
+                    setFeedback('پشتیبان در حافظه دستگاه و سرور ثبت شد.');
+                  } catch (err) {
+                    if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                      setErrorFeedback('ثبت پشتیبان فوری تکمیل نشد. لطفاً دوباره تلاش کنید.');
+                    }
+                  } finally {
+                    backupCreateLockRef.current = false;
+                    setCreatingBackupBusy(false);
+                  }
                 }}
-                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-xs font-black"
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-black inline-flex items-center justify-center gap-1.5"
               >
-                پشتیبان فوری (سرور و دستگاه)
+                {creatingBackupBusy && <Loader2 className="w-4 h-4 animate-spin" />}
+                {creatingBackupBusy ? 'در حال ثبت پشتیبان...' : 'پشتیبان فوری (سرور و دستگاه)'}
               </button>
               {isAdminUser && (
                 <button
@@ -2150,24 +2187,45 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                 </button>
               )}
               {driveConnected && (
-                <button
-                  type="button"
-                  disabled={driveBusy}
-                  onClick={async () => {
-                    try {
-                      triggerHaptic('medium');
-                      await backupToGoogleDrive(backupLabel);
-                      triggerHaptic('success');
-                      setFeedback('در پوشه MinaDental_Backups گوگل درایو ذخیره شد.');
-                    } catch {
-                      setErrorFeedback('دسترسی گوگل درایو منقضی شده است.');
-                    }
-                  }}
-                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
-                >
-                  <FolderSync className="w-4 h-4" />
-                  {driveBusy ? 'در حال آپلود...' : 'گوگل درایو'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={driveEncPassphrase}
+                    onChange={(e) => setDriveEncPassphrase(e.target.value)}
+                    placeholder="رمز رمزنگاری درایو (اختیاری، حداقل ۸ کاراکتر)"
+                    aria-label="رمز رمزنگاری پشتیبان گوگل درایو"
+                    className="min-h-[44px] flex-1 min-w-[200px] px-3 py-2 rounded-2xl bg-sky-50/70 dark:bg-slate-800 border border-sky-200 dark:border-sky-800 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={driveBusy}
+                    onClick={async () => {
+                      try {
+                        triggerHaptic('medium');
+                        await backupToGoogleDrive(backupLabel, driveEncPassphrase || undefined);
+                        triggerHaptic('success');
+                        setFeedback(
+                          driveEncPassphrase.length >= 8
+                            ? 'پشتیبان رمزنگاری‌شده (AES-256) در پوشه MinaDental_Backups گوگل درایو ذخیره شد.'
+                            : 'در پوشه MinaDental_Backups گوگل درایو ذخیره شد.'
+                        );
+                        setDriveEncPassphrase('');
+                      } catch (err) {
+                        const code = err instanceof Error ? err.message : '';
+                        if (code === 'BACKUP_PASSPHRASE_TOO_SHORT') {
+                          setErrorFeedback('رمز رمزنگاری پشتیبان گوگل درایو باید حداقل ۸ کاراکتر باشد.');
+                        } else {
+                          setErrorFeedback('دسترسی گوگل درایو منقضی شده یا آپلود ناموفق بود.');
+                        }
+                      }
+                    }}
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    <FolderSync className="w-4 h-4" />
+                    {driveBusy ? 'در حال آپلود...' : 'گوگل درایو'}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -2303,8 +2361,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                           message: `داده‌های مطب با فایل «${df.name}» جایگزین شود؟`,
                           confirmLabel: 'بازیابی',
                           onConfirm: async () => {
-                            await restoreFromGoogleDriveFile(df.id, df.name);
-                            setFeedback(`اطلاعات از «${df.name}» بازیابی شد.`);
+                            try {
+                              await restoreFromGoogleDriveFile(df.id, df.name);
+                              setFeedback(`اطلاعات از «${df.name}» بازیابی شد.`);
+                            } catch (err) {
+                              if (err instanceof Error && err.message === 'BACKUP_PASSPHRASE_REQUIRED') {
+                                setDriveRestorePass('');
+                                setDriveRestoreError('');
+                                setDriveRestorePrompt({ fileId: df.id, fileName: df.name });
+                                return;
+                              }
+                              throw err;
+                            }
                           },
                         })
                       }
@@ -3169,7 +3237,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                       }}
                       className="w-full min-h-11 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 disabled:opacity-50 transition"
                     >
-                      <Upload className={`w-4 h-4 ${pushingGit ? 'animate-bounce' : ''}`} />
+                      {pushingGit ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                       {pushingGit ? 'در حال ارسال به گیت‌هاب...' : 'ارسال و به‌روزرسانی گیت‌هاب پیجز'}
                     </button>
                   </div>
@@ -3453,6 +3521,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   </div>
                   <input
                     type="checkbox"
+                    aria-label="فعال بودن رزرو آنلاین نوبت بیماران"
                     checked={pb.enabled}
                     onChange={(e) =>
                       void runSettingsAction(
@@ -3460,24 +3529,29 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         'تغییر وضعیت فعال بودن رزرو آنلاین ذخیره نشد.'
                       )
                     }
-                    className="w-4 h-4 rounded"
+                    className="w-5 h-5 rounded shrink-0"
                   />
                 </div>
-                <input
-                  key={pb.clinicHeadline}
-                  type="text"
-                  defaultValue={pb.clinicHeadline}
-                  onBlur={(e) => {
-                    if (e.target.value.trim() !== pb.clinicHeadline) {
-                      void runSettingsAction(
-                        () => updatePublicBookingSettings({ ...pb, clinicHeadline: e.target.value.trim() }),
-                        'ذخیره تیتر صفحه رزرو آنلاین انجام نشد.'
-                      );
-                    }
-                  }}
-                  placeholder="تیتر صفحه رزرو آنلاین..."
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-xs font-bold"
-                />
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                    تیتر صفحه رزرو آنلاین
+                  </label>
+                  <input
+                    key={pb.clinicHeadline}
+                    type="text"
+                    defaultValue={pb.clinicHeadline}
+                    onBlur={(e) => {
+                      if (e.target.value.trim() !== pb.clinicHeadline) {
+                        void runSettingsAction(
+                          () => updatePublicBookingSettings({ ...pb, clinicHeadline: e.target.value.trim() }),
+                          'ذخیره تیتر صفحه رزرو آنلاین انجام نشد.'
+                        );
+                      }
+                    }}
+                    placeholder="تیتر صفحه رزرو آنلاین..."
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-xs font-bold"
+                  />
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div>
                     <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">شروع کار</span>
@@ -3639,6 +3713,17 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       )}
 
       {/* ==================== ADD / EDIT SERVICE SHEET ==================== */}
+      {(() => {
+        const cleanSrvTitle = srvTitle.trim();
+        const srvTitleDup =
+          Boolean(cleanSrvTitle) &&
+          services.some(
+            (x) =>
+              x.id !== editingServiceId &&
+              x.title.trim().toLowerCase() === cleanSrvTitle.toLowerCase()
+          );
+        const canSaveSrv = Boolean(srvCat) && Boolean(cleanSrvTitle) && srvPrice > 0 && !srvTitleDup;
+        return (
       <GlassBottomSheet
         open={serviceModalOpen}
         onClose={() => {
@@ -3646,7 +3731,9 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           setServiceModalOpen(false);
           setEditingServiceId(undefined);
         }}
-        confirmOnClose={Boolean(srvTitle.trim() || srvPrice > 0 || srvLab > 0)}
+        confirmOnClose={Boolean(
+          srvTitle.trim() || srvPrice > 0 || srvLab > 0 || (!editingServiceId && srvCat)
+        )}
         confirmCloseMessage="اطلاعات تعرفه هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
         title={editingServiceId ? 'ویرایش تعرفه درمان' : 'تعرفه جدید'}
         accentHex="#6366F1"
@@ -3693,14 +3780,22 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <input
               type="text"
               required
+              aria-invalid={srvTitleDup || undefined}
               value={srvTitle}
               onChange={(e) => {
                 setSrvTitle(e.target.value);
                 setServiceFormError('');
               }}
               placeholder="نام خدمت درمان..."
-              className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+              className={`w-full min-h-[44px] rounded-2xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-500 ${
+                srvTitleDup ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+              }`}
             />
+            {srvTitleDup && (
+              <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                تعرفه «{cleanSrvTitle}» قبلاً در لیست خدمات ثبت شده است.
+              </p>
+            )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
@@ -3727,17 +3822,25 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               />
             </div>
           </div>
-          {(!srvCat || !srvTitle.trim() || srvPrice <= 0) && (
+          {!canSaveSrv && (
             <p
               role="status"
               className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-3 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200 text-center"
             >
-              برای ذخیره تکمیل کنید: {[!srvCat && 'دسته‌بندی', !srvTitle.trim() && 'نام خدمت', srvPrice <= 0 && 'تعرفه'].filter(Boolean).join(' · ')}
+              برای ذخیره تکمیل یا اصلاح کنید:{' '}
+              {[
+                !srvCat && 'دسته‌بندی',
+                !cleanSrvTitle && 'نام خدمت',
+                srvTitleDup && 'نام خدمت تکراری',
+                srvPrice <= 0 && 'تعرفه',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           )}
           <button
             type="submit"
-            disabled={isSavingService || !srvCat || !srvTitle.trim() || srvPrice <= 0}
+            disabled={isSavingService || !canSaveSrv}
             className="w-full min-h-[44px] py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2"
           >
             {isSavingService && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -3745,8 +3848,29 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           </button>
         </form>
       </GlassBottomSheet>
+        );
+      })()}
 
       {/* ==================== ADD / EDIT STAFF SHEET ==================== */}
+      {(() => {
+        const cleanStEmail = stEmail.trim().toLowerCase();
+        const stEmailInvalid = Boolean(cleanStEmail) && !isValidEmailAddress(cleanStEmail);
+        const stEmailDup =
+          Boolean(cleanStEmail) &&
+          !stEmailInvalid &&
+          staff.some(
+            (x) => x.id !== editingStaffId && x.email.trim().toLowerCase() === cleanStEmail
+          );
+        const stPhoneInvalid = Boolean(stPhone.trim()) && !isValidLandlineOrMobile(stPhone);
+        const canSaveStaff =
+          Boolean(stName.trim()) &&
+          Boolean(cleanStEmail) &&
+          !stEmailInvalid &&
+          !stEmailDup &&
+          !stPhoneInvalid &&
+          Boolean(stRole) &&
+          (stRole !== 'doctor' || Boolean(stShare));
+        return (
       <GlassBottomSheet
         open={staffModalOpen}
         onClose={() => {
@@ -3754,30 +3878,38 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           setStaffModalOpen(false);
           setStaffPermsSheetOpen(false);
         }}
-        confirmOnClose={Boolean(stName.trim() || stEmail.trim() || stPhone.trim())}
+        confirmOnClose={Boolean(
+          stName.trim() || stEmail.trim() || stPhone.trim() || (!editingStaffId && stRole)
+        )}
         confirmCloseMessage="اطلاعات پرسنل هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
         title={editingStaffId ? 'ویرایش پرسنل' : 'پرسنل جدید'}
         accentHex="#6366F1"
         icon={<UserPlus className="w-5 h-5" />}
         footer={
           <div className="space-y-1.5 w-full">
-            {(!stName.trim() || !stEmail.trim() || !stRole || (stRole === 'doctor' && !stShare)) && (
+            {!canSaveStaff && (
               <p
                 role="status"
                 className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-3 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-200 text-center"
               >
-                برای ذخیره تکمیل کنید: {[
+                برای ذخیره تکمیل یا اصلاح کنید:{' '}
+                {[
                   !stName.trim() && 'نام و نام خانوادگی',
-                  !stEmail.trim() && 'ایمیل گوگل',
+                  !cleanStEmail && 'ایمیل گوگل',
+                  stEmailInvalid && 'قالب ایمیل نامعتبر',
+                  stEmailDup && 'ایمیل تکراری',
+                  stPhoneInvalid && 'شماره تماس نامعتبر',
                   !stRole && 'نقش',
                   stRole === 'doctor' && !stShare && 'مدل سهم',
-                ].filter(Boolean).join(' · ')}
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             )}
             <button
               type="submit"
               form="staff-member-form"
-              disabled={isSavingStaff || !stName.trim() || !stEmail.trim() || !stRole || (stRole === 'doctor' && !stShare)}
+              disabled={isSavingStaff || !canSaveStaff}
               className="w-full min-h-[44px] py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-600 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2"
             >
               {isSavingStaff && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -3818,27 +3950,57 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </label>
               <input
                 type="email"
+                inputMode="email"
                 required
+                aria-invalid={stEmailInvalid || stEmailDup || undefined}
                 value={stEmail}
                 onChange={(e) => {
                   setStEmail(e.target.value);
                   setStaffFormError('');
                 }}
                 dir={stEmail ? 'ltr' : 'rtl'}
-                className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm text-right focus:outline-none focus:border-indigo-500"
+                placeholder="name@gmail.com"
+                className={`w-full min-h-[44px] rounded-2xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 py-2.5 text-sm text-right focus:outline-none focus:border-indigo-500 ${
+                  stEmailInvalid || stEmailDup
+                    ? 'border-rose-400 dark:border-rose-500'
+                    : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
+              {stEmailInvalid && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  قالب ایمیل واردشده معتبر نیست.
+                </p>
+              )}
+              {stEmailDup && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  این ایمیل قبلاً برای پرسنل دیگری ثبت شده است.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">موبایل</label>
               <input
                 type="tel"
+                inputMode="tel"
+                dir={stPhone ? 'ltr' : 'rtl'}
+                aria-invalid={stPhoneInvalid || undefined}
+                placeholder="۰۹۱۲..."
                 value={stPhone}
                 onChange={(e) => {
                   setStPhone(e.target.value);
                   setStaffFormError('');
                 }}
-                className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm tabular-nums focus:outline-none focus:border-indigo-500"
+                className={`w-full min-h-[44px] rounded-2xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 py-2.5 text-sm text-right tabular-nums focus:outline-none focus:border-indigo-500 ${
+                  stPhoneInvalid
+                    ? 'border-rose-400 dark:border-rose-500'
+                    : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
+              {stPhoneInvalid && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  شماره تماس معتبر (موبایل ۱۱ رقمی یا تلفن ثابت) وارد کنید.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -3936,6 +4098,8 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           />
         </form>
       </GlassBottomSheet>
+        );
+      })()}
 
       {/* STACKED SUB-SHEET: STAFF PERMISSIONS (LEVEL 1) */}
       <GlassBottomSheet
@@ -4042,12 +4206,102 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           </div>
         </div>
       )}
+      {/* Encrypted Google Drive Backup Passphrase Dialog (Zero window.prompt) */}
+      {driveRestorePrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="رمزگشایی فایل پشتیبان گوگل درایو"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-base font-black text-slate-900 dark:text-slate-100">
+                رمزگشایی پشتیبان رمزنگاری‌شده
+              </h4>
+              <button
+                type="button"
+                aria-label="بستن"
+                onClick={() => {
+                  setDriveRestorePrompt(null);
+                  setDriveRestorePass('');
+                  setDriveRestoreError('');
+                }}
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              فایل «{driveRestorePrompt.fileName}» با AES-256 رمزنگاری شده است. برای بازیابی، رمز انتخاب‌شده هنگام پشتیبان‌گیری را وارد کنید.
+            </p>
+            <input
+              type="password"
+              autoComplete="off"
+              value={driveRestorePass}
+              onChange={(e) => setDriveRestorePass(e.target.value)}
+              placeholder="رمز پشتیبان گوگل درایو"
+              aria-label="رمز پشتیبان گوگل درایو"
+              className="w-full min-h-[44px] px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-xs font-bold text-slate-900 dark:text-slate-100"
+            />
+            {driveRestoreError && (
+              <p className="text-xs font-bold text-rose-600 dark:text-rose-400">{driveRestoreError}</p>
+            )}
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={driveRestoreBusy || !driveRestorePass}
+                onClick={async () => {
+                  setDriveRestoreBusy(true);
+                  setDriveRestoreError('');
+                  try {
+                    await restoreFromGoogleDriveFile(
+                      driveRestorePrompt.fileId,
+                      driveRestorePrompt.fileName,
+                      driveRestorePass
+                    );
+                    const restoredName = driveRestorePrompt.fileName;
+                    setDriveRestorePrompt(null);
+                    setDriveRestorePass('');
+                    setFeedback(`اطلاعات از «${restoredName}» بازیابی شد.`);
+                  } catch (err) {
+                    if (err instanceof Error && err.message === 'CANCELLED') {
+                      setDriveRestorePrompt(null);
+                      setDriveRestorePass('');
+                    } else {
+                      setDriveRestoreError('رمز عبور نادرست است یا فایل پشتیبان قابل رمزگشایی نیست.');
+                    }
+                  } finally {
+                    setDriveRestoreBusy(false);
+                  }
+                }}
+                className="flex-1 min-h-[44px] py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold disabled:opacity-60"
+              >
+                {driveRestoreBusy ? 'در حال رمزگشایی...' : 'رمزگشایی و بازیابی'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDriveRestorePrompt(null);
+                  setDriveRestorePass('');
+                  setDriveRestoreError('');
+                }}
+                className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700"
+              >
+                انصراف
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Admin Staff Login Password Assignment Sheet */}
       <GlassBottomSheet
         open={Boolean(passTargetStaff)}
+        confirmOnClose={Boolean(passTargetStaff && passDraft.trim())}
         onClose={() => {
           setPassTargetStaff(null);
           setPassDraft('');
+          setPassError('');
         }}
         title={`رمز ورود اختصاصی · ${passTargetStaff?.name || ''}`}
         accentHex="#7C3AED"
@@ -4059,6 +4313,15 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             {passTargetStaff?.phone ? ` یا شماره ${toPersianDigits(passTargetStaff.phone)}` : ''} و این رمز عبور،
             بدون نیاز به گوگل وارد مطب شود و فقط به بخش‌های مجاز خودش دسترسی داشته باشد.
           </div>
+          {passError && (
+            <div
+              role="alert"
+              aria-live="assertive"
+              className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-xs font-black text-rose-700 dark:text-rose-200"
+            >
+              {passError}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-black text-slate-700 dark:text-slate-300 mb-1">
               رمز عبور جدید (حداقل ۶ کاراکتر) <span className="text-rose-500 font-black">*</span>
@@ -4066,7 +4329,40 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             <input
               type="password"
               value={passDraft}
-              onChange={(e) => setPassDraft(e.target.value)}
+              onChange={(e) => {
+                setPassDraft(e.target.value);
+                if (passError) setPassError('');
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && passDraft.trim().length >= 6 && passTargetStaff && !passSaveLockRef.current) {
+                  e.preventDefault();
+                  passSaveLockRef.current = true;
+                  setPassSaving(true);
+                  setPassError('');
+                  void setStaffMemberPassword(passTargetStaff.id, passDraft.trim())
+                    .then((res) => {
+                      if (res.ok) {
+                        triggerHaptic('success');
+                        setFeedback(`رمز ورود اختصاصی برای ${passTargetStaff.name} ثبت شد ✓`);
+                        setPassTargetStaff(null);
+                        setPassDraft('');
+                      } else {
+                        const msg = res.error || 'خطا در ثبت رمز ورود';
+                        setPassError(msg);
+                        setErrorFeedback(msg);
+                      }
+                    })
+                    .catch(() => {
+                      const msg = 'ثبت رمز ورود پرسنل تکمیل نشد. لطفاً دوباره تلاش کنید.';
+                      setPassError(msg);
+                      setErrorFeedback(msg);
+                    })
+                    .finally(() => {
+                      passSaveLockRef.current = false;
+                      setPassSaving(false);
+                    });
+                }
+              }}
               dir={passDraft ? 'ltr' : 'rtl'}
               placeholder="مثلاً Mina@2026"
               className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3.5 py-2.5 text-sm font-bold text-right focus:outline-none focus:border-violet-500"
@@ -4087,6 +4383,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               if (!passTargetStaff || passSaveLockRef.current) return;
               passSaveLockRef.current = true;
               setPassSaving(true);
+              setPassError('');
               try {
                 const res = await setStaffMemberPassword(passTargetStaff.id, passDraft.trim());
                 if (res.ok) {
@@ -4095,17 +4392,22 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   setPassTargetStaff(null);
                   setPassDraft('');
                 } else {
-                  setErrorFeedback(res.error || 'خطا در ثبت رمز ورود');
+                  const msg = res.error || 'خطا در ثبت رمز ورود';
+                  setPassError(msg);
+                  setErrorFeedback(msg);
                 }
               } catch {
-                setErrorFeedback('ثبت رمز ورود پرسنل تکمیل نشد. لطفاً دوباره تلاش کنید.');
+                const msg = 'ثبت رمز ورود پرسنل تکمیل نشد. لطفاً دوباره تلاش کنید.';
+                setPassError(msg);
+                setErrorFeedback(msg);
               } finally {
                 passSaveLockRef.current = false;
                 setPassSaving(false);
               }
             }}
-            className="w-full min-h-[44px] py-3 rounded-2xl bg-gradient-to-l from-violet-600 to-indigo-600 text-white text-xs font-black shadow-md disabled:opacity-50"
+            className="w-full min-h-[44px] py-3 rounded-2xl bg-gradient-to-l from-violet-600 to-indigo-600 text-white text-xs font-black shadow-md disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
           >
+            {passSaving && <Loader2 className="w-4 h-4 animate-spin" />}
             {passSaving ? 'در حال رمزنگاری و ذخیره...' : 'ذخیره امن رمز ورود پرسنل'}
           </button>
         </div>

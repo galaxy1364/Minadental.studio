@@ -14,6 +14,13 @@ const DEVICE_KEY_ID = 'aes256gcm_local_key_v1';
 const SNAPSHOT_KEY = 'snapshot_v3';
 const BACKUPS_KEY = 'backups_v3';
 
+export const LOCAL_CACHE_CAPS = {
+  patientsIndexed: 1500,
+  backupsStored: 30,
+  attachmentsPerPatient: 80,
+  consentsPerPatient: 60,
+} as const;
+
 export interface EncryptedLocalEnvelope {
   __enc: 'AES-256-GCM';
   v: 1;
@@ -40,6 +47,90 @@ export interface OutboxMutation {
   ownerUid?: string | null;
   blockedReason?: 'forbidden' | 'delete_locked' | 'invalid';
   blockedAt?: number;
+  attempts?: number;
+  nextRetryAt?: number;
+  lastError?: string;
+}
+
+export const MAX_OUTBOX_RETRIES = 8;
+
+export interface OutboxRetryDecision {
+  action: 'halt_queue' | 'block_invalid' | 'schedule_retry';
+  nextAttempts: number;
+  nextRetryAt?: number;
+  delayMs?: number;
+  reason: string;
+}
+
+function deterministicJitterMs(seedText: string, maxJitterMs: number): number {
+  if (maxJitterMs <= 0) return 0;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seedText.length; i += 1) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash % (maxJitterMs + 1);
+}
+
+/**
+ * Classifies an outbox flush error deterministically:
+ * - Auth / offline / connection-level drops halt the current flush cycle without wasting retries.
+ * - Permanent client payload errors (400/404/422) quarantine the single item as `invalid` so the queue never stalls.
+ * - Transient HTTP errors (408/429/5xx) schedule exponential backoff + deterministic jitter and allow independent items to continue.
+ */
+export function computeOutboxRetryDecision(
+  item: OutboxMutation,
+  errInfo: { status?: number; message?: string },
+  nowMs = Date.now(),
+  maxRetries = MAX_OUTBOX_RETRIES
+): OutboxRetryDecision {
+  const msg = String(errInfo.message || 'UNKNOWN_ERROR').slice(0, 240);
+  const status = errInfo.status;
+  const currentAttempts = Math.max(0, Number(item.attempts || 0));
+  const nextAttempts = currentAttempts + 1;
+
+  // Missing session token, 401 auth expiration, or network/timeout errors should halt the queue until connectivity/auth recovers.
+  if (
+    status === 401 ||
+    msg === 'NO_ID_TOKEN' ||
+    /failed to fetch|networkerror|load failed|زمان مجاز|timeout|offline/i.test(msg) ||
+    status === undefined
+  ) {
+    return {
+      action: 'halt_queue',
+      nextAttempts: currentAttempts,
+      reason: msg,
+    };
+  }
+
+  // Permanent payload/route rejection: quarantine this single item so valid queued mutations keep syncing.
+  if (status === 400 || status === 404 || status === 405 || status === 413 || status === 415 || status === 422) {
+    return {
+      action: 'block_invalid',
+      nextAttempts,
+      reason: msg,
+    };
+  }
+
+  // Transient server/rate-limit error: exponential backoff with bounded deterministic jitter.
+  if (nextAttempts >= maxRetries) {
+    return {
+      action: 'block_invalid',
+      nextAttempts,
+      reason: `تعداد تلاش مجاز به پایان رسید: ${msg}`,
+    };
+  }
+
+  const baseDelayMs = Math.min(5 * 60_000, 1_500 * Math.pow(2, Math.max(0, nextAttempts - 1)));
+  const jitterMs = deterministicJitterMs(`${item.id}:${nextAttempts}:${item.createdAt}`, Math.min(3_000, Math.floor(baseDelayMs * 0.25)));
+  const delayMs = baseDelayMs + jitterMs;
+  return {
+    action: 'schedule_retry',
+    nextAttempts,
+    delayMs,
+    nextRetryAt: nowMs + delayMs,
+    reason: msg,
+  };
 }
 
 export interface SyncConflictItem {
@@ -203,7 +294,10 @@ export async function encryptLocalRecordAesGcm<T>(
   if (!subtle) {
     throw new Error('WebCrypto SubtleCrypto unavailable');
   }
-  const key = explicitKey || (await getOrCreateDeviceCryptoKey());
+  if (!explicitKey && !cachedDeviceKey) {
+    throw new Error('DEVICE_KEY_NOT_INITIALIZED');
+  }
+  const key = explicitKey || cachedDeviceKey!;
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
   const cipherBuf = await subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
@@ -431,7 +525,12 @@ export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const encSnapshot = await encryptLocalRecordAesGcm(payload, key);
-    const slice = payload.patients.slice(0, 1500);
+    if (payload.patients.length > LOCAL_CACHE_CAPS.patientsIndexed) {
+      console.warn(
+        `[idb] Local patient cache cap reached (${payload.patients.length} > ${LOCAL_CACHE_CAPS.patientsIndexed}); older patients remain searchable on server.`
+      );
+    }
+    const slice = payload.patients.slice(0, LOCAL_CACHE_CAPS.patientsIndexed);
     const encPatients = await Promise.all(
       slice.map(async (p) => {
         const enc = await encryptLocalRecordAesGcm(p, key);
@@ -688,7 +787,12 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
-    const enc = await encryptLocalRecordAesGcm(backups.slice(0, 30), key);
+    if (backups.length > LOCAL_CACHE_CAPS.backupsStored) {
+      console.warn(
+        `[idb] Local backups cap reached (${backups.length} > ${LOCAL_CACHE_CAPS.backupsStored}); oldest local entries trimmed.`
+      );
+    }
+    const enc = await encryptLocalRecordAesGcm(backups.slice(0, LOCAL_CACHE_CAPS.backupsStored), key);
     await new Promise<void>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(enc, BACKUPS_KEY);
@@ -700,7 +804,7 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
   }
 }
 
-export async function idbEnqueueOutbox(item: OutboxMutation): Promise<void> {
+export async function idbEnqueueOutbox(item: OutboxMutation): Promise<boolean> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -709,14 +813,22 @@ export async function idbEnqueueOutbox(item: OutboxMutation): Promise<void> {
       idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
       tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => {
+        console.warn('[idb] Failed to persist offline outbox item:', tx.error?.message || item.id);
+        resolve(false);
+      };
+      tx.onabort = () => {
+        console.warn('[idb] Offline outbox transaction aborted:', tx.error?.message || item.id);
+        resolve(false);
+      };
     });
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn('[idb] idbEnqueueOutbox error:', err instanceof Error ? err.message : String(err));
+    return false;
   }
 }
 
@@ -809,6 +921,86 @@ export function summarizeOutboxItems(items: OutboxMutation[]): {
   return { pending, blocked, unassigned };
 }
 
+export function computeOutboxGeneration(items: OutboxMutation[]): string | null {
+  if (!items.length) return null;
+  const sig = [...items]
+    .sort((a, b) => a.id.localeCompare(b.id) || a.createdAt - b.createdAt)
+    .map(
+      (item) =>
+        `${item.id}:${item.createdAt}:${item.idempotencyKey ?? ''}:${item.blockedReason ?? ''}:${item.ownerUid ?? ''}:${item.attempts ?? 0}:${item.nextRetryAt ?? 0}`
+    )
+    .join('|');
+  // Deterministic 32-bit FNV-1a digest so replacing 1 item with another always alters the generation token
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < sig.length; i += 1) {
+    hash ^= sig.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${items.length}:${hash.toString(16).padStart(8, '0')}`;
+}
+
+export function partitionFlushableOutboxItems(
+  items: OutboxMutation[],
+  nowMs = Date.now()
+): {
+  flushable: OutboxMutation[];
+  skippedBlocked: OutboxMutation[];
+  skippedUnassigned: OutboxMutation[];
+  skippedBackoff: OutboxMutation[];
+} {
+  const skippedBlocked: OutboxMutation[] = [];
+  const skippedUnassigned: OutboxMutation[] = [];
+  const skippedBackoff: OutboxMutation[] = [];
+  const flushable: OutboxMutation[] = [];
+  for (const item of items) {
+    if (item.blockedReason) {
+      skippedBlocked.push(item);
+    } else if (item.ownerUid === null) {
+      skippedUnassigned.push(item);
+    } else if (typeof item.nextRetryAt === 'number' && item.nextRetryAt > nowMs) {
+      skippedBackoff.push(item);
+    } else {
+      flushable.push(item);
+    }
+  }
+  // Always process non-DELETE mutations before DELETE so a locked deletion never stalls offline saves
+  flushable.sort((a, b) => {
+    const aDel = a.method === 'DELETE' ? 1 : 0;
+    const bDel = b.method === 'DELETE' ? 1 : 0;
+    if (aDel !== bDel) return aDel - bDel;
+    return a.createdAt - b.createdAt;
+  });
+  return { flushable, skippedBlocked, skippedUnassigned, skippedBackoff };
+}
+
+export async function idbUpdateOutboxItem(item: OutboxMutation): Promise<boolean> {
+  try {
+    const db = await openClinicDb();
+    const key = await getOrCreateDeviceCryptoKey(db);
+    const enriched: OutboxMutation = {
+      ...item,
+      idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
+    };
+    const enc = await encryptLocalRecordAesGcm(enriched, key);
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => {
+        console.warn('[idb] Failed to update outbox item:', tx.error?.message || item.id);
+        resolve(false);
+      };
+      tx.onabort = () => {
+        console.warn('[idb] Outbox update aborted:', tx.error?.message || item.id);
+        resolve(false);
+      };
+    });
+  } catch (err) {
+    console.warn('[idb] idbUpdateOutboxItem error:', err instanceof Error ? err.message : String(err));
+    return false;
+  }
+}
+
 export async function idbReadOutboxSnapshot(): Promise<{
   pending: number;
   blocked: number;
@@ -817,7 +1009,7 @@ export async function idbReadOutboxSnapshot(): Promise<{
 }> {
   const items = await idbReadOutbox();
   const counts = summarizeOutboxItems(items);
-  return { ...counts, generation: items.length > 0 ? String(items.length) : null };
+  return { ...counts, generation: computeOutboxGeneration(items) };
 }
 
 export async function idbReadOutboxStatus(): Promise<{
@@ -934,7 +1126,12 @@ export async function idbSavePatientAttachmentsLocal(
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
-    const enc = await encryptLocalRecordAesGcm(list.slice(0, 80), key);
+    if (list.length > LOCAL_CACHE_CAPS.attachmentsPerPatient) {
+      console.warn(
+        `[idb] Local attachment cache cap reached for ${patientId} (${list.length} > ${LOCAL_CACHE_CAPS.attachmentsPerPatient}).`
+      );
+    }
+    const enc = await encryptLocalRecordAesGcm(list.slice(0, LOCAL_CACHE_CAPS.attachmentsPerPatient), key);
     await new Promise<void>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(enc, `att_${patientId}`);
@@ -975,7 +1172,12 @@ export async function idbSavePatientConsentsLocal(
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
-    const enc = await encryptLocalRecordAesGcm(list.slice(0, 60), key);
+    if (list.length > LOCAL_CACHE_CAPS.consentsPerPatient) {
+      console.warn(
+        `[idb] Local consent cache cap reached for ${patientId} (${list.length} > ${LOCAL_CACHE_CAPS.consentsPerPatient}).`
+      );
+    }
+    const enc = await encryptLocalRecordAesGcm(list.slice(0, LOCAL_CACHE_CAPS.consentsPerPatient), key);
     await new Promise<void>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(enc, `con_${patientId}`);

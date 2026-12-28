@@ -183,17 +183,17 @@ const SettingsBackupStaffModule = lazyWithRetry(loadSettingsModule, 'settings');
 
 const ModuleLoadingSkeleton: React.FC<{ label?: string }> = ({ label }) => (
   <div dir="rtl" className="mx-auto max-w-2xl px-4 pt-20 pb-28 space-y-3">
-    <div className="rounded-2xl bg-white border border-slate-200/80 px-4 py-3 flex items-center justify-between shadow-2xs">
+    <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 px-4 py-3 flex items-center justify-between shadow-2xs">
       <div className="flex items-center gap-2.5 min-w-0">
-        <span className="w-4 h-4 rounded-full border-2 border-teal-600 border-t-transparent animate-spin shrink-0" />
-        <span className="text-xs font-black text-slate-800 truncate">
+        <span className="w-4 h-4 rounded-full border-2 border-teal-600 dark:border-teal-400 border-t-transparent animate-spin shrink-0" />
+        <span className="text-xs font-black text-slate-800 dark:text-slate-100 truncate">
           {label ? `در حال باز کردن «${label}»...` : 'در حال بارگذاری بخش...'}
         </span>
       </div>
-      <span className="text-[10px] font-black text-slate-400 shrink-0">لطفاً صبر کنید</span>
+      <span className="text-[11px] font-black text-slate-400 dark:text-slate-500 shrink-0">لطفاً صبر کنید</span>
     </div>
-    <div className="h-20 rounded-2xl bg-white/90 border border-slate-200/70" />
-    <div className="h-36 rounded-2xl bg-white/90 border border-slate-200/70" />
+    <div className="h-20 rounded-2xl bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800" />
+    <div className="h-36 rounded-2xl bg-white/90 dark:bg-slate-900/80 border border-slate-200/70 dark:border-slate-800" />
   </div>
 );
 
@@ -476,20 +476,20 @@ const MinaDentalShell: React.FC = () => {
                 data-testid="module-forbidden-403"
                 className="mx-auto max-w-lg px-4 pt-24 pb-28"
               >
-                <div className="rounded-3xl bg-white border border-rose-200 shadow-lg p-6 text-center space-y-4">
-                  <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 font-black text-xl">
+                <div className="rounded-3xl bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800/70 shadow-lg p-6 text-center space-y-4">
+                  <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 flex items-center justify-center text-rose-600 dark:text-rose-400 font-black text-xl">
                     ۴۰۳
                   </div>
-                  <h2 className="text-lg font-black text-slate-900">
+                  <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">
                     ۴۰۳ — دسترسی غیرمجاز به این بخش
                   </h2>
-                  <p className="text-xs font-semibold text-slate-600">
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-400">
                     نقش کاربری فعلی شما مجوز مشاهده یا تغییر در بخش «{MODULE_LABELS[activeModule] || activeModule}» را ندارد.
                   </p>
                   <button
                     type="button"
                     onClick={() => navigate('dashboard')}
-                    className="px-5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-black hover:bg-slate-800"
+                    className="min-h-[40px] px-5 py-2.5 rounded-2xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-black hover:bg-slate-800 dark:hover:bg-white"
                   >
                     بازگشت به داشبورد
                   </button>

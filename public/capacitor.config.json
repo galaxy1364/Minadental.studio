@@ -1,7 +1,7 @@
 {
   "appId": "ir.minadental.app",
   "appName": "مینادنتال",
-  "buildTime": "2026-12-27T19:36:24.398Z",
+  "buildTime": "2026-12-28T11:09:05.678Z",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {
@@ -12,7 +12,7 @@
   "android": {
     "packageId": "ir.minadental.app",
     "versionName": "1.3.0",
-    "versionCode": 10683,
+    "versionCode": 10692,
     "minWebViewVersion": 90,
     "allowMixedContent": false,
     "webContentsDebuggingEnabled": false,
@@ -27,7 +27,7 @@
   "ios": {
     "bundleId": "ir.minadental.ios",
     "version": "1.3.0",
-    "buildNumber": "10683",
+    "buildNumber": "10692",
     "contentInset": "always",
     "limitsNavigationsToAppBoundDomains": true,
     "allowsLinkPreview": false,

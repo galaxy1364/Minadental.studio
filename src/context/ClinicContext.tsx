@@ -86,6 +86,8 @@ import {
   Treatment,
 } from '../types/clinic';
 import {
+  computeOutboxRetryDecision,
+  idbBlockOutboxItem,
   idbEnqueueOutbox,
   idbLookupCallerByPhone,
   idbReadBackups,
@@ -95,6 +97,7 @@ import {
   idbRemoveConflict,
   idbRemoveOutboxItem,
   idbReadSnapshot,
+  idbUpdateOutboxItem,
   idbUpsertConflict,
   idbUpsertPatientsLocalCache,
   idbRemovePatientLocalCache,
@@ -102,14 +105,18 @@ import {
   idbWriteSnapshot,
   normalizePhoneSuffixKey,
   OutboxMutation,
+  partitionFlushableOutboxItems,
   requestPersistentLocalStorage,
   summarizeOutboxItems,
   SyncConflictItem,
 } from '../utils/clinicIndexedDb';
 import {
+  decryptBackupPayloadFromCloud,
   deleteGoogleDriveBackup,
   downloadGoogleDriveBackup,
+  encryptBackupPayloadForCloud,
   GoogleDriveBackupFile,
+  isEncryptedCloudBackupEnvelope,
   listGoogleDriveBackups,
   uploadBackupToGoogleDrive,
 } from '../utils/googleDriveBackup';
@@ -153,6 +160,7 @@ import {
   SqlConflictError,
   SqlDeleteLockedError,
   SqlForbiddenError,
+  SqlHttpError,
   SqlSessionRevokedError,
   syncServerClockFromHealth,
   unlockSqlDelete,
@@ -361,8 +369,8 @@ interface ClinicContextValue {
   ) => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
   refreshDriveBackups: () => Promise<void>;
-  backupToGoogleDrive: (label?: string) => Promise<ClinicBackup | null>;
-  restoreFromGoogleDriveFile: (fileId: string, fileName: string) => Promise<void>;
+  backupToGoogleDrive: (label?: string, passphrase?: string) => Promise<ClinicBackup | null>;
+  restoreFromGoogleDriveFile: (fileId: string, fileName: string, passphrase?: string) => Promise<void>;
   deleteFromGoogleDriveFile: (fileId: string) => Promise<void>;
   loadMorePatientsCloud: () => Promise<void>;
   searchPatientsCloud: (term: string) => Promise<Patient[]>;
@@ -2194,13 +2202,10 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!queued.length) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-      // Always process UPSERT and CATALOGS before DELETE so a locked deletion never stalls offline saves
-      const ordered = [...queued].sort((a, b) => {
-        const aDel = a.method === 'DELETE' ? 1 : 0;
-        const bDel = b.method === 'DELETE' ? 1 : 0;
-        if (aDel !== bDel) return aDel - bDel;
-        return a.createdAt - b.createdAt;
-      });
+      // Skip already-blocked or unassigned entries so they never stall valid queued mutations,
+      // and always process non-DELETE mutations before DELETE.
+      const { flushable: ordered } = partitionFlushableOutboxItems(queued);
+      if (!ordered.length) return;
 
       let flushedAny = false;
       for (const item of ordered) {
@@ -2259,11 +2264,37 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             flushedAny = true;
             showSecurityAlert('تعارض همگام‌سازی آفلاین ثبت شد — صندوق تعارض را بررسی کنید.');
           } else if (err instanceof SqlDeleteLockedError || err instanceof SqlForbiddenError) {
-            await idbRemoveOutboxItem(item.id);
+            // Preserve the encrypted mutation for review instead of silently discarding offline work
+            const blockReason = err instanceof SqlDeleteLockedError ? 'delete_locked' : 'forbidden';
+            await idbBlockOutboxItem(item, blockReason);
             flushedAny = true;
-            showSecurityAlert(err.message);
+            showSecurityAlert(`${err.message} (در صف آفلاین نگهداری شد و حذف نشد)`);
           } else {
-            break;
+            const errStatus = err instanceof SqlHttpError ? err.status : undefined;
+            const errMessage = err instanceof Error ? err.message : String(err);
+            const decision = computeOutboxRetryDecision(item, {
+              status: errStatus,
+              message: errMessage,
+            });
+            if (decision.action === 'halt_queue') {
+              break;
+            }
+            if (decision.action === 'block_invalid') {
+              await idbBlockOutboxItem(
+                { ...item, attempts: decision.nextAttempts, lastError: decision.reason },
+                'invalid'
+              );
+              flushedAny = true;
+              showSecurityAlert(`یک عملیات آفلاین نامعتبر قرنطینه شد تا صف متوقف نشود: ${decision.reason}`);
+              continue;
+            }
+            await idbUpdateOutboxItem({
+              ...item,
+              attempts: decision.nextAttempts,
+              nextRetryAt: decision.nextRetryAt,
+              lastError: decision.reason,
+            });
+            continue;
           }
         }
       }
@@ -6309,30 +6340,40 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const backupToGoogleDrive = useCallback(
-    async (label = 'پشتیبان گوگل درایو مینادنتال'): Promise<ClinicBackup | null> => {
+    async (label = 'پشتیبان گوگل درایو مینادنتال', passphrase?: string): Promise<ClinicBackup | null> => {
       const token = getDriveAccessToken();
       if (!token) {
         setDriveConnected(false);
         throw new Error('DRIVE_AUTH_REQUIRED');
       }
+      const cleanPass = String(passphrase || '');
+      if (cleanPass.length > 0 && cleanPass.length < 8) {
+        throw new Error('BACKUP_PASSPHRASE_TOO_SHORT');
+      }
       setDriveBusy(true);
       try {
         const { payloadJson, summaryOverride } = await fetchFullExportJsonWithFallback();
-        const fileName = `MinaDental-Backup-${getTodayJalaliKey()}-${Date.now()}.json`;
-        const driveFile = await uploadBackupToGoogleDrive(token, fileName, payloadJson);
+        const isEncrypted = cleanPass.length >= 8;
+        const uploadJson = isEncrypted
+          ? await encryptBackupPayloadForCloud(payloadJson, cleanPass)
+          : payloadJson;
+        const fileName = isEncrypted
+          ? `MinaDental-Backup-ENC-${getTodayJalaliKey()}-${Date.now()}.json`
+          : `MinaDental-Backup-${getTodayJalaliKey()}-${Date.now()}.json`;
+        const driveFile = await uploadBackupToGoogleDrive(token, fileName, uploadJson);
         const timeStr = getCurrentIranTehranTimeHHMM();
         const backup: ClinicBackup = {
           id: genId('bkp'),
-          label: `${label} (گوگل درایو)`,
+          label: isEncrypted ? `${label} (گوگل درایو · رمزنگاری‌شده AES-256)` : `${label} (گوگل درایو)`,
           jalaliDateKey: getTodayJalaliKey(),
           jalaliTime: timeStr,
           createdBy: activeStaff.name,
           summary:
             summaryOverride
-              ? `${summaryOverride} · گوگل درایو`
-              : `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · گوگل درایو`,
+              ? `${summaryOverride} · گوگل درایو${isEncrypted ? ' · رمزنگاری‌شده' : ''}`
+              : `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · گوگل درایو${isEncrypted ? ' · رمزنگاری‌شده' : ''}`,
           driveFileId: driveFile.id,
-          payloadJson,
+          payloadJson: uploadJson,
         };
         setBackups((prev) => [backup, ...prev]);
         if (firebaseUser && firebaseUser.emailVerified) {
@@ -6488,13 +6529,17 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const restoreFromGoogleDriveFile = useCallback(
-    async (fileId: string, _fileName: string) => {
+    async (fileId: string, _fileName: string, passphrase?: string) => {
       const token = getDriveAccessToken();
       if (!token) throw new Error('DRIVE_AUTH_REQUIRED');
       setDriveBusy(true);
       try {
         const rawJson = await downloadGoogleDriveBackup(token, fileId);
-        const parsed = JSON.parse(rawJson) as ClinicSnapshotPayload;
+        if (isEncryptedCloudBackupEnvelope(rawJson) && !String(passphrase || '')) {
+          throw new Error('BACKUP_PASSPHRASE_REQUIRED');
+        }
+        const plainJson = await decryptBackupPayloadFromCloud(rawJson, passphrase);
+        const parsed = JSON.parse(plainJson) as ClinicSnapshotPayload;
         await restoreFromBackupPayload(parsed);
       } finally {
         setDriveBusy(false);

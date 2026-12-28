@@ -418,7 +418,12 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
 
       {/* Per-Lab Partner Accounting Cards */}
       <div className="space-y-2">
-        {filteredSummary.partners.map((partner) => {
+        {filteredSummary.partners.length === 0 ? (
+          <div className="rounded-[20px] bg-white/95 dark:bg-slate-900/90 border border-dashed border-slate-300 dark:border-slate-700 px-4 py-8 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+            هنوز حساب لابراتواری برای نمایش ثبت نشده است.
+          </div>
+        ) : (
+        filteredSummary.partners.map((partner) => {
           const isOpen = expandedLabLedger[partner.labName] ?? false;
           const isSettled = partner.totalCost > 0 && partner.unpaidCost === 0;
           const isPartial = partner.paidCost > 0 && partner.unpaidCost > 0;
@@ -627,7 +632,8 @@ export const LabAccountingTab: React.FC<LabAccountingTabProps> = ({
               )}
             </div>
           );
-        })}
+        })
+        )}
       </div>
     </div>
   );

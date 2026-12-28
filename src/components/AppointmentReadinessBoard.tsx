@@ -42,18 +42,18 @@ const LEVEL_META: Record<
 > = {
   blocked: {
     label: 'دارای مانع حیاتی',
-    textCls: 'text-rose-700',
-    bgCls: 'bg-rose-50',
+    textCls: 'text-rose-700 dark:text-rose-300',
+    bgCls: 'bg-rose-50 dark:bg-rose-950/60',
   },
   attention: {
     label: 'نیازمند پیگیری',
-    textCls: 'text-amber-700',
-    bgCls: 'bg-amber-50',
+    textCls: 'text-amber-700 dark:text-amber-300',
+    bgCls: 'bg-amber-50 dark:bg-amber-950/60',
   },
   ready: {
     label: 'آماده پذیرش',
-    textCls: 'text-emerald-700',
-    bgCls: 'bg-emerald-50',
+    textCls: 'text-emerald-700 dark:text-emerald-300',
+    bgCls: 'bg-emerald-50 dark:bg-emerald-950/60',
   },
 };
 
@@ -113,47 +113,47 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
   return (
     <div className="space-y-3">
       {/* Header & Summary Strip */}
-      <div className="rounded-[20px] bg-white border border-slate-200/80 p-3.5 sm:p-4 space-y-3">
+      <div className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-black text-slate-900">
+            <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100">
               تابلوی آماده‌باش نوبت‌های امروز و فردا
             </h2>
-            <p className="text-xs font-bold text-slate-500 mt-0.5">
+            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
               کنترل خودکار رادیوگرافی (CBCT و OPG ایمپلنت / OPG جدید هیلینگ)، وصول کار لابراتوار، هشدارهای پزشکی و تأیید حضور پیش از نشستن بیمار روی یونیت
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 tabular-nums">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
             <span>{formatJalaliDisplay(todayKey)}</span>
             <span aria-hidden="true">·</span>
             <span>{formatJalaliDisplay(tomorrowKey)}</span>
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100">
-          <div className="py-1.5 px-2 rounded-xl bg-rose-50/70 text-center">
-            <div className="text-lg sm:text-xl font-black text-rose-700 tabular-nums">
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="py-1.5 px-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/45 text-center">
+            <div className="text-lg sm:text-xl font-black text-rose-700 dark:text-rose-300 tabular-nums">
               {toPersianDigits(summary.blockedCount)}
             </div>
-            <div className="text-[11px] font-extrabold text-rose-800">دارای مانع حیاتی</div>
+            <div className="text-[11px] font-extrabold text-rose-800 dark:text-rose-200">دارای مانع حیاتی</div>
           </div>
-          <div className="py-1.5 px-2 rounded-xl bg-amber-50/70 text-center">
-            <div className="text-lg sm:text-xl font-black text-amber-700 tabular-nums">
+          <div className="py-1.5 px-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/45 text-center">
+            <div className="text-lg sm:text-xl font-black text-amber-700 dark:text-amber-300 tabular-nums">
               {toPersianDigits(summary.attentionCount)}
             </div>
-            <div className="text-[11px] font-extrabold text-amber-800">نیازمند پیگیری</div>
+            <div className="text-[11px] font-extrabold text-amber-800 dark:text-amber-200">نیازمند پیگیری</div>
           </div>
-          <div className="py-1.5 px-2 rounded-xl bg-emerald-50/70 text-center">
-            <div className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums">
+          <div className="py-1.5 px-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/45 text-center">
+            <div className="text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
               {toPersianDigits(summary.readyCount)}
             </div>
-            <div className="text-[11px] font-extrabold text-emerald-800">آماده پذیرش</div>
+            <div className="text-[11px] font-extrabold text-emerald-800 dark:text-emerald-200">آماده پذیرش</div>
           </div>
         </div>
 
         {/* Segmented Filter Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -161,7 +161,7 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                 setDayScope('all');
               }}
               className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
-                dayScope === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                dayScope === 'all' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-300'
               }`}
             >
               همه ({toPersianDigits(summary.totalCount)})
@@ -173,7 +173,7 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                 setDayScope('today');
               }}
               className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
-                dayScope === 'today' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                dayScope === 'today' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-300'
               }`}
             >
               امروز
@@ -185,7 +185,7 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                 setDayScope('tomorrow');
               }}
               className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap transition-colors ${
-                dayScope === 'tomorrow' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                dayScope === 'tomorrow' ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs' : 'text-slate-600 dark:text-slate-300'
               }`}
             >
               فردا
@@ -200,8 +200,8 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
             }}
             className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-extrabold whitespace-nowrap transition-colors ${
               onlyPending
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-slate-900 dark:bg-indigo-600 text-white border-slate-900 dark:border-indigo-600'
+                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
             }`}
           >
             {onlyPending ? 'فقط موارد نیازمند اقدام' : 'نمایش همه وضعیت‌ها'}
@@ -211,9 +211,9 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
 
       {/* Readiness Queue */}
       {filteredItems.length === 0 ? (
-        <div className="rounded-[20px] bg-white border border-slate-200/80 p-8 text-center space-y-2.5">
+        <div className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-8 text-center space-y-2.5">
           <CheckCircle2 className="w-9 h-9 text-emerald-500 mx-auto" />
-          <p className="text-sm font-black text-slate-800">
+          <p className="text-sm font-black text-slate-800 dark:text-slate-100">
             {summary.totalCount === 0
               ? 'نوبت فعالی برای امروز و فردا ثبت نشده است'
               : 'مورد نیازمند پیگیری در این بازه وجود ندارد'}
@@ -239,13 +239,13 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
             return (
               <div
                 key={apt.id}
-                className="rounded-[20px] bg-white border border-slate-200/85 p-3.5 sm:p-4 space-y-3"
+                className="rounded-[20px] bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 p-3.5 sm:p-4 space-y-3"
               >
                 {/* Top Card Title & Unboxed Typographic Metadata */}
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm sm:text-[15px] font-black text-slate-900">
+                      <h3 className="text-sm sm:text-[15px] font-black text-slate-900 dark:text-slate-100">
                         {apt.patientName}
                       </h3>
                       <span
@@ -262,8 +262,8 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold text-slate-500 tabular-nums">
-                      <span className="text-slate-800 font-black">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span className="text-slate-800 dark:text-slate-100 font-black">
                         {dayLabel} · ساعت {toPersianDigits(apt.time)}
                       </span>
                       <span aria-hidden="true">·</span>
@@ -275,14 +275,14 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                         </>
                       ) : null}
                       <span aria-hidden="true">·</span>
-                      <span className="text-slate-700">{apt.reason}</span>
+                      <span className="text-slate-700 dark:text-slate-300">{apt.reason}</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Positive Readiness Confirmations */}
                 {(item.labReadyNote || (item.radiographyKind && item.radiographyConfirmed)) && (
-                  <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 text-xs font-extrabold text-emerald-700">
+                  <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                     {item.radiographyKind && item.radiographyConfirmed && (
                       <span className="inline-flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -304,7 +304,7 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
 
                 {/* Actionable Blockers List (Hairline-separated, single elevation) */}
                 {item.blockers.length > 0 && (
-                  <div className="divide-y divide-slate-100 border-t border-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800 border-t border-slate-100 dark:border-slate-800">
                     {item.blockers.map((b, idx) => (
                       <div
                         key={`${apt.id}-${b.kind}-${idx}`}
@@ -316,15 +316,15 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                             <p
                               className={`text-xs font-black ${
                                 b.severity === 'critical'
-                                  ? 'text-rose-800'
+                                  ? 'text-rose-800 dark:text-rose-300'
                                   : b.severity === 'warning'
-                                  ? 'text-amber-800'
-                                  : 'text-sky-800'
+                                  ? 'text-amber-800 dark:text-amber-300'
+                                  : 'text-sky-800 dark:text-sky-300'
                               }`}
                             >
                               {b.title}
                             </p>
-                            <p className="text-[11px] font-bold text-slate-600 leading-relaxed">
+                            <p className="text-[11px] font-bold text-slate-600 dark:text-slate-400 leading-relaxed">
                               {b.detail}
                             </p>
                           </div>
@@ -355,7 +355,7 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                               <button
                                 type="button"
                                 onClick={onOpenLab}
-                                className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black whitespace-nowrap transition"
+                                className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-black whitespace-nowrap transition"
                               >
                                 لابراتوار
                               </button>
@@ -379,7 +379,7 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                             <button
                               type="button"
                               onClick={() => onOpenProfile(apt)}
-                              className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black whitespace-nowrap transition"
+                              className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-black whitespace-nowrap transition"
                             >
                               پرونده بیمار
                             </button>
@@ -391,11 +391,11 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                 )}
 
                 {/* Quick Contact & File Row */}
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                   {phone ? (
                     <a
                       href={buildTelHref(phone)}
-                      className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
+                      className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
                     >
                       <Phone className="w-3.5 h-3.5" />
                       <span className="tabular-nums">{toPersianDigits(phone)}</span>
@@ -404,7 +404,7 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                   <button
                     type="button"
                     onClick={() => onOpenSms(apt)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <MessageSquareText className="w-3.5 h-3.5" />
                     <span>پیامک یادآور</span>
@@ -412,13 +412,13 @@ export const AppointmentReadinessBoard: React.FC<AppointmentReadinessBoardProps>
                   <button
                     type="button"
                     onClick={() => onOpenProfile(apt)}
-                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <UserCheck className="w-3.5 h-3.5" />
                     <span>پرونده سریع</span>
                   </button>
                   {item.debtAmount > 0 && (
-                    <span className="text-xs font-black text-slate-600 tabular-nums mr-auto">
+                    <span className="text-xs font-black text-slate-600 dark:text-slate-300 tabular-nums mr-auto">
                       مانده حساب: {formatToman(item.debtAmount)}
                     </span>
                   )}

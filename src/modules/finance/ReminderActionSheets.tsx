@@ -163,7 +163,7 @@ export const ReminderActionSheets: React.FC<ReminderActionSheetsProps> = ({
                   <span className="text-[11px] font-black text-sky-900 dark:text-sky-200 truncate">
                     پیشنهاد هوشمند: {latest.patientName} · {latest.title}
                   </span>
-                  <span className="text-[10.5px] font-black text-sky-700 dark:text-sky-400 shrink-0">
+                  <span className="text-[11px] font-black text-sky-700 dark:text-sky-400 shrink-0">
                     انتخاب سریع
                   </span>
                 </button>

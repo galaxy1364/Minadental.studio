@@ -187,10 +187,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
   const [invModalOpen, setInvModalOpen] = useState(false);
   const [invFormError, setInvFormError] = useState('');
+  const [lotFormError, setLotFormError] = useState('');
   const [isSavingInv, setIsSavingInv] = useState(false);
   const [editingInvId, setEditingInvId] = useState<string | undefined>(undefined);
   const [msgModalOpen, setMsgModalOpen] = useState(false);
   const [msgFormError, setMsgFormError] = useState('');
+  const [isSendingMsg, setIsSendingMsg] = useState(false);
   const [msgPriority, setMsgPriority] = useState<NonNullable<ClinicMessage['priority']>>('normal');
 
   // Inventory form (starts unselected)
@@ -205,10 +207,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [invLocation, setInvLocation] = useState('');
   const [invLots, setInvLots] = useState<InventoryLotBatch[]>([]);
   const [newLotCode, setNewLotCode] = useState('');
-  const [newLotExp, setNewLotExp] = useState('1407-01-01');
+  const [newLotExp, setNewLotExp] = useState(() => addDaysToJalaliKey(today, 365));
   const [newLotQty, setNewLotQty] = useState<number>(1);
   const [newLotCost, setNewLotCost] = useState<number>(0);
-  const [invExp, setInvExp] = useState('1407-01-01');
+  const [invExp, setInvExp] = useState(() => addDaysToJalaliKey(today, 365));
   const [invSupplier, setInvSupplier] = useState('');
   const [invBarcode, setInvBarcode] = useState('');
   const [invRefCode, setInvRefCode] = useState('');
@@ -309,10 +311,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const [selectedUnitFilter, setSelectedUnitFilter] = useState<string>('all');
   const [kardexTypeFilter, setKardexTypeFilter] = useState<'all' | InventoryMovementType>('all');
   const [newUnitName, setNewUnitName] = useState('');
+  const [unitFormError, setUnitFormError] = useState('');
 
   // Unit transfer modal state (starts unselected)
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [txFormError, setTxFormError] = useState('');
+  const [isSavingTransfer, setIsSavingTransfer] = useState(false);
   const [txItemId, setTxItemId] = useState('');
   const [txFromUnit, setTxFromUnit] = useState('');
   const [txToUnit, setTxToUnit] = useState('');
@@ -332,10 +336,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   // Autoclave Sterilization Log state
   const [autoclaveModalOpen, setAutoclaveModalOpen] = useState(false);
   const [autoFormError, setAutoFormError] = useState('');
+  const [autoPackError, setAutoPackError] = useState('');
+  const [isSavingAuto, setIsSavingAuto] = useState(false);
   const [autoCycleNumber, setAutoCycleNumber] = useState('');
   const [autoDeviceName, setAutoDeviceName] = useState('اتوکلاو کلاس B');
   const [autoDateKey, setAutoDateKey] = useState(today);
-  const [autoTime, setAutoTime] = useState('14:00');
+  const [autoTime, setAutoTime] = useState(() => getCurrentIranTehranTimeHHMM());
   const [autoTempC, setAutoTempC] = useState<number>(134);
   const [autoPressureBar, setAutoPressureBar] = useState<string>('2.1');
   const [autoBowieDick, setAutoBowieDick] = useState<boolean>(true);
@@ -422,14 +428,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const tehranHour = useMemo(() => {
     try {
-      const hStr = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'Asia/Tehran',
-        hour: '2-digit',
-        hour12: false,
-      }).format(new Date());
-      return Number(hStr);
+      const hh = getCurrentIranTehranTimeHHMM().split(':')[0];
+      const parsed = Number(hh);
+      return Number.isFinite(parsed) ? parsed : 12;
     } catch {
-      return new Date().getHours();
+      return 12;
     }
   }, []);
   const isTehranQuietHours = tehranHour >= 22 || tehranHour < 8;
@@ -543,7 +546,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   }, [inventoryMovements, kardexTypeFilter, searchQuery]);
 
   const openNewInvSheet = () => {
+    const defaultExp = addDaysToJalaliKey(today, 365);
     setEditingInvId(undefined);
+    setInvFormError('');
+    setLotFormError('');
     setInvName('');
     setInvCat('');
     setInvQty(0);
@@ -555,10 +561,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setInvLocation('');
     setInvLots([]);
     setNewLotCode('');
-    setNewLotExp('1407-01-01');
+    setNewLotExp(defaultExp);
     setNewLotQty(1);
     setNewLotCost(0);
-    setInvExp('1407-01-01');
+    setInvExp(defaultExp);
     setInvSupplier('');
     setInvBarcode('');
     setInvRefCode('');
@@ -570,7 +576,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   };
 
   const openEditInvSheet = (item: InventoryItem) => {
+    const defaultExp = addDaysToJalaliKey(today, 365);
     setEditingInvId(item.id);
+    setInvFormError('');
+    setLotFormError('');
     setInvName(item.name);
     setInvCat(item.category);
     setInvQty(item.quantity);
@@ -582,10 +591,10 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
     setInvLocation(item.location || clinicUnits[0] || 'انبار مرکزی');
     setInvLots(item.lots ? sortLotsByFefo(item.lots) : []);
     setNewLotCode('');
-    setNewLotExp(item.expiryKey || '1407-01-01');
+    setNewLotExp(item.expiryKey || defaultExp);
     setNewLotQty(1);
     setNewLotCost(item.unitCost || 0);
-    setInvExp(item.expiryKey || '1407-01-01');
+    setInvExp(item.expiryKey || defaultExp);
     setInvSupplier(item.supplier || 'تأمین‌کننده مطب');
     setInvBarcode(item.barcode || '');
     setInvRefCode(item.refCode || '');
@@ -599,6 +608,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
   const openNewAutoclaveSheet = () => {
     const nextNum = (autoclaveLogs.length + 1).toString().padStart(3, '0');
     setAutoFormError('');
+    setAutoPackError('');
     setAutoCycleNumber(`C-${nextNum}`);
     setAutoDeviceName(autoclaveLogs[0]?.deviceName || 'اتوکلاو کلاس B');
     setAutoDateKey(today);
@@ -664,12 +674,13 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       return;
     }
     autoSaveLockRef.current = true;
+    setIsSavingAuto(true);
     try {
       const entry: AutoclaveLogEntry = {
         id: securePrefixedId('auto', 8),
         cycleNumber: resolvedCycleNo,
         dateKey: autoDateKey,
-        time: autoTime || '14:00',
+        time: autoTime || getCurrentIranTehranTimeHHMM(),
         deviceName: resolvedDevice,
         tempC: safeTemp,
         pressureBar: safePressure,
@@ -705,6 +716,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       }
     } finally {
       autoSaveLockRef.current = false;
+      setIsSavingAuto(false);
     }
   };
 
@@ -785,6 +797,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
 
   const openNewPoSheet = (prefillLowStock = false) => {
     const nextOrderNum = `PO-${today.replace(/-/g, '').slice(2)}-${String(purchaseOrders.length + 1).padStart(2, '0')}`;
+    setPoFormError('');
     setPoNumber(nextOrderNum);
     setPoSupplier('');
     setPoExpectedDate(addDaysToJalaliKey(today, 3));
@@ -930,6 +943,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       return;
     }
     transferSaveLockRef.current = true;
+    setIsSavingTransfer(true);
     try {
       await recordInventoryMovement({
         itemId: txItemId,
@@ -951,6 +965,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       }
     } finally {
       transferSaveLockRef.current = false;
+      setIsSavingTransfer(false);
     }
   };
 
@@ -975,7 +990,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       setErrorFeedback(msg);
       return;
     }
-    if (!editingInvId && invExp && invExp < today) {
+    if (!editingInvId && invExp && !isValidJalaliDateOrder(today, invExp)) {
       const msg = 'تاریخ انقضای کالای جدید نمی‌تواند در گذشته باشد.';
       setInvFormError(msg);
       setErrorFeedback(msg);
@@ -1275,6 +1290,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       return;
     }
     msgSendLockRef.current = true;
+    setIsSendingMsg(true);
     const nowTime = formatPersianTimeHHMM();
     try {
       await upsertMessage({
@@ -1305,6 +1321,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       setErrorFeedback(msg);
     } finally {
       msgSendLockRef.current = false;
+      setIsSendingMsg(false);
     }
   };
 
@@ -2526,49 +2543,64 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   </div>
 
                   <div className="space-y-2 max-h-80 overflow-y-auto pr-0.5">
-                    {lines.map((line) => (
+                    {lines.length === 0 ? (
                       <div
-                        key={line.itemId}
-                        className={`rounded-2xl border p-2.5 flex items-center justify-between gap-2 ${
-                          line.variance !== 0
-                            ? 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
-                            : 'bg-slate-50/60 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/80'
-                        }`}
+                        role="status"
+                        className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 p-5 text-center space-y-2"
                       >
-                        <div className="min-w-0">
-                          <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">{line.itemName}</p>
-                          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-                            سیستم: {toPersianDigits(line.systemQty)} {line.unit}
-                            {line.variance !== 0 && (
-                              <span
-                                className={`mr-1.5 font-black ${
-                                  line.variance < 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
-                                }`}
-                              >
-                                ({line.variance > 0 ? `+${toPersianDigits(line.variance)}` : toPersianDigits(line.variance)})
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">واقعی:</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={toPersianDigits(line.countedQty)}
-                            onChange={(e) => {
-                              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-                              const val = d ? Math.max(0, Number(d)) : 0;
-                              setStocktakeDraftCounts((prev) => ({
-                                ...prev,
-                                [line.itemId]: val,
-                              }));
-                            }}
-                            className="w-20 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-black text-center tabular-nums"
-                          />
-                        </div>
+                        <p className="text-xs font-black text-slate-700 dark:text-slate-200">
+                          هنوز کالایی برای انبارگردانی ثبت نشده است
+                        </p>
+                        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                          ابتدا اقلام مصرفی و متریال کلینیک را در بخش موجودی تعریف کنید.
+                        </p>
                       </div>
-                    ))}
+                    ) : (
+                      lines.map((line) => (
+                        <div
+                          key={line.itemId}
+                          className={`rounded-2xl border p-2.5 flex items-center justify-between gap-2 ${
+                            line.variance !== 0
+                              ? 'bg-amber-50/70 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
+                              : 'bg-slate-50/60 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/80'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">{line.itemName}</p>
+                            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                              سیستم: {toPersianDigits(line.systemQty)} {line.unit}
+                              {line.variance !== 0 && (
+                                <span
+                                  className={`mr-1.5 font-black ${
+                                    line.variance < 0 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  ({line.variance > 0 ? `+${toPersianDigits(line.variance)}` : toPersianDigits(line.variance)})
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">واقعی:</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              aria-label={`شمارش واقعی ${line.itemName}`}
+                              value={toPersianDigits(line.countedQty)}
+                              onChange={(e) => {
+                                const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
+                                const val = d ? Math.max(0, Number(d)) : 0;
+                                setStocktakeDraftCounts((prev) => ({
+                                  ...prev,
+                                  [line.itemId]: val,
+                                }));
+                              }}
+                              className="w-20 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs font-black text-center tabular-nums"
+                            />
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
 
                   <input
@@ -3195,18 +3227,24 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               ))}
             </div>
 
-            <input
-              type="text"
-              value={crmCampaignTitle}
-              onChange={(e) => setCrmCampaignTitle(e.target.value)}
-              placeholder="عنوان کمپین..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 py-2.5 text-xs font-black"
-            />
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                عنوان کمپین <span className="text-rose-500 font-black">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={crmCampaignTitle}
+                onChange={(e) => setCrmCampaignTitle(e.target.value)}
+                placeholder="مثال: یادآوری چکاپ ۶ ماهه"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 py-2.5 text-xs font-black"
+              />
+            </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                  متن پیامک (از {'{نام}'} برای نام بیمار استفاده کنید)
+                  متن پیامک <span className="text-rose-500 font-black">*</span> (از {'{نام}'} برای نام بیمار استفاده کنید)
                 </label>
                 <VoiceDictationButton
                   compact
@@ -3215,6 +3253,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               </div>
               <textarea
                 rows={2}
+                required
                 value={crmCampaignText}
                 onChange={(e) => setCrmCampaignText(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-bold"
@@ -3296,7 +3335,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               }}
               className="w-full py-2.5 min-h-[44px] rounded-2xl bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5"
             >
-              <Send className="w-4 h-4" />
+              {crmDispatching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               <span>
                 {crmDispatching
                   ? 'در حال ارسال گروهی...'
@@ -3563,8 +3602,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                           unitConfigLockRef.current = false;
                         });
                     }}
-                    className="min-w-[24px] min-h-[24px] text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-rose-200 flex items-center justify-center"
-                    aria-label="حذف یونیت"
+                    className="min-w-[32px] min-h-[32px] text-rose-600 dark:text-rose-300 hover:text-rose-800 dark:hover:text-rose-200 flex items-center justify-center rounded-full"
+                    aria-label={`حذف ${u}`}
                   >
                     ×
                   </button>
@@ -3573,38 +3612,90 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             ))}
           </div>
           {canManageInventory && (
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newUnitName}
-                onChange={(e) => setNewUnitName(e.target.value)}
-                placeholder="نام یونیت یا انبار جدید (مثلاً: اتاق جراحی)"
-                className="flex-1 min-w-0 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 py-2.5 text-xs font-bold"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const trimmed = newUnitName.trim();
-                  if (!trimmed || clinicUnits.includes(trimmed) || unitConfigLockRef.current) return;
-                  unitConfigLockRef.current = true;
-                  void updateInventoryOps({ clinicUnits: [...clinicUnits, trimmed] })
-                    .then(() => {
-                      setNewUnitName('');
-                      setFeedback(`بخش «${trimmed}» به لیست یونیت‌ها اضافه شد.`);
-                    })
-                    .catch((err) => {
-                      if (!(err instanceof Error && err.message === 'CANCELLED')) {
-                        setErrorFeedback('افزودن یونیت جدید تکمیل نشد.');
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newUnitName}
+                  aria-label="نام یونیت یا انبار جدید"
+                  onChange={(e) => {
+                    setNewUnitName(e.target.value);
+                    if (unitFormError) setUnitFormError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const trimmed = newUnitName.trim();
+                      if (!trimmed) {
+                        setUnitFormError('نام یونیت یا انبار را وارد کنید.');
+                        return;
                       }
-                    })
-                    .finally(() => {
-                      unitConfigLockRef.current = false;
-                    });
-                }}
-                className="px-4 py-2 min-h-[40px] rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shrink-0"
-              >
-                افزودن
-              </button>
+                      if (clinicUnits.includes(trimmed)) {
+                        setUnitFormError(`«${trimmed}» قبلاً در لیست ثبت شده است.`);
+                        return;
+                      }
+                      if (unitConfigLockRef.current) return;
+                      unitConfigLockRef.current = true;
+                      void updateInventoryOps({ clinicUnits: [...clinicUnits, trimmed] })
+                        .then(() => {
+                          setNewUnitName('');
+                          setUnitFormError('');
+                          setFeedback(`بخش «${trimmed}» به لیست یونیت‌ها اضافه شد.`);
+                        })
+                        .catch((err) => {
+                          if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                            setErrorFeedback('افزودن یونیت جدید تکمیل نشد.');
+                          }
+                        })
+                        .finally(() => {
+                          unitConfigLockRef.current = false;
+                        });
+                    }
+                  }}
+                  placeholder="نام یونیت یا انبار جدید (مثلاً: اتاق جراحی)"
+                  className={`flex-1 min-w-0 rounded-2xl border bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 px-3 py-2.5 text-xs font-bold ${
+                    unitFormError ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                  }`}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const trimmed = newUnitName.trim();
+                    if (!trimmed) {
+                      setUnitFormError('نام یونیت یا انبار را وارد کنید.');
+                      return;
+                    }
+                    if (clinicUnits.includes(trimmed)) {
+                      setUnitFormError(`«${trimmed}» قبلاً در لیست ثبت شده است.`);
+                      return;
+                    }
+                    if (unitConfigLockRef.current) return;
+                    unitConfigLockRef.current = true;
+                    void updateInventoryOps({ clinicUnits: [...clinicUnits, trimmed] })
+                      .then(() => {
+                        setNewUnitName('');
+                        setUnitFormError('');
+                        setFeedback(`بخش «${trimmed}» به لیست یونیت‌ها اضافه شد.`);
+                      })
+                      .catch((err) => {
+                        if (!(err instanceof Error && err.message === 'CANCELLED')) {
+                          setErrorFeedback('افزودن یونیت جدید تکمیل نشد.');
+                        }
+                      })
+                      .finally(() => {
+                        unitConfigLockRef.current = false;
+                      });
+                  }}
+                  className="px-4 py-2 min-h-[44px] rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black shrink-0"
+                >
+                  افزودن
+                </button>
+              </div>
+              {unitFormError && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 px-1">
+                  {unitFormError}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -3617,31 +3708,59 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       )}
 
       {/* ==================== NEW / EDIT INVENTORY ITEM SHEET ==================== */}
+      {(() => {
+        const cleanBarcodeCheck = invBarcode.trim().replace(/\s+/g, '');
+        const invBarcodeDup =
+          Boolean(cleanBarcodeCheck) &&
+          inventory.some(
+            (x) =>
+              x.id !== editingInvId &&
+              x.barcode &&
+              x.barcode.trim().replace(/\s+/g, '') === cleanBarcodeCheck
+          );
+        const invExpInvalid = !editingInvId && Boolean(invExp) && !isValidJalaliDateOrder(today, invExp);
+        const canSaveInv =
+          Boolean(invName.trim()) &&
+          Boolean(invCat.trim()) &&
+          Boolean(invUnit.trim()) &&
+          Boolean(invLocation) &&
+          !invBarcodeDup &&
+          !invExpInvalid;
+        return (
       <GlassBottomSheet
         open={invModalOpen}
         onClose={() => {
           setInvFormError('');
+          setLotFormError('');
           setInvModalOpen(false);
           setEditingInvId(undefined);
         }}
-        confirmOnClose={Boolean(invName.trim() || invBarcode.trim() || invPurchaseCost > 0)}
+        confirmOnClose={Boolean(
+          invName.trim() ||
+            invBarcode.trim() ||
+            invPurchaseCost > 0 ||
+            invLots.length > 0 ||
+            (!editingInvId && invCat.trim())
+        )}
         confirmCloseMessage="مشخصات کالا هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
         title={editingInvId ? 'ویرایش کالای انبار' : 'کالای جدید انبار'}
         accentHex="#D97706"
         icon={editingInvId ? <Edit3 className="w-5 h-5" /> : <Package className="w-5 h-5" />}
         footer={
           <div className="space-y-1.5 w-full">
-            {(!invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation) && (
+            {!canSaveInv && (
               <p
                 role="status"
                 className="text-[11px] font-bold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-xl px-3 py-1.5 text-center"
               >
-                برای ذخیره تکمیل کنید:{' '}
+                برای ذخیره تکمیل یا اصلاح کنید:{' '}
                 {[
                   !invName.trim() && 'نام کالا',
                   !invCat.trim() && 'دسته‌بندی',
                   !invUnit.trim() && 'واحد کل',
                   !invLocation && 'انبار / یونیت',
+                  invBarcodeDup && 'بارکد تکراری',
+                  invExpInvalid && 'تاریخ انقضا نامعتبر (گذشته)',
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -3650,7 +3769,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <button
               type="submit"
               form="inv-item-form"
-              disabled={isSavingInv || !invName.trim() || !invCat.trim() || !invUnit.trim() || !invLocation}
+              disabled={isSavingInv || !canSaveInv}
               className="w-full min-h-[44px] py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2 transition"
             >
               {isSavingInv && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -3737,11 +3856,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <input
                 type="text"
                 dir="ltr"
+                aria-invalid={invBarcodeDup || undefined}
                 value={invBarcode}
                 onChange={(e) => setInvBarcode(e.target.value)}
                 placeholder="8809412004010"
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-mono font-bold placeholder:text-slate-400"
+                className={`w-full rounded-2xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-mono font-bold placeholder:text-slate-400 ${
+                  invBarcodeDup ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
+              {invBarcodeDup && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  این بارکد قبلاً برای کالای دیگری ثبت شده است.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">REF / LOT</label>
@@ -3889,7 +4016,12 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 تاریخ انقضا اصلی <span className="text-rose-500 font-black">*</span>
               </label>
-              <JalaliDatePicker value={invExp} onChange={setInvExp} />
+              <JalaliDatePicker value={invExp} onChange={setInvExp} required />
+              {invExpInvalid && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  تاریخ انقضای کالای جدید نمی‌تواند قبل از امروز باشد.
+                </p>
+              )}
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">فی خرید هر واحد (تومان)</label>
@@ -3966,7 +4098,19 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 <button
                   type="button"
                   onClick={() => {
-                    if (!newLotCode.trim() || newLotQty <= 0) return;
+                    if (!newLotCode.trim()) {
+                      setLotFormError('شماره LOT پارت را وارد کنید.');
+                      return;
+                    }
+                    if (newLotQty <= 0) {
+                      setLotFormError('تعداد پارت باید بیشتر از صفر باشد.');
+                      return;
+                    }
+                    if (newLotExp && !isValidJalaliDateOrder(today, newLotExp)) {
+                      setLotFormError('تاریخ انقضای پارت نمی‌تواند در گذشته باشد.');
+                      return;
+                    }
+                    setLotFormError('');
                     setInvLots((prev) =>
                       sortLotsByFefo([
                         ...prev,
@@ -3990,34 +4134,63 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 </button>
               </div>
             </div>
+            {lotFormError && (
+              <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                {lotFormError}
+              </p>
+            )}
           </div>
         </form>
       </GlassBottomSheet>
+        );
+      })()}
 
       {/* ==================== UNIT TRANSFER SHEET ==================== */}
+      {(() => {
+        const txSelectedItem = inventory.find((it) => it.id === txItemId);
+        const txAvailableInSource =
+          txSelectedItem && txFromUnit
+            ? txSelectedItem.unitStock && Object.keys(txSelectedItem.unitStock).length > 0
+              ? txSelectedItem.unitStock[txFromUnit] ?? 0
+              : txSelectedItem.quantity
+            : null;
+        const txSameUnit = Boolean(txFromUnit && txToUnit && txFromUnit === txToUnit);
+        const txQtyExceedsStock = txAvailableInSource !== null && txQty > txAvailableInSource;
+        const canSaveTx =
+          Boolean(txItemId) &&
+          Boolean(txFromUnit) &&
+          Boolean(txToUnit) &&
+          !txSameUnit &&
+          txQty > 0 &&
+          Number.isInteger(txQty) &&
+          !txQtyExceedsStock;
+        return (
       <GlassBottomSheet
         open={transferModalOpen}
         onClose={() => {
           setTxFormError('');
           setTransferModalOpen(false);
         }}
+        confirmOnClose={Boolean(txItemId || txFromUnit || txToUnit || txReason.trim())}
+        confirmCloseMessage="اطلاعات انتقال هنوز ثبت نشده است. می‌خواهید فرم را ببندید؟"
         title="انتقال کالا بین انبار و یونیت‌ها"
         accentHex="#0891B2"
         icon={<ArrowLeftRight className="w-5 h-5" />}
         footer={
           <div className="space-y-1.5 w-full">
-            {(!txItemId || !txFromUnit || !txToUnit || txFromUnit === txToUnit || txQty <= 0) && (
+            {!canSaveTx && (
               <p
                 role="status"
                 className="text-[11px] font-bold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-xl px-3 py-1.5 text-center"
               >
-                برای ثبت تکمیل کنید:{' '}
+                برای ثبت تکمیل یا اصلاح کنید:{' '}
                 {[
                   !txItemId && 'کالا',
                   !txFromUnit && 'مبدا',
                   !txToUnit && 'مقصد',
-                  txFromUnit && txToUnit && txFromUnit === txToUnit && 'مبدا و مقصد نباید یکی باشند',
+                  txSameUnit && 'مبدا و مقصد نباید یکی باشند',
                   txQty <= 0 && 'تعداد معتبر',
+                  txQtyExceedsStock && `تعداد بیشتر از موجودی مبدا (${toPersianDigits(txAvailableInSource ?? 0)})`,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -4026,10 +4199,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <button
               type="submit"
               form="inv-transfer-form"
-              disabled={!txItemId || !txFromUnit || !txToUnit || txFromUnit === txToUnit || txQty <= 0}
-              className="w-full min-h-[44px] py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-sm font-black shadow-md transition"
+              disabled={isSavingTransfer || !canSaveTx}
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2 transition"
             >
-              پیش‌نمایش و ثبت انتقال در کاردکس
+              {isSavingTransfer && <Loader2 className="w-4 h-4 animate-spin" />}
+              {isSavingTransfer ? 'در حال ثبت انتقال...' : 'پیش‌نمایش و ثبت انتقال در کاردکس'}
             </button>
           </div>
         }
@@ -4100,11 +4274,16 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   ...clinicUnits.map((u) => ({ value: u, label: u })),
                 ]}
                 className={`w-full min-h-[44px] rounded-2xl border bg-white dark:bg-slate-900 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 ${
-                  txFromUnit && txToUnit && txFromUnit === txToUnit
+                  txSameUnit
                     ? 'border-rose-400 dark:border-rose-500'
                     : 'border-slate-200 dark:border-slate-700'
                 }`}
               />
+              {txSameUnit && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  مبدا و مقصد نمی‌توانند یکسان باشند.
+                </p>
+              )}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -4116,13 +4295,26 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 type="text"
                 inputMode="numeric"
                 required
+                aria-invalid={txQtyExceedsStock || undefined}
                 value={toPersianDigits(txQty)}
                 onChange={(e) => {
                   const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                   setTxQty(Math.max(1, Number(d) || 1));
                 }}
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums"
+                className={`w-full rounded-2xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums ${
+                  txQtyExceedsStock ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
+              {txAvailableInSource !== null && (
+                <p
+                  role={txQtyExceedsStock ? 'alert' : undefined}
+                  className={`text-[11px] font-bold mt-1 tabular-nums ${
+                    txQtyExceedsStock ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  موجودی مبدا: {toPersianDigits(txAvailableInSource)} {txSelectedItem?.unit || 'واحد'}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">توضیح</label>
@@ -4137,8 +4329,20 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
         </form>
       </GlassBottomSheet>
+        );
+      })()}
 
       {/* ==================== PURCHASE ORDER SHEET ==================== */}
+      {(() => {
+        const poValidLines = poLines.filter((l) => l.itemName.trim() && l.quantity > 0);
+        const poIncompleteCount = poLines.length - poValidLines.length;
+        const poExpectedDateInvalid = Boolean(poExpectedDate) && !isValidJalaliDateOrder(today, poExpectedDate);
+        const canSavePo =
+          Boolean(poSupplier.trim()) &&
+          poValidLines.length > 0 &&
+          poIncompleteCount === 0 &&
+          !poExpectedDateInvalid;
+        return (
       <GlassBottomSheet
         open={poModalOpen}
         onClose={() => {
@@ -4152,15 +4356,17 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
         icon={<ShoppingCart className="w-5 h-5" />}
         footer={
           <div className="space-y-1.5 w-full">
-            {(!poSupplier.trim() || !poLines.some((l) => l.itemName.trim() && l.quantity > 0)) && (
+            {!canSavePo && (
               <p
                 role="status"
                 className="text-[11px] font-bold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-xl px-3 py-1.5 text-center"
               >
-                برای ثبت تکمیل کنید:{' '}
+                برای ثبت تکمیل یا اصلاح کنید:{' '}
                 {[
                   !poSupplier.trim() && 'تأمین‌کننده',
-                  !poLines.some((l) => l.itemName.trim() && l.quantity > 0) && 'حداقل یک قلم کالا',
+                  poValidLines.length === 0 && 'حداقل یک قلم کالا',
+                  poValidLines.length > 0 && poIncompleteCount > 0 && `${toPersianDigits(poIncompleteCount)} ردیف ناقص`,
+                  poExpectedDateInvalid && 'تاریخ تحویل در گذشته است',
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -4169,7 +4375,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <button
               type="submit"
               form="inv-po-form"
-              disabled={isSavingPo || !poSupplier.trim() || !poLines.some((l) => l.itemName.trim() && l.quantity > 0)}
+              disabled={isSavingPo || !canSavePo}
               className="w-full min-h-[44px] py-3 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2 transition"
             >
               {isSavingPo && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -4202,6 +4408,11 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تحویل مورد انتظار</label>
               <JalaliDatePicker value={poExpectedDate} onChange={setPoExpectedDate} />
+              {poExpectedDateInvalid && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  تاریخ تحویل نمی‌تواند قبل از امروز باشد.
+                </p>
+              )}
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -4294,18 +4505,21 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 <div className="grid grid-cols-3 gap-1.5">
                   <input
                     type="text"
+                    aria-label="نام کالا در سفارش خرید"
                     value={ln.itemName}
                     onChange={(e) =>
                       setPoLines((prev) =>
                         prev.map((row, rIdx) => (rIdx === idx ? { ...row, itemName: e.target.value } : row))
                       )
                     }
-                    placeholder="نام کالا"
+                    placeholder="نام کالا *"
                     className="col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-1.5 text-xs placeholder:text-slate-400"
                   />
                   <input
                     type="text"
                     inputMode="numeric"
+                    aria-label="تعداد سفارش"
+                    placeholder="تعداد"
                     value={toPersianDigits(ln.quantity)}
                     onChange={(e) => {
                       const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
@@ -4319,6 +4533,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   />
                   <div className="col-span-3">
                     <TomanAmountInput
+                      label="فی خرید (تومان)"
                       value={ln.unitCost}
                       onChange={(val) =>
                         setPoLines((prev) =>
@@ -4344,35 +4559,75 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
         </form>
       </GlassBottomSheet>
+        );
+      })()}
 
       {/* ==================== AUTOCLAVE CYCLE SHEET ==================== */}
+      {(() => {
+        const autoSafeTemp = Number(autoTempC);
+        const autoTempInvalid = !Number.isFinite(autoSafeTemp) || autoSafeTemp < 100 || autoSafeTemp > 160;
+        const autoSafePressure = sanitizeNonNegativeDecimal(autoPressureBar);
+        const autoPressureInvalid =
+          !Number.isFinite(autoSafePressure) || autoSafePressure <= 0 || autoSafePressure > 5;
+        const autoResolvedCycle = autoCycleNumber.trim();
+        const autoResolvedDevice = autoDeviceName.trim() || 'اتوکلاو کلاس B';
+        const autoDuplicateCycle =
+          Boolean(autoResolvedCycle) &&
+          Boolean(autoDateKey) &&
+          autoclaveLogs.some(
+            (c) =>
+              c.dateKey === autoDateKey &&
+              c.cycleNumber.trim().toLowerCase() === autoResolvedCycle.toLowerCase() &&
+              c.deviceName.trim().toLowerCase() === autoResolvedDevice.toLowerCase()
+          );
+        const autoWillFailSterilization =
+          !autoBowieDick || (autoSporeDone && autoSporeResult === 'positive_fail');
+        const canSaveAuto =
+          Boolean(autoResolvedCycle) &&
+          Boolean(autoDateKey) &&
+          !autoTempInvalid &&
+          !autoPressureInvalid &&
+          !autoDuplicateCycle;
+        return (
       <GlassBottomSheet
         open={autoclaveModalOpen}
         onClose={() => {
           setAutoFormError('');
+          setAutoPackError('');
           setAutoclaveModalOpen(false);
         }}
+        confirmOnClose={Boolean(autoNotes.trim() || autoPackBarcodes.length > 0)}
+        confirmCloseMessage="اطلاعات سیکل اتوکلاو هنوز ذخیره نشده است. می‌خواهید فرم را ببندید؟"
         title="ثبت سیکل اتوکلاو"
         accentHex="#0D9488"
         icon={<ShieldCheck className="w-5 h-5" />}
         footer={
           <div className="space-y-1.5 w-full">
-            {(!autoCycleNumber.trim() || !autoDateKey) && (
+            {!canSaveAuto && (
               <p
                 role="status"
                 className="text-[11px] font-bold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-xl px-3 py-1.5 text-center"
               >
-                برای ثبت تکمیل کنید:{' '}
-                {[!autoCycleNumber.trim() && 'شماره سیکل', !autoDateKey && 'تاریخ'].filter(Boolean).join(' · ')}
+                برای ثبت تکمیل یا اصلاح کنید:{' '}
+                {[
+                  !autoResolvedCycle && 'شماره سیکل',
+                  !autoDateKey && 'تاریخ',
+                  autoDuplicateCycle && 'شماره سیکل تکراری',
+                  autoTempInvalid && 'دما (۱۰۰ تا ۱۶۰)',
+                  autoPressureInvalid && 'فشار (۰٫۱ تا ۵)',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
               </p>
             )}
             <button
               type="submit"
               form="autoclave-cycle-form"
-              disabled={!autoCycleNumber.trim() || !autoDateKey}
-              className="w-full min-h-[44px] py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-black shadow-md transition"
+              disabled={isSavingAuto || !canSaveAuto}
+              className="w-full min-h-[44px] py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-sm font-black shadow-md inline-flex items-center justify-center gap-2 transition"
             >
-              ثبت سیکل استریل
+              {isSavingAuto && <Loader2 className="w-4 h-4 animate-spin" />}
+              {isSavingAuto ? 'در حال ثبت سیکل...' : 'ثبت سیکل استریل'}
             </button>
           </div>
         }
@@ -4400,10 +4655,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <input
                 type="text"
                 required
+                aria-invalid={autoDuplicateCycle || undefined}
                 value={autoCycleNumber}
                 onChange={(e) => setAutoCycleNumber(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums"
+                className={`w-full rounded-2xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums ${
+                  autoDuplicateCycle ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
+              {autoDuplicateCycle && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  این شماره سیکل در همین تاریخ ثبت شده است.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">دستگاه</label>
@@ -4421,7 +4684,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <JalaliDatePicker value={autoDateKey} onChange={setAutoDateKey} required />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">ساعت سیکل</label>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">ساعت سیکل (تهران)</label>
               <PersianTimeSelect
                 value={autoTime}
                 onChange={setAutoTime}
@@ -4448,13 +4711,21 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               <input
                 type="text"
                 inputMode="numeric"
+                aria-invalid={autoTempInvalid || undefined}
                 value={toPersianDigits(autoTempC)}
                 onChange={(e) => {
                   const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                   setAutoTempC(d ? Math.max(0, Math.min(200, Number(d))) : 0);
                 }}
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums"
+                className={`w-full rounded-2xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums ${
+                  autoTempInvalid ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
+              {autoTempInvalid && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  دمای مجاز: ۱۰۰ تا ۱۶۰ درجه سانتی‌گراد
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -4464,6 +4735,7 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 type="text"
                 inputMode="decimal"
                 dir="ltr"
+                aria-invalid={autoPressureInvalid || undefined}
                 value={autoPressureBar ? toPersianDigits(autoPressureBar) : ''}
                 onChange={(e) => {
                   const cleaned = toEnglishDigits(e.target.value)
@@ -4476,8 +4748,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                   setAutoPressureBar(normalized);
                 }}
                 placeholder="۲٫۱"
-                className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums text-right placeholder:text-slate-400"
+                className={`w-full rounded-2xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums text-right placeholder:text-slate-400 ${
+                  autoPressureInvalid ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
               />
+              {autoPressureInvalid && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  فشار مجاز: ۰٫۱ تا ۵ bar
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تست بووی‌دیک</label>
@@ -4518,6 +4797,18 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
             </div>
           </div>
 
+          {autoWillFailSterilization && (
+            <div
+              role="alert"
+              className="rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 px-3 py-2 text-[11px] font-black text-rose-800 dark:text-rose-200 flex items-start gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              <span>
+                هشدار کنترل عفونت: نتیجه تست ناموفق است. پس از ثبت، از مصرف پک‌های این سیکل خودداری کرده و دستگاه را بررسی و استریل مجدد انجام دهید.
+              </span>
+            </div>
+          )}
+
           <ClinicalStepHeader
             step={3}
             title="بارکد پک‌های استریل این سیکل"
@@ -4531,7 +4822,9 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 type="button"
                 onClick={() => {
                   const code = `PKG-${autoCycleNumber || 'C01'}-${secureRandomDigits(3)}`;
+                  if (autoPackBarcodes.includes(code)) return;
                   setAutoPackBarcodes((prev) => [...prev, code]);
+                  setAutoPackError('');
                 }}
                 className="min-h-[36px] px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-black transition"
               >
@@ -4564,22 +4857,51 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
                 type="text"
                 dir="ltr"
                 value={autoNewPackCode}
-                onChange={(e) => setAutoNewPackCode(e.target.value)}
+                aria-label="کد پک دستی"
+                onChange={(e) => {
+                  setAutoNewPackCode(e.target.value);
+                  if (autoPackError) setAutoPackError('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const code = autoNewPackCode.trim();
+                    if (!code) return;
+                    if (autoPackBarcodes.includes(code)) {
+                      setAutoPackError('این کد پک قبلاً اضافه شده است.');
+                      return;
+                    }
+                    setAutoPackBarcodes((prev) => [...prev, code]);
+                    setAutoNewPackCode('');
+                    setAutoPackError('');
+                  }
+                }}
                 placeholder="افزودن کد پک دستی..."
                 className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-2.5 py-2 text-xs font-mono placeholder:text-slate-400"
               />
               <button
                 type="button"
                 onClick={() => {
-                  if (!autoNewPackCode.trim()) return;
-                  setAutoPackBarcodes((prev) => [...prev, autoNewPackCode.trim()]);
+                  const code = autoNewPackCode.trim();
+                  if (!code) return;
+                  if (autoPackBarcodes.includes(code)) {
+                    setAutoPackError('این کد پک قبلاً اضافه شده است.');
+                    return;
+                  }
+                  setAutoPackBarcodes((prev) => [...prev, code]);
                   setAutoNewPackCode('');
+                  setAutoPackError('');
                 }}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 text-white text-[11px] font-black shrink-0"
               >
                 افزودن
               </button>
             </div>
+            {autoPackError && (
+              <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                {autoPackError}
+              </p>
+            )}
           </div>
 
           <div>
@@ -4594,6 +4916,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
         </form>
       </GlassBottomSheet>
+        );
+      })()}
 
       <PrintSlipModal slip={printSlip} onClose={() => setPrintSlip(null)} />
 
@@ -4626,12 +4950,30 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
       />
 
       {/* ==================== NEW MESSAGE / CAMPAIGN MODAL SHEET ==================== */}
+      {(() => {
+        const isBroadcastRecipient =
+          msgTargetName === 'همه بیماران' || msgTargetName === 'همه پرسنل مطب';
+        const msgPhoneInvalid =
+          mode !== 'marketing' &&
+          !isBroadcastRecipient &&
+          Boolean(msgTargetPhone.trim()) &&
+          !isValidLandlineOrMobile(msgTargetPhone);
+        const msgCharCount = msgBody.length;
+        const msgPages = msgCharCount === 0 ? 0 : msgCharCount <= 70 ? 1 : Math.ceil(msgCharCount / 67);
+        const canSendMsg =
+          Boolean(msgTargetName.trim()) &&
+          Boolean(msgTitle.trim()) &&
+          Boolean(msgBody.trim()) &&
+          !msgPhoneInvalid;
+        return (
       <GlassBottomSheet
         open={msgModalOpen}
         onClose={() => {
           setMsgFormError('');
           setMsgModalOpen(false);
         }}
+        confirmOnClose={Boolean(msgTitle.trim() || msgBody.trim())}
+        confirmCloseMessage="متن پیام هنوز ارسال نشده است. می‌خواهید فرم را ببندید؟"
         title={mode === 'marketing' ? 'کمپین جدید' : 'پیام جدید'}
         accentHex={mode === 'marketing' ? '#DB2777' : '#0284C7'}
         icon={mode === 'marketing' ? <Megaphone className="w-5 h-5" /> : <Mail className="w-5 h-5" />}
@@ -4680,6 +5022,30 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               className="w-full min-h-[44px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100"
             />
           </div>
+          {mode !== 'marketing' && msgTargetName.trim() && !isBroadcastRecipient && (
+            <div>
+              <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
+                شماره تماس گیرنده
+              </label>
+              <input
+                type="tel"
+                inputMode="tel"
+                dir={msgTargetPhone ? 'ltr' : 'rtl'}
+                aria-invalid={msgPhoneInvalid || undefined}
+                value={msgTargetPhone}
+                onChange={(e) => setMsgTargetPhone(e.target.value)}
+                placeholder="۰۹۱۲..."
+                className={`w-full rounded-2xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2.5 text-sm font-bold tabular-nums text-right placeholder:text-slate-400 ${
+                  msgPhoneInvalid ? 'border-rose-400 dark:border-rose-500' : 'border-slate-200 dark:border-slate-700'
+                }`}
+              />
+              {msgPhoneInvalid && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  شماره تماس گیرنده معتبر نیست (شماره موبایل ۱۱ رقمی یا تلفن ثابت معتبر وارد کنید).
+                </p>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2">
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
@@ -4730,17 +5096,22 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
               placeholder="متن پیام..."
               className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3.5 py-2.5 text-sm placeholder:text-slate-400"
             />
+            <div className="mt-1 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums px-1">
+              <span>{toPersianDigits(msgCharCount)} کاراکتر</span>
+              <span>{toPersianDigits(msgPages)} صفحه پیامک فارسی</span>
+            </div>
           </div>
-          {(!msgTargetName.trim() || !msgTitle.trim() || !msgBody.trim()) && (
+          {!canSendMsg && (
             <p
               role="status"
               className="text-[11px] font-bold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-xl px-3 py-1.5 text-center"
             >
-              برای ارسال پیام تکمیل کنید:{' '}
+              برای ارسال پیام تکمیل یا اصلاح کنید:{' '}
               {[
                 !msgTargetName.trim() ? 'گیرنده' : null,
                 !msgTitle.trim() ? 'عنوان' : null,
                 !msgBody.trim() ? 'متن پیام' : null,
+                msgPhoneInvalid ? 'شماره تماس معتبر' : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -4749,15 +5120,15 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           <div className="flex items-center gap-2">
             <button
               type="submit"
-              disabled={!msgTargetName.trim() || !msgTitle.trim() || !msgBody.trim()}
+              disabled={isSendingMsg || !canSendMsg}
               className={`flex-1 min-h-[44px] py-3 rounded-2xl disabled:opacity-50 text-white text-sm font-black flex items-center justify-center gap-1.5 shadow-md transition ${
                 mode === 'marketing' ? 'bg-pink-600 hover:bg-pink-700' : 'bg-sky-600 hover:bg-sky-700'
               }`}
             >
-              <Send className="w-4 h-4" />
-              پیش‌نمایش و ارسال
+              {isSendingMsg ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              {isSendingMsg ? 'در حال ارسال...' : 'پیش‌نمایش و ارسال'}
             </button>
-            {msgTargetPhone && (
+            {msgTargetPhone && !msgPhoneInvalid && (
               <a
                 href={buildSmsHref(msgTargetPhone, msgBody)}
                 className="min-h-[44px] px-4 py-3 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-black flex items-center justify-center"
@@ -4768,6 +5139,8 @@ export const InventoryMessagesMarketingAI: React.FC<InventoryMessagesMarketingAI
           </div>
         </form>
       </GlassBottomSheet>
+        );
+      })()}
       <AdminRecordEditSheet
         target={adminEditTarget}
         onClose={() => setAdminEditTarget(null)}

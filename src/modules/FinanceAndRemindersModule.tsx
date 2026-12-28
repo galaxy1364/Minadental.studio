@@ -2906,7 +2906,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                     );
                   })}
                 </div>
-                <span className="shrink-0 text-[10.5px] font-black text-slate-500 tabular-nums whitespace-nowrap">
+                <span className="shrink-0 text-[11px] font-black text-slate-500 tabular-nums whitespace-nowrap">
                   {toPersianDigits(filteredFinancials.length)} فقره
                 </span>
               </div>
@@ -2928,7 +2928,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   activeChip === 'guarantee' ||
                   activeChip === 'promissory' ||
                   activeChip === 'installments') && (
-                  <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-white/10 p-0.5 text-[10.5px] font-black">
+                  <div className="inline-flex items-center rounded-xl bg-slate-100 dark:bg-white/10 p-0.5 text-[11px] font-black">
                     <button
                       type="button"
                       onClick={() => setCheckViewMode('monthly')}
@@ -2955,7 +2955,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 )}
                 {activeChip === 'installments' && canManageFinance && (
                   <div
-                    className="inline-flex items-center rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/60 p-0.5 text-[10.5px] font-black"
+                    className="inline-flex items-center rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800/60 p-0.5 text-[11px] font-black"
                     role="group"
                     aria-label="روش پرداخت اقساط"
                   >
@@ -3088,7 +3088,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                         triggerHaptic('success');
                                         void handlePayOneInstallment(plan.nextDueItem!);
                                       }}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black"
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black"
                                     >
                                       ثبت پرداخت قسط بعدی
                                     </button>
@@ -3096,7 +3096,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                   <button
                                     type="button"
                                     onClick={() => setCheckViewMode('cards')}
-                                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 text-slate-700 text-[10.5px] font-black"
+                                    className="px-2.5 py-1 rounded-lg bg-slate-200/80 text-slate-700 text-[11px] font-black"
                                   >
                                     مشاهده همه اقساط
                                   </button>
@@ -3434,7 +3434,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             <span className="text-xs font-black text-slate-800 dark:text-slate-100 tabular-nums whitespace-nowrap">
                               {group.label}
                             </span>
-                            <span className="text-[10.5px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
+                            <span className="text-[11px] font-bold text-slate-400 tabular-nums whitespace-nowrap">
                               · {toPersianDigits(group.items.length)} فقره
                             </span>
                           </div>
@@ -3486,7 +3486,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                           {formatJalaliDisplay(f.dueDateKey)}
                                         </span>
                                         {f.bankName && (
-                                          <span className="text-[10.5px] font-bold text-slate-500 truncate">
+                                          <span className="text-[11px] font-bold text-slate-500 truncate">
                                             · {f.bankName}
                                           </span>
                                         )}
@@ -3504,7 +3504,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                       </div>
                                     </div>
                                     <div className="text-left shrink-0 space-y-0.5">
-                                      <div className={`text-[10.5px] font-black ${statusColor}`}>
+                                      <div className={`text-[11px] font-black ${statusColor}`}>
                                         {statusLabel}
                                       </div>
                                       <div className="text-xs font-black text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
@@ -3738,7 +3738,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                     onClick={() =>
                                       setAdminEditTarget({ type: 'financial', record: f })
                                     }
-                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10.5px] font-black"
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-black"
                                   >
                                     ویرایش کامل
                                   </button>
@@ -4460,7 +4460,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                 <span className="text-[11px] font-black text-emerald-900 dark:text-emerald-200 truncate">
                   پیشنهاد هوشمند: {latest.patientName} · {latest.title}
                 </span>
-                <span className="text-[10.5px] font-black text-emerald-700 dark:text-emerald-300 shrink-0">
+                <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-300 shrink-0">
                   انتخاب سریع
                 </span>
               </button>
@@ -4598,13 +4598,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
               <div className="rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200/90 dark:border-white/10 p-2.5 space-y-2">
                 <div className="grid grid-cols-3 gap-1.5 text-center tabular-nums">
                   <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
-                    <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">کل کارکرد</span>
+                    <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">کل کارکرد</span>
                     <span className="block text-[11px] font-black text-slate-900 dark:text-slate-100 mt-0.5 truncate">
                       {shortToman(debtSummary.totalCost)}
                     </span>
                   </div>
                   <div className="rounded-xl bg-white dark:bg-white/5 border border-slate-100 dark:border-white/10 px-2 py-1.5">
-                    <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
+                    <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">پرداخت‌شده</span>
                     <span className="block text-[11px] font-black text-emerald-700 dark:text-emerald-400 mt-0.5 truncate">
                       {shortToman(debtSummary.totalPaid)}
                     </span>
@@ -4618,7 +4618,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         : 'bg-white dark:bg-white/5 border-slate-100 dark:border-white/10'
                     }`}
                   >
-                    <span className="block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                    <span className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
                       {debtSummary.creditBalance > 0 ? 'اعتبار کیف‌پول' : 'مانده بدهی'}
                     </span>
                     <span
@@ -4661,7 +4661,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   </button>
                 )}
                 {isOverpay && overpayExtra > 0 && (
-                  <p className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 px-2.5 py-1.5 text-[10.5px] font-black text-sky-800 dark:text-sky-300 tabular-nums">
+                  <p className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 px-2.5 py-1.5 text-[11px] font-black text-sky-800 dark:text-sky-300 tabular-nums">
                     توجه: {shortToman(overpayExtra)} مازاد بدهی فعلی است و به‌عنوان بستانکاری (علی‌الحساب/کیف پول) بیمار ذخیره می‌شود.
                   </p>
                 )}
@@ -4705,7 +4705,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             if (t.doctorName) setFinDoctorName(t.doctorName);
                             if (rem > 0) setFinAmount(rem);
                           }}
-                          className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[10.5px] font-extrabold transition ${
+                          className={`shrink-0 px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold transition ${
                             isSel
                               ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                               : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-emerald-200 dark:border-emerald-700 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/50'
@@ -4825,7 +4825,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   )}
                   {finPaymentMethod === 'pos' && finAmount > 0 && (
                     <div className="col-span-full space-y-1.5">
-                      <p className="text-[10.5px] font-bold text-sky-700 bg-sky-50/80 border border-sky-200/80 rounded-xl px-2.5 py-1.5">
+                      <p className="text-[11px] font-bold text-sky-700 bg-sky-50/80 border border-sky-200/80 rounded-xl px-2.5 py-1.5">
                         این مبلغ به‌صورت خودکار در بخش «پوز و جابجایی» ثبت می‌شود.
                       </p>
                       <button
@@ -4866,7 +4866,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                       </button>
                       {posBridgeStatus && (
                         <p
-                          className={`text-[10.5px] font-bold rounded-xl px-2.5 py-1.5 border ${
+                          className={`text-[11px] font-bold rounded-xl px-2.5 py-1.5 border ${
                             posBridgeStatus.startsWith('ثبت دستی')
                               ? 'text-amber-800 bg-amber-50 border-amber-200'
                               : posBridgeStatus.includes('خطا')
@@ -5135,7 +5135,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-xs font-bold text-slate-600 dark:text-slate-300">شناسه صیادی</label>
                     <span
-                      className={`text-[10px] font-black tabular-nums ${
+                      className={`text-[11px] font-black tabular-nums ${
                         finSayadiId && isValidSayadiIdFormat(finSayadiId)
                           ? 'text-emerald-700 dark:text-emerald-400'
                           : finSayadiId
@@ -5312,7 +5312,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               setFinAmount(selectedPatientCoverage.unpaidTreatmentDebt);
                             }
                           }}
-                          className="text-[10px] font-black text-emerald-700 dark:text-emerald-400"
+                          className="text-[11px] font-black text-emerald-700 dark:text-emerald-400"
                         >
                           مانده
                         </button>
@@ -5616,6 +5616,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       <GlassBottomSheet
         open={Boolean(settlingDocRow)}
         onClose={() => setSettlingDocRow(null)}
+        confirmOnClose={Boolean(settlingDocRow)}
         title="ثبت تسویه ماهانه پزشک"
         subtitle={
           settlingDocRow
@@ -5702,14 +5703,14 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                   <button
                     type="button"
                     onClick={() => setSettleAmount(Math.round(settlingDocRow.remainingPayableToDoctor / 2))}
-                    className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[10.5px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-[11px] font-black"
                   >
                     ۵۰٪
                   </button>
                   <button
                     type="button"
                     onClick={() => setSettleAmount(settlingDocRow.remainingPayableToDoctor)}
-                    className="px-2 py-0.5 rounded-lg bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[10.5px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-violet-100 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 text-[11px] font-black"
                   >
                     کل مانده
                   </button>

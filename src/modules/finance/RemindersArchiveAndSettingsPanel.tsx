@@ -91,7 +91,7 @@ export const RemindersArchivePanel: React.FC<RemindersArchivePanelProps> = ({
                 <h4 className="text-xs font-black text-slate-700 dark:text-slate-200 line-through truncate">
                   {cr.title}
                 </h4>
-                <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 tabular-nums mt-0.5 truncate">
+                <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 tabular-nums mt-0.5 truncate">
                   {cr.completedAtKey
                     ? `انجام: ${formatJalaliDisplay(cr.completedAtKey)}`
                     : formatJalaliDisplay(cr.dueDateKey)}

@@ -348,7 +348,7 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
 
         {endoRecords?.[code]?.canals?.length ? (
           <span
-            className={`absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full text-[10px] font-black leading-tight tabular-nums ${
+            className={`absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full text-[11px] font-black leading-tight tabular-nums ${
               isSelected ? 'bg-white text-purple-700' : 'bg-purple-600 text-white'
             }`}
             title={`${toPersianDigits(endoRecords[code].canals.length)} کانال ریشه`}
@@ -388,7 +388,7 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
         )}
 
         {info && info.count > 0 && (
-          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full bg-slate-900/85 text-white text-[10px] font-black leading-tight tabular-nums shadow-xs">
+          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-1 rounded-full bg-slate-900/85 text-white text-[11px] font-black leading-tight tabular-nums shadow-xs">
             {toPersianDigits(info.count)}
           </span>
         )}
@@ -438,7 +438,7 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
       </div>
 
       {/* Whole-Mouth Clinical Summary Strip */}
-      <div dir="rtl" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar ios-momentum-scroll pb-0.5 text-[10.5px] font-black tabular-nums">
+      <div dir="rtl" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar ios-momentum-scroll pb-0.5 text-[11px] font-black tabular-nums">
         <span className="px-2.5 py-1 rounded-xl bg-slate-900 text-white whitespace-nowrap shrink-0">
           دندان درگیر/درمان: {toPersianDigits(summaryCounts.total)}
         </span>
@@ -471,20 +471,20 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
 
       {/* Interactive 4-Quadrant Anatomical Palmer Odontogram */}
       <div className="space-y-1">
-        <p dir="rtl" className="sm:hidden text-[10px] font-bold text-slate-400 text-center">
+        <p dir="rtl" className="sm:hidden text-[11px] font-bold text-slate-400 text-center">
           برای مشاهده کامل هر دو سمت فک، چارت را به چپ و راست بکشید
         </p>
         <div className="overflow-x-auto no-scrollbar ios-momentum-scroll pb-1.5">
           <div className="min-w-[580px] grid grid-cols-2">
             <div className="border-b-2 border-r-2 border-slate-300 p-2">
-              <div className="text-[10px] font-bold text-slate-500 mb-1.5 text-left">بالا راست</div>
+              <div className="text-[11px] font-bold text-slate-500 mb-1.5 text-left">بالا راست</div>
               <div className="flex items-center justify-end gap-1">
                 {rightOrder.map((n) => renderTooth('UR', n))}
               </div>
             </div>
 
             <div className="border-b-2 border-slate-300 p-2">
-              <div className="text-[10px] font-bold text-slate-500 mb-1.5 text-right">بالا چپ</div>
+              <div className="text-[11px] font-bold text-slate-500 mb-1.5 text-right">بالا چپ</div>
               <div className="flex items-center justify-start gap-1">
                 {leftOrder.map((n) => renderTooth('UL', n))}
               </div>
@@ -494,14 +494,14 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
               <div className="flex items-center justify-end gap-1">
                 {rightOrder.map((n) => renderTooth('LR', n))}
               </div>
-              <div className="text-[10px] font-bold text-slate-500 mt-1.5 text-left">پایین راست</div>
+              <div className="text-[11px] font-bold text-slate-500 mt-1.5 text-left">پایین راست</div>
             </div>
 
             <div className="p-2">
               <div className="flex items-center justify-start gap-1">
                 {leftOrder.map((n) => renderTooth('LL', n))}
               </div>
-              <div className="text-[10px] font-bold text-slate-500 mt-1.5 text-right">پایین چپ</div>
+              <div className="text-[11px] font-bold text-slate-500 mt-1.5 text-right">پایین چپ</div>
             </div>
           </div>
         </div>
@@ -525,7 +525,7 @@ export const PalmerChart: React.FC<PalmerChartProps> = ({
             <button
               type="button"
               onClick={() => setHighlightCat(null)}
-              className="text-[10.5px] font-black text-rose-600"
+              className="text-[11px] font-black text-rose-600"
             >
               نمایش همه
             </button>

@@ -736,16 +736,16 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
       className="fixed inset-0 z-[120] bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
       dir="rtl"
     >
-      <div className="w-full max-w-lg bg-white rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-slate-200 overflow-hidden max-h-[94dvh] flex flex-col">
+      <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[94dvh] flex flex-col">
         {/* Header */}
-        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-3 bg-slate-900 dark:bg-slate-950 text-white flex items-center justify-between gap-2 shrink-0 border-b border-slate-800">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center shrink-0">
               <ScanBarcode className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black truncate">{title}</h3>
-              {subtitle && <p className="text-[10.5px] font-bold text-slate-300 truncate">{subtitle}</p>}
+              {subtitle && <p className="text-[11px] font-bold text-slate-300 truncate">{subtitle}</p>}
             </div>
           </div>
           <button
@@ -754,7 +754,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               stopCameraStream();
               onClose();
             }}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0"
             aria-label="بستن اسکنر"
           >
             <X className="w-4 h-4" />
@@ -762,21 +762,21 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
         </div>
 
         {/* Mode Switcher: Live Optical Scanner vs Manual/Catalog */}
-        <div className="px-3.5 pt-3 pb-2 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-200/75">
+        <div className="px-3.5 pt-3 pb-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex-1 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-200/75 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setActiveTab('live');
               }}
-              className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+              className={`min-h-[40px] py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
                 activeTab === 'live'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              <Camera className="w-3.5 h-3.5 text-cyan-600" />
+              <Camera className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
               <span>خواندن زنده با دوربین</span>
             </button>
             <button
@@ -785,19 +785,19 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                 triggerHaptic('selection');
                 setActiveTab('manual');
               }}
-              className={`py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
+              className={`min-h-[40px] py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition ${
                 activeTab === 'manual'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
               }`}
             >
-              <Keyboard className="w-3.5 h-3.5 text-slate-600" />
+              <Keyboard className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
               <span>ورود دستی / کاتالوگ</span>
             </button>
           </div>
         </div>
 
-        <div className="p-3.5 overflow-y-auto space-y-3">
+        <div className="p-3.5 overflow-y-auto space-y-3 bg-white dark:bg-slate-900">
           {activeTab === 'live' ? (
             <>
               {/* TRUE REAL-TIME LIVE VIEWFINDER (Zero Photo Taking) */}
@@ -882,7 +882,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                           key={z}
                           type="button"
                           onClick={() => void applyZoom(z)}
-                          className={`px-2 py-0.5 rounded-lg text-[10.5px] font-black tabular-nums ${
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-black tabular-nums ${
                             Math.abs(zoomLevel - z) < 0.2
                               ? 'bg-cyan-500 text-white'
                               : 'text-slate-200 hover:bg-white/10'
@@ -898,11 +898,11 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
                 {/* Bottom Live Guidance Bar */}
                 {cameraActive && !liveDecoded && (
-                  <div className="absolute bottom-2.5 inset-x-3 pointer-events-none flex items-center justify-between gap-2 bg-slate-950/80 border border-white/10 rounded-xl px-3 py-1.5 text-[10.5px] font-bold text-slate-100">
+                  <div className="absolute bottom-2.5 inset-x-3 pointer-events-none flex items-center justify-between gap-2 bg-slate-950/80 border border-white/10 rounded-xl px-3 py-1.5 text-[11px] font-bold text-slate-100">
                     <span className="truncate">
                       بارکد یا DataMatrix جعبه را داخل کادر نگه دارید (بدون نیاز به عکس)
                     </span>
-                    <span className="text-cyan-300 font-mono text-[10px] shrink-0" dir="ltr">
+                    <span className="text-cyan-300 font-mono text-[11px] shrink-0" dir="ltr">
                       LIVE · {framesScanned > 0 ? 'SCAN' : 'READY'}
                     </span>
                   </div>
@@ -923,7 +923,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                         e.stopPropagation();
                         void startLiveCamera(facingMode);
                       }}
-                      className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-black flex items-center gap-1.5"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-black flex items-center gap-1.5"
                     >
                       <Camera className="w-4 h-4" />
                       <span>اتصال مجدد دوربین زنده</span>
@@ -934,10 +934,10 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
               {/* Instant Auto-Submit Option */}
               <div className="flex items-center justify-between gap-2 px-1">
-                <p className="text-[11px] font-bold text-slate-500">
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                   پشتیبانی واقعی از GS1 DataMatrix · Code-128 · HIBC · EAN-13 · QR
                 </p>
-                <label className="flex items-center gap-1.5 text-[11px] font-black text-slate-700 cursor-pointer shrink-0">
+                <label className="flex items-center gap-1.5 text-[11px] font-black text-slate-700 dark:text-slate-200 cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={autoSubmitOnScan}
@@ -950,15 +950,15 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
               {/* REAL DECODED BARCODE DATA CARD */}
               {liveDecoded && (
-                <div className="rounded-[20px] bg-emerald-50/90 border border-emerald-300 p-3.5 space-y-2.5">
+                <div className="rounded-[20px] bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-300 dark:border-emerald-700/60 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-emerald-900">
-                      <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 shrink-0" />
+                    <div className="flex items-center gap-1.5 text-emerald-900 dark:text-emerald-200">
+                      <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                       <span className="text-xs font-black">اطلاعات واقعی بارکد خوانده شد</span>
                     </div>
                     <span
                       dir="ltr"
-                      className="text-[10.5px] font-mono font-black text-emerald-800 bg-white px-2 py-0.5 rounded-lg border border-emerald-200"
+                      className="text-[11px] font-mono font-black text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-900 px-2 py-0.5 rounded-lg border border-emerald-200 dark:border-emerald-700/60"
                     >
                       {liveDecoded.parsed.standard}
                     </span>
@@ -966,15 +966,15 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
                   {/* Decoded Structured Fields Grid */}
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
-                      <span className="block text-[10px] font-bold text-slate-500">کد بارکد / GTIN</span>
-                      <span dir="ltr" className="block font-mono font-black text-slate-900 truncate mt-0.5">
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 px-2.5 py-2">
+                      <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">کد بارکد / GTIN</span>
+                      <span dir="ltr" className="block font-mono font-black text-slate-900 dark:text-slate-100 truncate mt-0.5">
                         {liveDecoded.parsed.barcode}
                       </span>
                     </div>
-                    <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
-                      <span className="block text-[10px] font-bold text-slate-500">برند / مبدا</span>
-                      <span className="block font-black text-slate-900 truncate mt-0.5">
+                    <div className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 px-2.5 py-2">
+                      <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">برند / مبدا</span>
+                      <span className="block font-black text-slate-900 dark:text-slate-100 truncate mt-0.5">
                         {liveDecoded.parsed.brand || 'بارکد استاندارد'}
                         {liveDecoded.parsed.manufacturerCountry
                           ? ` · ${liveDecoded.parsed.manufacturerCountry}`
@@ -982,17 +982,17 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                       </span>
                     </div>
                     {(liveDecoded.parsed.refCode || liveDecoded.parsed.size) && (
-                      <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
-                        <span className="block text-[10px] font-bold text-slate-500">کد REF / سایز</span>
-                        <span dir="ltr" className="block font-mono font-black text-slate-900 truncate mt-0.5">
+                      <div className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 px-2.5 py-2">
+                        <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">کد REF / سایز</span>
+                        <span dir="ltr" className="block font-mono font-black text-slate-900 dark:text-slate-100 truncate mt-0.5">
                           {[liveDecoded.parsed.refCode, liveDecoded.parsed.size].filter(Boolean).join(' · ')}
                         </span>
                       </div>
                     )}
                     {(liveDecoded.parsed.lotNumber || liveDecoded.parsed.expiryJalaliKey) && (
-                      <div className="rounded-xl bg-white border border-emerald-200/80 px-2.5 py-2">
-                        <span className="block text-[10px] font-bold text-slate-500">LOT / تاریخ انقضا</span>
-                        <span className="block font-black text-slate-900 truncate mt-0.5 tabular-nums">
+                      <div className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 px-2.5 py-2">
+                        <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">LOT / تاریخ انقضا</span>
+                        <span className="block font-black text-slate-900 dark:text-slate-100 truncate mt-0.5 tabular-nums">
                           {liveDecoded.parsed.lotNumber ? `LOT: ${liveDecoded.parsed.lotNumber}` : ''}
                           {liveDecoded.parsed.lotNumber && liveDecoded.parsed.expiryJalaliKey ? ' · ' : ''}
                           {liveDecoded.parsed.expiryJalaliKey
@@ -1004,7 +1004,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                   </div>
 
                   {liveDecoded.parsed.isExpired && (
-                    <div className="rounded-xl bg-rose-100 border border-rose-300 px-3 py-1.5 text-[11px] font-black text-rose-800 flex items-center gap-1.5">
+                    <div className="rounded-xl bg-rose-100 dark:bg-rose-950/50 border border-rose-300 dark:border-rose-700/60 px-3 py-1.5 text-[11px] font-black text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
                       <span>هشدار: تاریخ انقضای درج‌شده در این بارکد گذشته است!</span>
                     </div>
@@ -1017,7 +1017,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                         triggerHaptic('selection');
                         setBrandSheetOpen(true);
                       }}
-                      className="w-full py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-black flex items-center justify-center gap-1.5 transition"
+                      className="w-full min-h-[40px] py-2 px-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-700/60 text-indigo-800 dark:text-indigo-200 text-[11px] font-black flex items-center justify-center gap-1.5 transition"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>این برند در کاتالوگ نیست — تعریف برند جدید (مثلاً F&amp;B)</span>
@@ -1025,8 +1025,8 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                   )}
 
                   {liveDecoded.parsed.matchedPreset && (
-                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl px-2.5 py-1.5 border border-emerald-200">
-                      <span className="text-[11px] font-bold text-slate-600 shrink-0">سایز انتخابی فیکسچر:</span>
+                    <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 rounded-xl px-2.5 py-1.5 border border-emerald-200 dark:border-emerald-800/60">
+                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 shrink-0">سایز انتخابی فیکسچر:</span>
                       <div className="min-w-[116px]">
                         <RadioSelectField
                           title="انتخاب سایز فیکسچر"
@@ -1037,7 +1037,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                             value: sz,
                             label: sz,
                           }))}
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-black text-slate-900"
+                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1 text-[11px] font-black text-slate-900 dark:text-slate-100"
                         />
                       </div>
                     </div>
@@ -1071,7 +1071,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                         setLiveDecoded(null);
                         startLiveDecodeLoop(activeSessionRef.current);
                       }}
-                      className="h-11 px-3 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-black"
+                      className="h-11 px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black"
                     >
                       اسکن مجدد
                     </button>
@@ -1081,9 +1081,9 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
             </>
           ) : (
             /* MANUAL / CATALOG TAB */
-            <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/90 dark:border-slate-700 p-3 space-y-2.5">
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
                   انتخاب سریع از کاتالوگ ایمپلنت
                 </label>
                 <RadioSelectField
@@ -1113,13 +1113,13 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                       subtitle: b.country,
                     })),
                   ]}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
                     کد بارکد / GS1 / HIBC
                   </label>
                   <input
@@ -1141,35 +1141,35 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                       }
                     }}
                     placeholder="(01)08809412014010..."
-                    className="w-full rounded-xl border border-cyan-300 bg-white px-2.5 py-2 text-xs font-black dir-ltr text-left"
+                    className="w-full rounded-xl border border-cyan-300 dark:border-cyan-700/70 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-black text-slate-900 dark:text-slate-100 dir-ltr text-left"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-0.5">کد مرجع (REF)</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-0.5">کد مرجع (REF)</label>
                   <input
                     type="text"
                     value={manualRef}
                     onChange={(e) => setManualRef(e.target.value)}
                     placeholder={matchedFromInput?.detectedRef || 'BT-AR4010'}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr text-left"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 dir-ltr text-left"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-0.5">سری ساخت (LOT)</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-0.5">سری ساخت (LOT)</label>
                   <input
                     type="text"
                     value={manualLot}
                     onChange={(e) => setManualLot(e.target.value)}
                     placeholder={matchedFromInput?.detectedLot || 'LOT-2609'}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold dir-ltr text-left"
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 dir-ltr text-left"
                   />
                 </div>
               </div>
 
               {matchedFromInput && (
-                <div className="rounded-xl bg-cyan-50 border border-cyan-200/80 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-                  <span className="font-black text-cyan-950 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                <div className="rounded-xl bg-cyan-50 dark:bg-cyan-950/40 border border-cyan-200/80 dark:border-cyan-700/60 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-black text-cyan-950 dark:text-cyan-100 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400 shrink-0" />
                     {matchedFromInput.preset.brand} ({matchedFromInput.preset.country})
                   </span>
                   <div className="min-w-[112px]">
@@ -1182,7 +1182,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                         value: sz,
                         label: sz,
                       }))}
-                      className="w-full rounded-lg border border-cyan-300 bg-white px-2 py-0.5 text-[11px] font-black text-slate-900"
+                      className="w-full rounded-lg border border-cyan-300 dark:border-cyan-700 bg-white dark:bg-slate-900 px-2 py-0.5 text-[11px] font-black text-slate-900 dark:text-slate-100"
                     />
                   </div>
                 </div>
@@ -1202,7 +1202,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                     selectedPresetSize || undefined
                   );
                 }}
-                className="w-full h-11 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition"
+                className="w-full h-11 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs transition"
               >
                 <Check className="w-4 h-4" />
                 <span>
@@ -1210,7 +1210,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                 </span>
               </button>
               <div className="flex items-center justify-between gap-2 pt-1">
-                <p className="text-[10.5px] font-bold text-slate-500">
+                <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                   {toPersianDigits(allBrands.length)} برند (شامل برندهای اختصاصی مطب) + GS1/HIBC فعال
                 </p>
                 <button
@@ -1219,7 +1219,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                     triggerHaptic('selection');
                     setBrandSheetOpen(true);
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10.5px] font-black flex items-center gap-1 shrink-0"
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-700/60 text-indigo-700 dark:text-indigo-200 text-[11px] font-black flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3 h-3" />
                   <span>برند جدید</span>

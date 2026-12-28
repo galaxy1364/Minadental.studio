@@ -7,7 +7,7 @@ import type { LabPipelineStep } from '../../data/labCatalog';
 import type { LabOrder } from '../../types/clinic';
 import { triggerHaptic } from '../../utils/haptics';
 import { isValidLandlineOrMobile } from '../../utils/iranValidation';
-import { getTodayJalaliKey, toPersianDigits } from '../../utils/jalali';
+import { getTodayJalaliKey, isValidJalaliDateOrder, toPersianDigits } from '../../utils/jalali';
 import { REMAKE_REASONS } from './constants';
 
 export interface StageMoveModalState {
@@ -27,12 +27,14 @@ interface LabStageTransitionSheetProps {
   stageMoveModal: StageMoveModalState | null;
   setStageMoveModal: React.Dispatch<React.SetStateAction<StageMoveModalState | null>>;
   onConfirmStageMove: () => Promise<void>;
+  isSubmitting?: boolean;
 }
 
 export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = ({
   stageMoveModal,
   setStageMoveModal,
   onConfirmStageMove,
+  isSubmitting = false,
 }) => {
   const allChecked = Boolean(stageMoveModal && stageMoveModal.checkedItems.every(Boolean));
   const needsCourierSection = Boolean(
@@ -141,29 +143,45 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
               {stageMoveModal.sendCourierSms && (
                 <div className="space-y-1.5">
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={stageMoveModal.courierName}
-                      onChange={(e) =>
-                        setStageMoveModal((prev) =>
-                          prev ? { ...prev, courierName: e.target.value } : null
-                        )
-                      }
-                      placeholder="نام پیک"
-                      className="min-h-[38px] rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                    />
-                    <input
-                      type="tel"
-                      dir="ltr"
-                      value={stageMoveModal.courierPhone}
-                      onChange={(e) =>
-                        setStageMoveModal((prev) =>
-                          prev ? { ...prev, courierPhone: e.target.value } : null
-                        )
-                      }
-                      placeholder="0912..."
-                      className="min-h-[38px] rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                    />
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-900 dark:text-amber-200 mb-1">
+                        نام پیک
+                      </label>
+                      <input
+                        type="text"
+                        value={stageMoveModal.courierName}
+                        onChange={(e) =>
+                          setStageMoveModal((prev) =>
+                            prev ? { ...prev, courierName: e.target.value } : null
+                          )
+                        }
+                        placeholder="نام پیک"
+                        className="w-full min-h-[40px] rounded-xl border border-amber-200 dark:border-amber-800/70 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-900 dark:text-amber-200 mb-1">
+                        شماره تماس پیک
+                      </label>
+                      <input
+                        type="tel"
+                        inputMode="tel"
+                        dir={stageMoveModal.courierPhone ? 'ltr' : 'rtl'}
+                        aria-invalid={courierPhoneInvalid}
+                        value={stageMoveModal.courierPhone}
+                        onChange={(e) =>
+                          setStageMoveModal((prev) =>
+                            prev ? { ...prev, courierPhone: e.target.value } : null
+                          )
+                        }
+                        placeholder="۰۹۱۲۱۲۳۴۵۶۷"
+                        className={`w-full min-h-[40px] rounded-xl border bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-2.5 py-1.5 text-xs font-bold text-right tabular-nums focus-visible:outline-none focus-visible:ring-2 ${
+                          courierPhoneInvalid
+                            ? 'border-rose-400 dark:border-rose-600 focus-visible:ring-rose-500'
+                            : 'border-amber-200 dark:border-amber-800/70 focus-visible:ring-amber-500'
+                        }`}
+                      />
+                    </div>
                   </div>
                   {courierPhoneInvalid && (
                     <p
@@ -225,13 +243,15 @@ export const LabStageTransitionSheet: React.FC<LabStageTransitionSheetProps> = (
               </div>
               <button
                 type="button"
-                disabled={courierPhoneInvalid}
+                disabled={courierPhoneInvalid || isSubmitting}
                 onClick={() => void onConfirmStageMove()}
                 className="w-full min-h-[44px] py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 <span>
-                  {stageMoveModal.sendCourierSms && needsCourierSection
+                  {isSubmitting
+                    ? 'در حال ثبت...'
+                    : stageMoveModal.sendCourierSms && needsCourierSection
                     ? 'تأیید نهایی مرحله دوم و ارسال پیامک پیک'
                     : 'تأیید نهایی مرحله دوم و ثبت در خط روند'}
                 </span>
@@ -258,6 +278,7 @@ interface LabRemakeSheetProps {
   setRemakeStep1Done: (v: boolean) => void;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
+  isSubmitting?: boolean;
 }
 
 export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
@@ -274,8 +295,11 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
   setRemakeStep1Done,
   onClose,
   onSubmit,
+  isSubmitting = false,
 }) => {
-  const remakeDueInvalid = Boolean(remakeNewDueDate && remakeNewDueDate < getTodayJalaliKey());
+  const remakeDueInvalid = Boolean(
+    remakeNewDueDate && !isValidJalaliDateOrder(getTodayJalaliKey(), remakeNewDueDate)
+  );
   const missingReason = !remakeReasonInput.trim();
 
   return (
@@ -296,6 +320,7 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
           <RadioSelectField
             title="علت برگشت جهت اصلاح"
             value={remakeReasonInput}
+            placeholder="— انتخاب علت برگشت —"
             accentHex="#F59E0B"
             stackLevel={1}
             className="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-slate-100"
@@ -305,6 +330,11 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
               setRemakeStep1Done(false);
             }}
           />
+          {missingReason && (
+            <p className="mt-1 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+              انتخاب علت برگشت جهت اصلاح الزامی است.
+            </p>
+          )}
         </div>
 
         <div>
@@ -354,14 +384,16 @@ export const LabRemakeSheet: React.FC<LabRemakeSheetProps> = ({
 
         <button
           type="submit"
-          disabled={remakeDueInvalid || missingReason}
+          disabled={remakeDueInvalid || missingReason || isSubmitting}
           className={`w-full min-h-[44px] py-3 rounded-2xl text-white text-sm font-black shadow-md transition disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 ${
             remakeStep1Done
               ? 'bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-500'
               : 'bg-amber-500 hover:bg-amber-600 focus-visible:ring-amber-500'
           }`}
         >
-          {remakeStep1Done
+          {isSubmitting
+            ? 'در حال ثبت...'
+            : remakeStep1Done
             ? 'تأیید نهایی مرحله دوم (ثبت برگشت اصلاح و پیامک پیک)'
             : 'تأیید مرحله اول برگشت جهت اصلاح'}
         </button>

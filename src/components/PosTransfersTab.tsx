@@ -30,6 +30,7 @@ import {
   PERSIAN_MONTHS,
   toPersianDigits,
 } from '../utils/jalali';
+import { getCurrentIranTehranTimeHHMM } from '../utils/iranValidation';
 import { matchesPersianSearch, normalizePersianSearch } from '../utils/persianNlp';
 import { AdminEditTarget, AdminRecordEditSheet } from './AdminRecordEditSheet';
 import { ClinicalStepHeader } from './ClinicalStepHeader';
@@ -56,10 +57,7 @@ function shortToman(val: number): string {
 }
 
 function nowTimeHHMM(): string {
-  const d = new Date();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
+  return getCurrentIranTehranTimeHHMM();
 }
 
 export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
@@ -370,7 +368,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
               {formatPersianNumber(summary.remainingPosBalanceAllTime)}
               <span className="text-xs font-bold text-sky-100 mr-1">تومان</span>
             </p>
-            <span className="text-[10.5px] font-bold text-sky-100/90 block mt-0.5">
+            <span className="text-[11px] font-bold text-sky-100/90 block mt-0.5">
               ورودی پوز منهای مبالغ جابجاشده به حساب خودم و پرداخت‌های مستقیم از پوز
             </span>
           </div>
@@ -381,19 +379,19 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
 
         <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-white/15 text-center tabular-nums">
           <div>
-            <span className="text-[10px] text-sky-100 block">کل ورودی پوز</span>
+            <span className="text-[11px] text-sky-100 block">کل ورودی پوز</span>
             <strong className="text-xs sm:text-sm font-black text-emerald-100">
               {shortToman(summary.totalPosInflowAllTime)}
             </strong>
           </div>
           <div>
-            <span className="text-[10px] text-sky-100 block">جابجاشده به حساب‌ها</span>
+            <span className="text-[11px] text-sky-100 block">جابجاشده به حساب‌ها</span>
             <strong className="text-xs sm:text-sm font-black text-amber-100">
               {shortToman(summary.totalTransferredOutAllTime)}
             </strong>
           </div>
           <div>
-            <span className="text-[10px] text-sky-100 block">پرداخت مستقیم پوز</span>
+            <span className="text-[11px] text-sky-100 block">پرداخت مستقیم پوز</span>
             <strong className="text-xs sm:text-sm font-black text-rose-100">
               {shortToman(summary.totalDirectExpensesAllTime)}
             </strong>
@@ -490,13 +488,13 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                       <span className="text-xs font-black text-slate-900 dark:text-slate-100 block truncate">
                         {term.label}
                       </span>
-                      <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 block tabular-nums">
+                      <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block tabular-nums">
                         {term.bankName}
                         {term.terminalId ? ` · پایانه ${toPersianDigits(term.terminalId)}` : ''}
                       </span>
                     </button>
                     <div className="text-left tabular-nums shrink-0">
-                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block">مانده در پوز</span>
+                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500 block">مانده در پوز</span>
                       <strong
                         className={`text-xs font-black ${
                           term.remainingBalance >= 0 ? 'text-blue-700 dark:text-blue-300' : 'text-rose-600 dark:text-rose-400'
@@ -507,7 +505,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-[10.5px] font-bold tabular-nums pt-1 border-t border-slate-200/70 dark:border-white/10">
+                  <div className="flex items-center justify-between text-[11px] font-bold tabular-nums pt-1 border-t border-slate-200/70 dark:border-white/10">
                     <span className="text-emerald-700 dark:text-emerald-400">ورودی: {shortToman(term.totalInflow)}</span>
                     <span className="text-indigo-700 dark:text-indigo-300">
                       جابجاشده: {shortToman(term.totalTransferredOut)}
@@ -543,7 +541,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                 <h3 className="text-xs font-black text-slate-900 dark:text-slate-100">
                   جمع مبالغ جابجاشده به حساب‌های مقصد
                 </h3>
-                <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                   برای فیلتر ریز تراکنش‌های هر حساب روی آن بزنید
                 </span>
               </div>
@@ -583,7 +581,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                     <span className="text-xs font-black text-slate-900 dark:text-slate-100 block truncate">
                       {dest.destinationAccount}
                     </span>
-                    <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                       {toPersianDigits(dest.transferCount)} بار انتقال · آخرین:{' '}
                       {formatJalaliDisplay(dest.lastDateKey)}
                     </span>
@@ -596,7 +594,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                       <button
                         type="button"
                         onClick={() => openTransferModal(undefined, dest.destinationAccount)}
-                        className="min-h-[38px] px-2.5 rounded-lg bg-indigo-600 text-white text-[10.5px] font-black flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[38px] px-2.5 rounded-lg bg-indigo-600 text-white text-[11px] font-black flex items-center gap-1 whitespace-nowrap"
                       >
                         <Plus className="w-3 h-3" />
                         <span>انتقال جدید</span>
@@ -752,7 +750,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`text-[10px] font-black px-2 py-0.5 rounded-lg ${
+                        className={`text-[11px] font-black px-2 py-0.5 rounded-lg ${
                           isIn
                             ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300'
                             : isTransfer
@@ -782,7 +780,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                       {entry.refCode ? ` · پیگیری: ${toPersianDigits(entry.refCode)}` : ''}
                     </p>
                     {entry.notes && (
-                      <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 break-words">
+                      <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 mt-0.5 break-words">
                         {entry.notes}
                       </p>
                     )}
@@ -802,7 +800,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                     {isIn ? '+' : '−'}
                     {formatPersianNumber(entry.amount)} ت
                   </span>
-                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mt-0.5">
+                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block mt-0.5">
                     مانده پوز: {shortToman(entry.runningBalance)}
                   </span>
                 </div>
@@ -813,7 +811,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   <button
                     type="button"
                     onClick={() => setAdminEditTarget({ type: 'financial', record: srcFin })}
-                    className="min-h-[38px] px-3 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10.5px] font-black flex items-center gap-1"
+                    className="min-h-[38px] px-3 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-black flex items-center gap-1"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>ویرایش مدیر</span>
@@ -821,7 +819,7 @@ export const PosTransfersTab: React.FC<PosTransfersTabProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleDeletePosFinancial(srcFin.id)}
-                    className="min-h-[38px] px-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 text-[10.5px] font-black flex items-center gap-1"
+                    className="min-h-[38px] px-3 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 text-[11px] font-black flex items-center gap-1"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>حذف</span>

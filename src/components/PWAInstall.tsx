@@ -546,7 +546,7 @@ export const PWAInstallAutoModal: React.FC = () => {
           aria-labelledby="pwa-install-title"
           className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/60 p-3.5"
         >
-          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl border-2 border-violet-200 space-y-4">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-2xl border-2 border-violet-200 dark:border-violet-800/70 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <ExpressiveToothMascot
@@ -558,12 +558,12 @@ export const PWAInstallAutoModal: React.FC = () => {
                 />
                 <div>
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 id="pwa-install-title" className="text-base font-black text-slate-900">نصب و به‌روزرسانی مینادنتال</h3>
-                    <span className="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[11px] font-black tabular-nums">
+                    <h3 id="pwa-install-title" className="text-base font-black text-slate-900 dark:text-slate-100">نصب و به‌روزرسانی مینادنتال</h3>
+                    <span className="px-2 py-0.5 rounded-lg bg-violet-100 dark:bg-violet-950/60 text-violet-800 dark:text-violet-200 text-[11px] font-black tabular-nums">
                       v{buildInfo.version} · بیلد {buildInfo.versionCode}
                     </span>
                   </div>
-                  <p className="text-xs font-bold text-slate-500 mt-0.5">
+                  <p className="text-xs font-bold text-slate-500 dark:text-slate-400 mt-0.5">
                     دسترسی سریع‌تر از صفحه اصلی و دریافت به‌موقع یادآورهای مطب
                   </p>
                 </div>
@@ -572,7 +572,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 type="button"
                 onClick={handleDismissInstall}
                 aria-label="بستن"
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200 shrink-0"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -646,7 +646,7 @@ export const PWAInstallAutoModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDismissInstall}
-                className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold hover:bg-slate-200"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-extrabold hover:bg-slate-200 dark:hover:bg-slate-700"
               >
                 ورود به برنامه
               </button>
@@ -661,7 +661,7 @@ export const PWAInstallAutoModal: React.FC = () => {
           dir="rtl"
           className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 p-3.5"
         >
-          <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl border-2 border-violet-200/90 space-y-4">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-2xl border-2 border-violet-200/90 dark:border-violet-800/70 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-3">
                 <ExpressiveToothMascot
@@ -672,8 +672,8 @@ export const PWAInstallAutoModal: React.FC = () => {
                   label="مینادنتال"
                 />
                 <div>
-                  <h3 className="text-base font-black text-slate-900">اتصال خودکار به گوشی</h3>
-                  <p className="text-[11.5px] font-bold text-slate-500 mt-0.5">
+                  <h3 className="text-base font-black text-slate-900 dark:text-slate-100">اتصال خودکار به گوشی</h3>
+                  <p className="text-[11.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
                     فعال‌سازی همه امکانات ضروری مطب با یک لمس
                   </p>
                 </div>
@@ -682,7 +682,7 @@ export const PWAInstallAutoModal: React.FC = () => {
                 type="button"
                 onClick={handleDismissPhoneSetup}
                 aria-label="بستن"
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -858,7 +858,7 @@ export const PWAInstallAutoModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDismissPhoneSetup}
-                className="px-4 py-3.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold hover:bg-slate-200 shrink-0"
+                className="px-4 py-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-extrabold hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0"
               >
                 {notifReady ? 'ورود به برنامه' : 'فعلاً نه'}
               </button>
@@ -913,7 +913,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
       {showGuide && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/55 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-violet-100 space-y-4">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 p-6 shadow-2xl border border-violet-100 dark:border-violet-800/70 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <ExpressiveToothMascot
@@ -924,10 +924,10 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                   label="مینادنتال"
                 />
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                     نصب مینادنتال روی صفحه اصلی
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     نسخه تمام‌صفحه آیفون (iOS) و اندروید (PWA)
                   </p>
                 </div>
@@ -935,7 +935,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
               <button
                 type="button"
                 onClick={() => setShowGuide(false)}
-                className="w-9 h-9 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center hover:bg-slate-200"
+                aria-label="بستن"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

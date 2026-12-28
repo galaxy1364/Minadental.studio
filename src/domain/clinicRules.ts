@@ -109,6 +109,24 @@ export function toAsciiDigitsPure(raw: string): string {
 }
 
 /**
+ * Canonical Persian text normalizer for identity, doctor, and chair comparisons.
+ * Maps Arabic ي/ك/ة/أ/إ/آ variants, converts digits to ASCII, strips ZWNJ/tatweel/diacritics,
+ * and collapses whitespace so spelling differences cannot bypass conflict guards.
+ */
+export function normalizePersianTextPure(raw?: string): string {
+  return toAsciiDigitsPure(String(raw || ''))
+    .replace(/ي/g, 'ی')
+    .replace(/ى/g, 'ی')
+    .replace(/ك/g, 'ک')
+    .replace(/ة/g, 'ه')
+    .replace(/[أإ]/g, 'ا')
+    .replace(/[\u200c\u200b\u200d\u200e\u200f\u0640\u064b-\u065f\u0670]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/**
  * Canonical 10-digit suffix matcher for Iranian mobile/landline numbers.
  * Handles 0912..., +98912..., 0098912..., and Persian/Arabic digits identically.
  */
@@ -184,12 +202,8 @@ export function isSamePatientIdentity(
   const phoneB = normalizeClinicPhoneSuffix(b.patientPhone);
   if (phoneA.length >= 9 && phoneB.length >= 9 && phoneA === phoneB) return true;
 
-  const nameA = String(a.patientName || '')
-    .trim()
-    .replace(/\s+/g, ' ');
-  const nameB = String(b.patientName || '')
-    .trim()
-    .replace(/\s+/g, ' ');
+  const nameA = normalizePersianTextPure(a.patientName);
+  const nameB = normalizePersianTextPure(b.patientName);
   if (nameA.length >= 2 && nameB.length >= 2 && nameA === nameB) return true;
 
   return false;
@@ -229,8 +243,8 @@ export function checkAppointmentDomainRules(
     return { ok: true, normalizedDateKey, normalizedTime, durationMin };
   }
 
-  const doctorVal = String(candidate.doctorName || '').trim();
-  const unitVal = String(candidate.unitName || '').trim();
+  const doctorVal = normalizePersianTextPure(candidate.doctorName);
+  const unitVal = normalizePersianTextPure(candidate.unitName);
 
   // Pass 1: Strict single active appointment per patient per Jalali day
   for (const existing of sameDayExisting) {
@@ -262,11 +276,16 @@ export function checkAppointmentDomainRules(
 
     const exStart = parseTimeToMinutesPure(existing.time);
     if (exStart < 0) continue;
-    const exEnd = exStart + Math.max(15, Number(existing.durationMin || 45));
+    const rawExDuration = Number(existing.durationMin);
+    const exDuration = Math.max(
+      15,
+      Math.min(240, Math.round(Number.isFinite(rawExDuration) && rawExDuration > 0 ? rawExDuration : 45))
+    );
+    const exEnd = exStart + exDuration;
     const overlaps = newStart < exEnd && newEnd > exStart;
     if (!overlaps) continue;
 
-    if (doctorVal && String(existing.doctorName || '').trim() === doctorVal) {
+    if (doctorVal && normalizePersianTextPure(existing.doctorName) === doctorVal) {
       return {
         ok: false,
         code: 'CONFLICT_DOCTOR_OVERLAP',
@@ -281,7 +300,7 @@ export function checkAppointmentDomainRules(
       };
     }
 
-    if (unitVal && String(existing.unitName || '').trim() === unitVal) {
+    if (unitVal && normalizePersianTextPure(existing.unitName) === unitVal) {
       return {
         ok: false,
         code: 'CONFLICT_UNIT_OVERLAP',

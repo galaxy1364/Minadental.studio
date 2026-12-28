@@ -1,15 +1,25 @@
-# Module registry
+# رجیستری ماژول‌های M01 تا M18 (`MODULE_REGISTRY.md`)
 
-Engineering baseline: 2026-12-09 · GATE 000 / Continuation 012 · draft governance baseline, not a release certificate.
+وضعیت‌های پذیرش ۵‌سطحی (سند V3): `RED` (نقص اساسی)، `ORANGE` (در حال اصلاح)، `YELLOW` (قابل تست با داده مصنوعی)، `BLUE` (تکمیل فنی در محدوده آزموده‌شده، منتظر پذیرش مستقل)، `GREEN` (تأییدشده عملیاتی پس از تمام گیت‌ها و تأیید انسانی).
 
-| Existing entry file | Scope | Status |
-|---|---|---|
-| DashboardAndMoreView.tsx | Dashboard/more | Audit pending |
-| PatientsAndTreatmentsModule.tsx | Patients, chart, treatment | Security patches only; workflow audit pending |
-| AppointmentsAndCalendarModule.tsx | Calendar/booking | Audit pending |
-| FinanceAndRemindersModule.tsx | Finance/reminders | Audit pending |
-| LabAndImplantModule.tsx | Lab/implants | Audit pending |
-| InventoryMessagesMarketingAI.tsx | Stock, communications, AI | Audit pending |
-| SettingsBackupStaffModule.tsx | Staff/settings/backup | Recovery panel implemented; integration pending |
-
-All under src/modules. App shell and public patient flows are separate cross-cutting surfaces. Registry entries are source inventory, not feature-completion claims. Map all routes/permissions/CRUD/empty/error/offline states during GATE 001/004. User preference: 8 primary dashboard modules in two compact four-item sets; remaining under More; upper contextual navigation only once.
+| کد | ماژول | آخرین شاهد واقعی | حکم داده واقعی | وضعیت ممیزی سند مادر / V3 |
+|---|---|---|---|---|
+| `PHASE-0` | حفاظت از داده، بکاپ، آفلاین، DB | `outbox-guard` `7/7`, `isolated-restore` `24 keys diff=0` | **`YELLOW`** | `BUG-P0-002, P1-003, P1-005, P1-006, P2-001, P2-002, P2-004` رفع شد؛ `P1-008` سخت‌سازی شد؛ `BUG-P0-001` (Migration روی DB زنده) باز است. |
+| `M01` | نوبت‌دهی و تقویم | `m01-appointments-20k` (`20,000` یکتا، `0 fail`) + `test:audit` | **`YELLOW`** | `BUG-M01-001..003` رفع شد؛ برای `BLUE`/`GREEN` هنوز `EXCLUDE` زنده DB و تست دستگاه/کاربر واقعی باز است. |
+| `M02` | بیماران و پرونده | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای ۲۰٬۰۰۰ ترکیب V3. |
+| `M03` | درمان‌ها (پالمر قفل‌شده) | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای ۲۰٬۰۰۰ ترکیب V3. |
+| `M04` | مالی و صندوق | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای ۵۰٬۰۰۰ ترکیب V3؛ `ledger_entries=0` (`BUG-P1-009`). |
+| `M05` | چک، سفته و اقساط | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای سناریوی ۶۰M/۱۲M/۶×۸M و ۵۰٬۰۰۰ ترکیب V3. |
+| `M06` | ایمپلنت | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای ۱۰٬۰۰۰ ترکیب V3. |
+| `M07` | لابراتوار | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای ۱۰٬۰۰۰ ترکیب V3. |
+| `M08` | یادآوری‌ها | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای ۱۰٬۰۰۰ ترکیب V3. |
+| `M09` | پیام‌ها و پیامک | SMS زنده `BLOCKED` | **`YELLOW`** | ارسال واقعی پیامک بدون `SMS_PROVIDER`/`SMS_API_KEY` برمی‌گرداند `503`. |
+| `M10` | انبار و اتوکلاو | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` برای ۱۰٬۰۰۰ ترکیب V3. |
+| `M11` | پرسنل و RBAC | RLS DB زنده `false` | **`YELLOW`** | `STAFF_SESSION_SECRET` خالی است (`BUG-P1-004`). |
+| `M12` | تعرفه و خدمات | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` تحت پروتکل V3. |
+| `M13` | نوبت آنلاین / پذیرش / رضایت‌نامه | `test:audit` (قبلی) | **`YELLOW`** | `NOT_RUN` تحت پروتکل V3. |
+| `M14` | چاپ، گزارش‌ها و مودیان | `test:audit` (قبلی) | **`YELLOW`** | `tax_invoices` زنده `0` ردیف؛ ارسال واقعی مودیان `BLOCKED`. |
+| `M15` | دستیار هوش مصنوعی | وابسته به کلید سرور | **`YELLOW`** | نیاز به بررسی جداگانه کلید/خطاهای شبکه. |
+| `M16` | تنظیمات و قفل‌های امنیتی | `audit:ui-mobile=0`, `BUG-P2-004` UI | **`YELLOW`** | `confirmOnClose` و رمزگشایی Drive با مودال درون‌برنامه‌ای تأیید شد. |
+| `M17` | پلتفرم‌ها (PWA / Android / iOS 27) | `gate:triple-sync` (`build 10692`) | **`YELLOW`** | دستگاه فیزیکی iPhone (iOS 27) / Xcode 27 / Android واقعی / WebKit `BLOCKED`. |
+| `M18` | پشتیبان‌گیری، همگام‌سازی و سلامت | `isolated-restore-proof` (`24 keys`), `audit_hash_chain=274` | **`YELLOW`** | `NOT_RUN` برای ۲۰٬۰۰۰ ترکیب همگام‌سازی V3 و داشبورد کیفیت مهندسی. |

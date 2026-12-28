@@ -122,7 +122,7 @@ export const BuildSyncModal: React.FC<BuildSyncModalProps> = ({ open, onClose })
                 <div
                   className={`px-3 py-1.5 rounded-xl border flex items-center gap-1.5 text-xs font-black ${
                     isUpdateAvailable
-                      ? 'bg-amber-100 dark:bg-amber-950/70 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 animate-pulse'
+                      ? 'bg-amber-100 dark:bg-amber-950/70 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
                       : isSynced
                       ? 'bg-emerald-100/90 dark:bg-emerald-950/70 border-emerald-300 dark:border-emerald-700 text-emerald-950 dark:text-emerald-200'
                       : 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
@@ -131,7 +131,7 @@ export const BuildSyncModal: React.FC<BuildSyncModalProps> = ({ open, onClose })
                   <span
                     className={`w-2 h-2 rounded-full ${
                       isUpdateAvailable
-                        ? 'bg-amber-600 animate-ping'
+                        ? 'bg-amber-600'
                         : isSynced
                         ? 'bg-emerald-600'
                         : 'bg-slate-500'
@@ -182,7 +182,11 @@ export const BuildSyncModal: React.FC<BuildSyncModalProps> = ({ open, onClose })
                   disabled={purging}
                   className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-gradient-to-l from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm shadow-md flex items-center justify-center gap-2 transition active:scale-98 disabled:opacity-60"
                 >
-                  <ArrowDownCircle className={`w-4 h-4 ${purging ? 'animate-bounce' : ''}`} />
+                  {purging ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <ArrowDownCircle className="w-4 h-4" />
+                  )}
                   <span>
                     {purging ? 'در حال پاکسازی کش و نصب آخرین کدها...' : 'نصب و همگام‌سازی فوری آخرین نسخه'}
                   </span>

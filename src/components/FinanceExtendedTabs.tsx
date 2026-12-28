@@ -1320,7 +1320,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       </span>
                       <div className="min-w-0">
                         <p className="font-black text-slate-900 dark:text-slate-100 truncate">{ent.partyName}</p>
-                        <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate">
+                        <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400 truncate">
                           {ent.title} · {ent.method === 'check' ? 'چک' : PAYMENT_METHOD_LABELS[ent.method]}
                         </p>
                       </div>
@@ -1355,12 +1355,12 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <p className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                           {sh.shiftName || sh.title} · {formatJalaliDisplay(sh.dueDateKey)}
                         </p>
-                        <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate">
+                        <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400 truncate">
                           تحویل‌دهنده: {sh.patientName} · تحویل‌گیرنده: {sh.shiftHandoverTo || sh.doctorName}
                         </p>
                       </div>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
                           variance === 0
                             ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                             : 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
@@ -1617,7 +1617,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => void handleMarkExpensePaid(f)}
-                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10.5px] font-black"
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-black"
                                   >
                                     پرداخت شد
                                   </button>
@@ -1627,14 +1627,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => setAdminEditTarget({ type: 'financial', record: f })}
-                                      className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[10.5px] font-black"
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-black"
                                     >
                                       ویرایش
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => void handleDeleteFinancialRecord(f.id, 'هزینه ثابت')}
-                                      className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[10.5px] font-black"
+                                      className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-[11px] font-black"
                                     >
                                       حذف
                                     </button>
@@ -1708,14 +1708,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         })()}
                         <span className="truncate">{f.title}</span>
                       </h4>
-                      <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate mt-0.5 tabular-nums">
+                      <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400 truncate mt-0.5 tabular-nums">
                         {EXPENSE_CATEGORY_LABELS[f.expenseCategory || 'other']} ·{' '}
                         {formatJalaliDisplay(f.dueDateKey)}
                         {f.isRecurringExpense ? ' · ثابت ماهانه' : ''}
                       </p>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
                         f.status === 'paid'
                           ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                           : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
@@ -1801,7 +1801,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         </p>
                       </div>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-black ${
                           row.remaining === 0 && row.baseSalary > 0
                             ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                             : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
@@ -1847,7 +1847,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                     {row.payments.length > 0 && (
                       <div className="space-y-1 pt-1.5 border-t border-slate-100 dark:border-white/10">
-                        <span className="block text-[10px] font-black text-slate-500 dark:text-slate-400">
+                        <span className="block text-[11px] font-black text-slate-500 dark:text-slate-400">
                           فیش‌های پرداخت‌شده این ماه ({toPersianDigits(row.payments.length)})
                         </span>
                         {row.payments.map((pf) => (
@@ -1857,7 +1857,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                           >
                             <div className="min-w-0">
                               <span className="font-bold text-slate-700 dark:text-slate-200 truncate block">{pf.title}</span>
-                              <span className="text-[10px] font-bold text-slate-400">
+                              <span className="text-[11px] font-bold text-slate-400">
                                 {formatJalaliDisplay(pf.dueDateKey)}
                               </span>
                             </div>
@@ -1985,7 +1985,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">{row.vendorName}</h4>
-                      <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                         {row.vendorType === 'lab' ? 'لابراتوار پروتز' : 'فروشنده مواد و تجهیزات'} ·{' '}
                         {toPersianDigits(row.orderCount)} سفارش
                         {row.unpaidOrders > 0
@@ -1994,7 +1994,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       </p>
                     </div>
                     <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black shrink-0 ${
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
                         row.balanceDue === 0
                           ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                           : 'bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300'
@@ -2071,7 +2071,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     <div className="pt-2.5 border-t border-slate-100 dark:border-white/10 space-y-2.5">
                       {row.payments.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[10.5px] font-black text-emerald-700 dark:text-emerald-400">
+                          <span className="block text-[11px] font-black text-emerald-700 dark:text-emerald-400">
                             تاریخچه پرداخت‌ها و چک‌های خرج‌شده ({toPersianDigits(row.payments.length)})
                           </span>
                           {row.payments.map((pf) => {
@@ -2085,7 +2085,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   <span className="font-black text-slate-800 dark:text-slate-100 block truncate">
                                     {pf.title}
                                   </span>
-                                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block truncate">
+                                  <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block truncate">
                                     {formatJalaliDisplay(payDate)} ·{' '}
                                     {pf.kind === 'check'
                                       ? `خرج چک ${pf.checkNumber || ''}`
@@ -2128,7 +2128,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                       {row.orders.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[10.5px] font-black text-slate-600 dark:text-slate-300">
+                          <span className="block text-[11px] font-black text-slate-600 dark:text-slate-300">
                             سفارش‌های ثبت‌شده با تاریخ ({toPersianDigits(row.orders.length)})
                           </span>
                           {row.orders.map((lo) => (
@@ -2140,7 +2140,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                 <span className="font-bold text-slate-800 dark:text-slate-100 block truncate">
                                   {lo.patientName} · {lo.workType}
                                 </span>
-                                <span className="text-[10px] font-bold text-slate-400">
+                                <span className="text-[11px] font-bold text-slate-400">
                                   ارسال: {formatJalaliDisplay(lo.sendDateKey || lo.dueDateKey)}
                                   {lo.paidDateKey
                                     ? ` · پرداخت: ${formatJalaliDisplay(lo.paidDateKey)}`
@@ -2152,7 +2152,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                   {shortToman(lo.cost)}
                                 </strong>
                                 <span
-                                  className={`text-[10px] font-black ${
+                                  className={`text-[11px] font-black ${
                                     lo.paymentStatus === 'paid'
                                       ? 'text-emerald-600 dark:text-emerald-400'
                                       : 'text-rose-600 dark:text-rose-400'
@@ -2168,7 +2168,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
 
                       {row.purchaseOrders.length > 0 && (
                         <div className="space-y-1.5">
-                          <span className="block text-[10.5px] font-black text-slate-600 dark:text-slate-300">
+                          <span className="block text-[11px] font-black text-slate-600 dark:text-slate-300">
                             فاکتورهای خرید ({toPersianDigits(row.purchaseOrders.length)})
                           </span>
                           {row.purchaseOrders.map((po) => (
@@ -2180,7 +2180,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                                 <span className="font-bold text-slate-800 dark:text-slate-100 block truncate">
                                   سفارش {po.orderNumber}
                                 </span>
-                                <span className="text-[10px] font-bold text-slate-400">
+                                <span className="text-[11px] font-bold text-slate-400">
                                   تاریخ: {formatJalaliDisplay(po.createdDateKey)}
                                 </span>
                               </div>
@@ -2318,14 +2318,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                         <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                           {row.trt.patientName}
                         </h4>
-                        <p className="text-[10.5px] font-bold text-slate-400 dark:text-slate-400 truncate">
+                        <p className="text-[11px] font-bold text-slate-400 dark:text-slate-400 truncate">
                           {row.trt.title} · {row.insurer}
                           {row.trt.insuranceBatchCode ? ` · کد ${row.trt.insuranceBatchCode}` : ''}
                         </p>
                       </div>
                     </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-black shrink-0 ${
                         row.status === 'settled'
                           ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
                           : row.status === 'submitted'
@@ -2472,7 +2472,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       <h4 className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                         {row.patient.fullName}
                       </h4>
-                      <p className="text-[10.5px] font-bold text-slate-400 tabular-nums">
+                      <p className="text-[11px] font-bold text-slate-400 tabular-nums">
                         {toPersianDigits(row.patient.phone)}
                       </p>
                     </div>
@@ -2523,7 +2523,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                 >
                   <div className="min-w-0">
                     <p className="font-black text-slate-900 dark:text-slate-100 truncate">{f.patientName}</p>
-                    <p className="text-[10.5px] font-bold text-slate-400 truncate">
+                    <p className="text-[11px] font-bold text-slate-400 truncate">
                       {f.title} · {formatJalaliDisplay(f.dueDateKey)}
                     </p>
                   </div>
@@ -3018,7 +3018,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     } ${selected ? 'ring-2 ring-offset-2 ring-slate-700 dark:ring-slate-200 scale-110' : ''}`}
                     style={tag.id !== 'none' ? { backgroundColor: tag.hex } : undefined}
                   >
-                    {tag.id === 'none' && <span className="text-[10px] font-black text-slate-400">×</span>}
+                    {tag.id === 'none' && <span className="text-[11px] font-black text-slate-400">×</span>}
                   </button>
                 );
               })}
@@ -3362,7 +3362,7 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                       onClick={() =>
                         setWalletAmount(selectedWalletPatientInfo?.info.creditBalance ?? 0)
                       }
-                      className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/40 hover:bg-emerald-200 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-[10px] font-black"
+                      className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/40 hover:bg-emerald-200 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-[11px] font-black"
                     >
                       کل بستانکاری
                     </button>
@@ -3591,14 +3591,14 @@ export const FinanceExtendedTabs: React.FC<FinanceExtendedTabsProps> = ({
                     onClick={() =>
                       setApSettleAmount(Math.round(apSettleTarget.balanceDue / 2))
                     }
-                    className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-[10px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 text-[11px] font-black"
                   >
                     ۵۰٪ مانده
                   </button>
                   <button
                     type="button"
                     onClick={() => setApSettleAmount(apSettleTarget.balanceDue)}
-                    className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/40 hover:bg-amber-200 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-[10px] font-black"
+                    className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/40 hover:bg-amber-200 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-[11px] font-black"
                   >
                     کل مانده ({shortToman(apSettleTarget.balanceDue)})
                   </button>

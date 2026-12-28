@@ -88,7 +88,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-[390px] max-h-[85dvh] overflow-y-auto rounded-[22px] bg-white border border-slate-200/90 shadow-2xl text-slate-900 outline-none overflow-hidden"
+        className="w-full max-w-[390px] max-h-[85dvh] overflow-y-auto rounded-[22px] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 shadow-2xl text-slate-900 dark:text-slate-100 outline-none overflow-hidden"
       >
         {/* Fixed Iranian Banking Accent Top Bar */}
         <div
@@ -97,21 +97,21 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
               ? 'bg-rose-600'
               : tone === 'primary'
               ? 'bg-emerald-600'
-              : 'bg-slate-400'
+              : 'bg-slate-400 dark:bg-slate-600'
           }`}
         />
 
         <div className="p-4 space-y-3">
           {/* Unified Receipt Header */}
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                   isDestructive
-                    ? 'bg-rose-50 text-rose-700 border-rose-200/70'
+                    ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200/70 dark:border-rose-800/60'
                     : tone === 'primary'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
-                    : 'bg-slate-50 text-slate-700 border-slate-200/70'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/70 dark:border-emerald-800/60'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200/70 dark:border-slate-700'
                 }`}
               >
                 {isDestructive ? (
@@ -123,17 +123,17 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
               <div className="min-w-0">
                 <h2
                   id="step-popup-title"
-                  className="text-[13.5px] font-black text-slate-900 leading-snug truncate"
+                  className="text-[13.5px] font-black text-slate-900 dark:text-slate-100 leading-snug truncate"
                 >
                   {title}
                 </h2>
                 <span
                   className={`inline-block mt-0.5 px-1.5 py-0.5 rounded-md border text-[11px] font-black ${
                     isDestructive
-                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                      ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300'
                       : tone === 'primary'
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                      : 'bg-slate-50 border-slate-200 text-slate-600'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {isDestructive ? 'تأیید حساس' : 'پیش‌نمایش عملیات'}
@@ -144,7 +144,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
               type="button"
               onClick={onClose}
               aria-label="بستن پنجره"
-              className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 transition"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 transition"
             >
               <X className="w-4 h-4" />
             </button>
@@ -152,19 +152,19 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
 
           {/* Concise Verification Text */}
           {description && (
-            <p className="text-[12.5px] font-bold text-slate-700 leading-relaxed">{description}</p>
+            <p className="text-[12.5px] font-bold text-slate-700 dark:text-slate-300 leading-relaxed">{description}</p>
           )}
 
           {/* Fixed 2-Column Iranian Banking Receipt Summary Table */}
           {details.length > 0 && (
-            <div className="rounded-xl bg-slate-50/85 border border-slate-200/75 divide-y divide-slate-200/60 overflow-hidden">
+            <div className="rounded-xl bg-slate-50/85 dark:bg-slate-800/60 border border-slate-200/75 dark:border-slate-700 divide-y divide-slate-200/60 dark:divide-slate-700/70 overflow-hidden">
               {details.map((item, idx) => (
                 <div
                   key={`${item.label}-${idx}`}
                   className="px-3 py-2 flex items-start justify-between gap-3 text-[11.5px]"
                 >
-                  <span className="text-slate-500 font-bold shrink-0">{item.label}</span>
-                  <span className="font-black text-slate-900 text-left tabular-nums break-words max-w-[64%]">
+                  <span className="text-slate-500 dark:text-slate-400 font-bold shrink-0">{item.label}</span>
+                  <span className="font-black text-slate-900 dark:text-slate-100 text-left tabular-nums break-words max-w-[64%]">
                     {item.value}
                   </span>
                 </div>
@@ -181,7 +181,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
                   ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600'
                   : btnTone === 'primary'
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
-                  : 'bg-white hover:bg-slate-50 text-slate-900 border-slate-200';
+                  : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-700';
               return (
                 <button
                   key={`${act.label}-${idx}`}
@@ -201,7 +201,7 @@ export const StepConfirmPopup: React.FC<StepConfirmPopupProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-[12.5px] font-extrabold transition"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[12.5px] font-extrabold transition"
             >
               {dismissLabel ?? (actions.length > 0 ? 'انصراف' : 'بستن')}
             </button>

@@ -126,7 +126,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
           </span>
           <kbd
             dir="ltr"
-            className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 shrink-0"
+            className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 shrink-0"
           >
             Ctrl K
           </kbd>

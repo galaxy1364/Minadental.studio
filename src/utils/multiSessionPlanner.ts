@@ -1,15 +1,15 @@
 import { Appointment, DoctorIntradayBlock, DoctorShiftSchedule } from '../types/clinic';
+import { normalizeClinicPhoneSuffix, normalizePersianTextPure } from '../domain/clinicRules';
 import {
   addJalaliDays,
   getIranHoliday,
   getPersianWeekdayIndex,
   isValidJalaliKey,
   parseJalaliKey,
-  toEnglishDigits,
 } from './jalali';
 
 function normalizePhoneDigits(val: string): string {
-  return toEnglishDigits(val || '').replace(/[^0-9]/g, '');
+  return normalizeClinicPhoneSuffix(val);
 }
 
 function isJalaliDayClosed(dateKey: string): boolean {
@@ -162,8 +162,32 @@ function resolveUnit(apt: Appointment, clinicUnitOptions: string[]): string {
   return clinicUnitOptions[0] || 'یونیت ۱';
 }
 
-function nextWorkingDateKey(dateKey: string): string {
+function isDoctorWorkingDate(
+  dateKey: string,
+  doctorName: string,
+  shifts: DoctorShiftSchedule[]
+): boolean {
+  if (!doctorName || !isValidJalaliKey(dateKey) || shifts.length === 0) return true;
+  const shift = shifts.find((s) => s.doctorName === doctorName);
+  if (!shift) return true;
+  if (shift.blockedDates?.includes(dateKey)) return false;
+  const parsed = parseJalaliKey(dateKey);
+  const weekday = getPersianWeekdayIndex(parsed.jy, parsed.jm, parsed.jd);
+  return shift.weekdays.includes(weekday);
+}
+
+function nextWorkingDateKey(
+  dateKey: string,
+  doctorName = '',
+  shifts: DoctorShiftSchedule[] = []
+): string {
   let cursor = dateKey;
+  for (let i = 1; i <= 21; i += 1) {
+    cursor = addJalaliDays(dateKey, i);
+    if (!isJalaliDayClosed(cursor) && isDoctorWorkingDate(cursor, doctorName, shifts)) {
+      return cursor;
+    }
+  }
   for (let i = 1; i <= 14; i += 1) {
     cursor = addJalaliDays(dateKey, i);
     if (!isJalaliDayClosed(cursor)) return cursor;
@@ -237,9 +261,14 @@ export function buildMultiSessionPlan(input: MultiSessionPlanInput): PlannedSess
   if (!isValidJalaliKey(baseDateKey)) return [];
 
   const safeBaseTime = baseTime || standardSlots[0] || '09:00';
-  const safeBaseDur = baseDurationMin > 0 ? baseDurationMin : 45;
+  const safeBaseDur =
+    Number.isFinite(baseDurationMin) && baseDurationMin > 0
+      ? Math.max(15, Math.min(240, Math.round(baseDurationMin)))
+      : 45;
   const normalizedPhone = normalizePhoneDigits(patientPhone || '');
-  const normalizedName = (patientName || '').trim();
+  const normalizedName = normalizePersianTextPure(patientName);
+  const normalizedDoctor = normalizePersianTextPure(doctorName);
+  const normalizedUnit = normalizePersianTextPure(unitName);
 
   // 1. Determine raw template steps
   const protocol = CLINICAL_MULTI_SESSION_PROTOCOLS.find((p) => p.id === protocolId);
@@ -299,18 +328,25 @@ export function buildMultiSessionPlan(input: MultiSessionPlanInput): PlannedSess
       : addJalaliDays(baseDateKey, step.offsetDays);
 
     let shiftedHoliday = false;
-    if (!isFirst && !ov?.dateKey && !allowHolidayOverride && isJalaliDayClosed(candidateDate)) {
-      candidateDate = nextWorkingDateKey(candidateDate);
+    if (
+      !isFirst &&
+      !ov?.dateKey &&
+      !allowHolidayOverride &&
+      (isJalaliDayClosed(candidateDate) ||
+        !isDoctorWorkingDate(candidateDate, doctorName, doctorShifts))
+    ) {
+      candidateDate = nextWorkingDateKey(candidateDate, doctorName, doctorShifts);
       shiftedHoliday = true;
     }
 
     // Prevent two sessions in the same series from colliding onto the exact same date
+    const sameSeriesCollision = usedDates.has(candidateDate);
     if (!isFirst && !ov?.dateKey) {
       let guard = 0;
       while (usedDates.has(candidateDate) && guard < 14) {
         candidateDate = allowHolidayOverride
           ? addJalaliDays(candidateDate, 1)
-          : nextWorkingDateKey(candidateDate);
+          : nextWorkingDateKey(candidateDate, doctorName, doctorShifts);
         guard += 1;
       }
     }
@@ -326,14 +362,16 @@ export function buildMultiSessionPlan(input: MultiSessionPlanInput): PlannedSess
     );
 
     const dayBlocks = intradayBlocks.filter(
-      (b) => b.dateKey === candidateDate && (!b.doctorName || !doctorName || b.doctorName === doctorName)
+      (b) =>
+        b.dateKey === candidateDate &&
+        (!b.doctorName || !normalizedDoctor || normalizePersianTextPure(b.doctorName) === normalizedDoctor)
     );
 
     const sameDayPatientApt = dayApts.find(
       (a) =>
         (patientId && a.patientId === patientId) ||
-        (normalizedName && a.patientName.trim() === normalizedName) ||
-        (normalizedPhone.length >= 10 && normalizePhoneDigits(a.patientPhone) === normalizedPhone)
+        (normalizedName.length >= 2 && normalizePersianTextPure(a.patientName) === normalizedName) ||
+        (normalizedPhone.length >= 9 && normalizePhoneDigits(a.patientPhone) === normalizedPhone)
     );
 
     const hasResourceConflictAt = (slot: string) => {
@@ -341,11 +379,16 @@ export function buildMultiSessionPlan(input: MultiSessionPlanInput): PlannedSess
       const sEnd = sStart + dur;
       return dayApts.some((a) => {
         const sameResource =
-          (doctorName && a.doctorName === doctorName) ||
-          (unitName && resolveUnit(a, clinicUnitOptions) === unitName);
+          (normalizedDoctor && normalizePersianTextPure(a.doctorName) === normalizedDoctor) ||
+          (normalizedUnit && normalizePersianTextPure(resolveUnit(a, clinicUnitOptions)) === normalizedUnit);
         if (!sameResource) return false;
         const aStart = parseTimeToMinutes(a.time);
-        const aEnd = aStart + (a.durationMin || 45);
+        const rawADur = Number(a.durationMin);
+        const aDur = Math.max(
+          15,
+          Math.min(240, Math.round(Number.isFinite(rawADur) && rawADur > 0 ? rawADur : 45))
+        );
+        const aEnd = aStart + aDur;
         return sStart < aEnd && sEnd > aStart;
       });
     };
@@ -392,6 +435,11 @@ export function buildMultiSessionPlan(input: MultiSessionPlanInput): PlannedSess
     const blkConflict = hasBlockConflictAt(chosenTime);
     const outOfShift = !checkDoctorInShift(doctorName, candidateDate, chosenTime, dur, doctorShifts);
 
+    const hasSeriesDupConflict = !isFirst && Boolean(ov?.dateKey) && sameSeriesCollision;
+    const priorSeriesSession = hasSeriesDupConflict
+      ? result.find((s) => s.dateKey === candidateDate)
+      : undefined;
+
     result.push({
       sessionKey: step.key,
       sessionIndex: result.length + 1,
@@ -402,8 +450,8 @@ export function buildMultiSessionPlan(input: MultiSessionPlanInput): PlannedSess
       shiftedTime,
       shiftedHoliday,
       outOfShift,
-      hasPatientSameDayConflict: Boolean(sameDayPatientApt),
-      patientConflictTime: sameDayPatientApt?.time,
+      hasPatientSameDayConflict: Boolean(sameDayPatientApt) || hasSeriesDupConflict,
+      patientConflictTime: sameDayPatientApt?.time || priorSeriesSession?.time,
       hasResourceConflict: resConflict,
       hasBlockConflict: blkConflict,
     });

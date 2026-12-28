@@ -324,7 +324,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
               </h3>
               <div
                 data-mina-slot="file-number-badge"
-                className={`max-w-full h-[18px] leading-[18px] text-[10px] font-extrabold tabular-nums whitespace-nowrap inline-flex items-center gap-1 ${
+                className={`max-w-full h-[18px] leading-[18px] text-[11px] font-extrabold tabular-nums whitespace-nowrap inline-flex items-center gap-1 ${
                   balanceTone === 'danger' ||
                   statusTone === 'danger' ||
                   safeBalance.includes('-') ||
@@ -425,7 +425,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
               {safeTooth ? (
                 <PalmerBadge code={safeTooth} accentHex={accentHex} size="xs" />
               ) : (
-                <span aria-hidden="true" className="text-[10px] text-slate-300 dark:text-slate-600 leading-none select-none">
+                <span aria-hidden="true" className="text-[11px] text-slate-300 dark:text-slate-600 leading-none select-none">
                   —
                 </span>
               )}
@@ -434,7 +434,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
             <div
               data-mina-slot="5"
               title={safeStatus}
-              className={`w-[80px] h-[24px] px-1.5 rounded-lg flex items-center justify-center text-[10px] font-extrabold leading-none truncate shrink-0 ${STATUS_BADGE_COLORS[statusTone]}`}
+              className={`min-w-[80px] max-w-[104px] h-[24px] px-2 rounded-lg flex items-center justify-center text-[11px] font-extrabold leading-none truncate shrink-0 ${STATUS_BADGE_COLORS[statusTone]}`}
             >
               <span className="truncate">{safeStatus}</span>
             </div>
@@ -444,7 +444,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
         {/* ROW 3: FIXED 4-SLOT METADATA STRIP — Slot 6 (Doctor) | Slot 7 (Date) | Slot 8 (Amount/Paid) | Slot 9 (Balance/Debt) */}
         <div className="mx-3 mb-2.5 rounded-[14px] bg-slate-50/90 dark:bg-slate-800/85 border border-slate-200/70 dark:border-slate-700/60 px-2.5 py-2 grid grid-cols-2 sm:grid-cols-4 gap-x-2.5 gap-y-2">
           <div data-mina-slot="6" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
-            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
+            <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-[15px] h-[15px] truncate">
               پزشک معالج
             </span>
             <p
@@ -456,7 +456,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
           </div>
 
           <div data-mina-slot="7" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
-            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
+            <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-[15px] h-[15px] truncate">
               {dateLabel}
             </span>
             <p
@@ -468,7 +468,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
           </div>
 
           <div data-mina-slot="8" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
-            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
+            <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-[15px] h-[15px] truncate">
               {amountLabel}
             </span>
             <p
@@ -486,7 +486,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
           </div>
 
           <div data-mina-slot="9" className="min-w-0 h-[36px] flex flex-col justify-between overflow-hidden">
-            <span className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-[14px] h-[14px] truncate">
+            <span className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-[15px] h-[15px] truncate">
               {balanceLabel}
             </span>
             <p
@@ -530,7 +530,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                     data-mina-quick-slot={meta.key}
                     data-slot-active="false"
                     aria-hidden="true"
-                    className={`min-h-[30px] px-1 py-1 rounded-xl border text-[10px] font-bold flex items-center justify-center gap-1 whitespace-nowrap select-none ${meta.offCls}`}
+                    className={`min-h-[32px] px-1 py-1 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 whitespace-nowrap select-none ${meta.offCls}`}
                   >
                     <IconComp className="w-3 h-3 shrink-0 opacity-60" />
                     <span className="truncate">{label}</span>
@@ -572,7 +572,7 @@ export const UnifiedRecordCard: React.FC<UnifiedRecordCardProps> = ({
                   data-slot-active="true"
                   onClick={handleSlotClick}
                   title={`ورود به بخش ${label} (${toPersianDigits(count)})`}
-                  className={`min-h-[30px] px-1 py-1 rounded-xl border text-[10px] font-black flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap ${meta.activeCls}`}
+                  className={`min-h-[32px] px-1 py-1 rounded-xl border text-[11px] font-black flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap ${meta.activeCls}`}
                 >
                   <IconComp className="w-3 h-3 shrink-0" />
                   <span className="truncate">{label}</span>

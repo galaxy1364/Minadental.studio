@@ -27,23 +27,23 @@ export const FIXED_TONE_BAR: Record<FixedTone, string> = {
 };
 
 export const FIXED_TONE_BADGE: Record<FixedTone, string> = {
-  emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
-  amber: 'bg-amber-50 text-amber-800 border-amber-200/80',
-  rose: 'bg-rose-50 text-rose-700 border-rose-200/80',
-  indigo: 'bg-indigo-50 text-indigo-700 border-indigo-200/80',
-  violet: 'bg-violet-50 text-violet-700 border-violet-200/80',
-  cyan: 'bg-cyan-50 text-cyan-700 border-cyan-200/80',
-  slate: 'bg-slate-100 text-slate-600 border-slate-200/80',
+  emerald: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/60',
+  amber: 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-200 border-amber-200/80 dark:border-amber-800/60',
+  rose: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/60',
+  indigo: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/60',
+  violet: 'bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 border-violet-200/80 dark:border-violet-800/60',
+  cyan: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border-cyan-200/80 dark:border-cyan-800/60',
+  slate: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/80 dark:border-slate-700',
 };
 
 export const FIXED_TONE_AMOUNT: Record<FixedTone, string> = {
-  emerald: 'text-emerald-700',
-  amber: 'text-amber-700',
-  rose: 'text-rose-600',
-  indigo: 'text-indigo-700',
-  violet: 'text-violet-700',
-  cyan: 'text-cyan-700',
-  slate: 'text-slate-700',
+  emerald: 'text-emerald-700 dark:text-emerald-300',
+  amber: 'text-amber-700 dark:text-amber-300',
+  rose: 'text-rose-600 dark:text-rose-300',
+  indigo: 'text-indigo-700 dark:text-indigo-300',
+  violet: 'text-violet-700 dark:text-violet-300',
+  cyan: 'text-cyan-700 dark:text-cyan-300',
+  slate: 'text-slate-700 dark:text-slate-200',
 };
 
 export interface JalaliMonthGroup<T> {
@@ -141,7 +141,7 @@ export const ViewModeToggle: React.FC<{
   compact?: boolean;
 }> = ({ mode, onChange, compact = true }) => (
   <div
-    className={`inline-flex items-center rounded-xl bg-slate-100/95 p-0.5 border border-slate-200/80 shrink-0 ${
+    className={`inline-flex items-center rounded-xl bg-slate-100/95 dark:bg-slate-800/90 p-0.5 border border-slate-200/80 dark:border-slate-700 shrink-0 ${
       compact ? 'h-7' : 'h-8'
     }`}
     role="tablist"
@@ -154,8 +154,8 @@ export const ViewModeToggle: React.FC<{
       onClick={() => onChange('monthly')}
       className={`h-full px-2 rounded-[9px] text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap transition ${
         mode === 'monthly'
-          ? 'bg-white text-slate-900 shadow-xs'
-          : 'text-slate-500 hover:text-slate-700'
+          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+          : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
       }`}
     >
       <CalendarDays className="w-3 h-3 shrink-0" />
@@ -168,8 +168,8 @@ export const ViewModeToggle: React.FC<{
       onClick={() => onChange('cards')}
       className={`h-full px-2 rounded-[9px] text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap transition ${
         mode === 'cards'
-          ? 'bg-white text-slate-900 shadow-xs'
-          : 'text-slate-500 hover:text-slate-700'
+          ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+          : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
       }`}
     >
       <LayoutGrid className="w-3 h-3 shrink-0" />
@@ -200,16 +200,16 @@ export const MonthlyGroupHeader: React.FC<{
   <button
     type="button"
     onClick={onToggle}
-    className="w-full h-9 px-3 rounded-xl bg-slate-100/90 hover:bg-slate-200/70 border border-slate-200/70 flex items-center justify-between gap-2 transition"
+    className="w-full h-9 px-3 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700/80 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2 transition"
   >
     <div className="flex items-center gap-2 min-w-0">
       <ChevronDown
-        className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${
+        className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0 transition-transform ${
           collapsed ? 'rotate-90' : ''
         }`}
       />
-      <span className="text-[11.5px] font-black text-slate-800 truncate">{label}</span>
-      <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200/80 text-[11px] font-black text-slate-600 tabular-nums shrink-0">
+      <span className="text-[11.5px] font-black text-slate-800 dark:text-slate-100 truncate">{label}</span>
+      <span className="px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-[11px] font-black text-slate-600 dark:text-slate-300 tabular-nums shrink-0">
         {toPersianDigits(count)} {countUnit}
       </span>
     </div>
@@ -252,11 +252,11 @@ export const MonthlyCompactRow: React.FC<{
   expanded = false,
   children,
 }) => (
-  <div className="rounded-2xl bg-white/98 border border-slate-200/80 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.03)]">
+  <div className="rounded-2xl bg-white/98 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-[0_1px_4px_rgba(15,23,42,0.03)]">
     <button
       type="button"
       onClick={onClick}
-      className="w-full h-[58px] px-3 flex items-center gap-2 text-right hover:bg-slate-50/80 active:bg-slate-100/70 transition"
+      className="w-full h-[58px] px-3 flex items-center gap-2 text-right hover:bg-slate-50/80 dark:hover:bg-slate-800/70 active:bg-slate-100/70 dark:active:bg-slate-800 transition"
     >
       <span
         className={`w-1.5 h-8 rounded-full shrink-0 ${customDotHex ? '' : FIXED_TONE_BAR[tone]}`}
@@ -271,9 +271,9 @@ export const MonthlyCompactRow: React.FC<{
               style={{ backgroundColor: customDotHex }}
             />
           )}
-          <span className="text-[12px] font-black text-slate-900 truncate">{title}</span>
+          <span className="text-[12px] font-black text-slate-900 dark:text-slate-100 truncate">{title}</span>
         </div>
-        <p className="text-[11px] font-bold text-slate-500 truncate mt-0.5 tabular-nums">
+        <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
           {subtitle}
         </p>
       </div>
@@ -286,8 +286,8 @@ export const MonthlyCompactRow: React.FC<{
           <span
             className={`w-full px-1.5 py-0.5 rounded-lg border text-[11px] font-black tabular-nums whitespace-nowrap inline-flex items-center justify-center ${
               isDebtor
-                ? 'bg-rose-50 border-rose-200 text-rose-700'
-                : 'bg-slate-100/90 border-slate-200/80 text-slate-700'
+                ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300'
+                : 'bg-slate-100/90 dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200'
             }`}
           >
             <bdi dir="ltr" className="truncate">
@@ -322,7 +322,7 @@ export const MonthlyCompactRow: React.FC<{
       </div>
     </button>
     {expanded && children && (
-      <div className="px-3 py-2 bg-slate-50/85 border-t border-slate-100 flex flex-wrap items-center gap-1.5">
+      <div className="px-3 py-2 bg-slate-50/85 dark:bg-slate-800/70 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-1.5">
         {children}
       </div>
     )}

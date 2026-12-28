@@ -59,13 +59,19 @@ export function isValidIranMobile(raw: string): boolean {
 export const isValidIranianMobile = isValidIranMobile;
 
 /**
- * Validates Iranian landline or mobile phone number.
+ * Validates Iranian landline (8–11 digits starting with 0) or mobile (09xxxxxxxxx) phone number.
+ * Normalizes Persian/Arabic digits and +98/0098 prefixes, and rejects repeated dummy digits.
  */
 export function isValidLandlineOrMobile(raw: string): boolean {
-  const clean = toAsciiDigits(String(raw ?? '')).replace(/\D/g, '');
+  let clean = toAsciiDigits(String(raw ?? '')).replace(/[\s\-()]/g, '');
+  if (!clean) return false;
+  if (clean.startsWith('+98')) clean = `0${clean.slice(3)}`;
+  else if (clean.startsWith('0098')) clean = `0${clean.slice(4)}`;
+  else if (clean.startsWith('98') && clean.length === 12) clean = `0${clean.slice(2)}`;
+  if (!/^\d+$/.test(clean)) return false;
+  if (/^(\d)\1+$/.test(clean)) return false;
   if (/^09\d{9}$/.test(clean)) return true;
-  if (/^0[1-8]\d{8,9}$/.test(clean)) return true;
-  if (/^\d{8,11}$/.test(clean)) return true;
+  if (/^0[1-8]\d{6,9}$/.test(clean)) return true;
   return false;
 }
 

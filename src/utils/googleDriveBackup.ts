@@ -135,3 +135,121 @@ export async function deleteGoogleDriveBackup(
     method: 'DELETE',
   });
 }
+
+export interface EncryptedCloudBackupEnvelope {
+  __minadental_backup_enc: 'AES-256-GCM-PBKDF2';
+  v: 1;
+  iter: number;
+  salt: string;
+  iv: string;
+  ct: string;
+}
+
+const BACKUP_PBKDF2_ITERATIONS = 100_000;
+
+function encodeB64(bytes: Uint8Array): string {
+  if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function decodeB64(b64: string): Uint8Array {
+  if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(b64, 'base64'));
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+async function deriveBackupAesKey(
+  passphrase: string,
+  salt: Uint8Array,
+  iterations: number
+): Promise<CryptoKey> {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error('WebCrypto SubtleCrypto unavailable');
+  const keyMaterial = await subtle.importKey(
+    'raw',
+    new TextEncoder().encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveKey']
+  );
+  return subtle.deriveKey(
+    { name: 'PBKDF2', salt: salt as BufferSource, iterations, hash: 'SHA-256' },
+    keyMaterial,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+}
+
+export function isEncryptedCloudBackupEnvelope(raw: string): boolean {
+  try {
+    const parsed = JSON.parse(raw) as Partial<EncryptedCloudBackupEnvelope>;
+    return (
+      parsed?.__minadental_backup_enc === 'AES-256-GCM-PBKDF2' &&
+      parsed.v === 1 &&
+      typeof parsed.salt === 'string' &&
+      typeof parsed.iv === 'string' &&
+      typeof parsed.ct === 'string' &&
+      typeof parsed.iter === 'number' &&
+      parsed.iter >= 10_000
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function encryptBackupPayloadForCloud(
+  jsonContent: string,
+  passphrase: string
+): Promise<string> {
+  const cleanPass = String(passphrase || '');
+  if (cleanPass.length < 8) {
+    throw new Error('BACKUP_PASSPHRASE_TOO_SHORT');
+  }
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error('WebCrypto SubtleCrypto unavailable');
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveBackupAesKey(cleanPass, salt, BACKUP_PBKDF2_ITERATIONS);
+  const plainBytes = new TextEncoder().encode(jsonContent);
+  const cipherBuf = await subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+  const envelope: EncryptedCloudBackupEnvelope = {
+    __minadental_backup_enc: 'AES-256-GCM-PBKDF2',
+    v: 1,
+    iter: BACKUP_PBKDF2_ITERATIONS,
+    salt: encodeB64(salt),
+    iv: encodeB64(iv),
+    ct: encodeB64(new Uint8Array(cipherBuf)),
+  };
+  return JSON.stringify(envelope);
+}
+
+export async function decryptBackupPayloadFromCloud(
+  rawContent: string,
+  passphrase?: string
+): Promise<string> {
+  if (!isEncryptedCloudBackupEnvelope(rawContent)) {
+    return rawContent;
+  }
+  const cleanPass = String(passphrase || '');
+  if (!cleanPass) {
+    throw new Error('BACKUP_PASSPHRASE_REQUIRED');
+  }
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) throw new Error('WebCrypto SubtleCrypto unavailable');
+  const env = JSON.parse(rawContent) as EncryptedCloudBackupEnvelope;
+  const key = await deriveBackupAesKey(cleanPass, decodeB64(env.salt), env.iter);
+  const plainBuf = await subtle.decrypt(
+    { name: 'AES-GCM', iv: decodeB64(env.iv) as BufferSource },
+    key,
+    decodeB64(env.ct) as BufferSource
+  );
+  return new TextDecoder().decode(plainBuf);
+}

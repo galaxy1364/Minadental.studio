@@ -283,7 +283,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
               <span>تنظیمات شناسایی خودکار هنگام اسکن زنده</span>
             </div>
             <div>
-              <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 پیشوندهای بارکد / کد برند (با کاما جدا کنید)
               </label>
               <input
@@ -296,7 +296,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   بارکد نمونه جعبه (اختیاری)
                 </label>
                 <input
@@ -308,7 +308,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   کد REF پیش‌فرض (اختیاری)
                 </label>
                 <input
@@ -322,7 +322,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   سایز پیش‌فرض
                 </label>
                 <input
@@ -334,7 +334,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                 />
               </div>
               <div>
-                <label className="block text-[10.5px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                   سایزهای موجود (با کاما)
                 </label>
                 <input
@@ -381,8 +381,13 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
 
           {formMsg && (
             <p
+              role={
+                formMsg.includes('الزامی') || formMsg.includes('بیشتر از ۰') || formMsg.includes('ناموفق')
+                  ? 'alert'
+                  : 'status'
+              }
               className={`rounded-xl border px-3 py-2 text-[11px] font-bold ${
-                formMsg.includes('الزامی') || formMsg.includes('بیشتر از ۰')
+                formMsg.includes('الزامی') || formMsg.includes('بیشتر از ۰') || formMsg.includes('ناموفق')
                   ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
                   : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
               }`}
@@ -397,7 +402,13 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
             className="w-full min-h-[44px] rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition disabled:opacity-60"
           >
             {editingId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{editingId ? 'ذخیره تغییرات برند' : 'ثبت برند و فعال‌سازی اسکن خودکار'}</span>
+            <span>
+              {saving
+                ? 'در حال ذخیره...'
+                : editingId
+                ? 'ذخیره تغییرات برند'
+                : 'ثبت برند و فعال‌سازی اسکن خودکار'}
+            </span>
           </button>
         </form>
 
@@ -424,12 +435,12 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                           {b.brand}
                         </span>
                         {b.country && (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-bold">
                             {b.country}
                           </span>
                         )}
                       </div>
-                      <p className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 dir-ltr text-right">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 dir-ltr text-right">
                         پیشوند: {b.barcodePrefixes.join(' · ')}
                       </p>
                     </div>
@@ -442,7 +453,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                             onSelectBrand(b);
                             onClose();
                           }}
-                          className="min-h-[38px] px-3 rounded-xl bg-indigo-600 text-white text-[10.5px] font-black"
+                          className="min-h-[38px] px-3 rounded-xl bg-indigo-600 text-white text-[11px] font-black"
                         >
                           انتخاب
                         </button>
@@ -468,7 +479,7 @@ export const CustomImplantBrandSheet: React.FC<CustomImplantBrandSheetProps> = (
                       </button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10.5px] tabular-nums">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px] tabular-nums">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-slate-500 dark:text-slate-400">پکیج بیمار:</span>
                       <span className="font-black text-indigo-700 dark:text-indigo-300">

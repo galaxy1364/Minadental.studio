@@ -301,10 +301,10 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
       >
         <div className={`h-1 w-full shrink-0 print:hidden ${slipAccentClass}`} />
         {/* Top Control Bar (hidden on print) */}
-        <div className="px-3.5 py-2.5 border-b border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
+        <div className="px-3.5 py-2.5 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-10 print:hidden">
           <div className="min-w-0 flex-1 flex items-center gap-2">
-            <span className="truncate text-xs font-black text-slate-900">{slip.title}</span>
-            <span className="shrink-0 rounded-lg bg-slate-100 border border-slate-200/80 px-2 py-0.5 text-[10px] font-black text-slate-600 whitespace-nowrap">
+            <span className="truncate text-xs font-black text-slate-900 dark:text-slate-100">{slip.title}</span>
+            <span className="shrink-0 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 px-2 py-0.5 text-[11px] font-black text-slate-600 dark:text-slate-300 whitespace-nowrap">
               پیش‌نمایش چاپ
             </span>
           </div>
@@ -320,7 +320,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
                   { value: 'insurance', label: 'نسخه بیمه تکمیلی' },
                   { value: 'tax', label: 'نسخه مالیاتی / مطب' },
                 ]}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-black text-slate-700"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 text-xs font-black text-slate-700 dark:text-slate-200"
               />
             )}
             <button
@@ -335,7 +335,7 @@ export const PrintSlipModal: React.FC<PrintSlipModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="بستن"
-              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 text-slate-600 flex items-center justify-center shrink-0"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0"
             >
               <X className="w-4 h-4" />
             </button>

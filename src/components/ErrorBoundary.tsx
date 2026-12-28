@@ -103,25 +103,25 @@ export class ErrorBoundary extends Component<Props, State> {
       return (
         <div
           dir="rtl"
-          className="min-h-[80dvh] flex items-center justify-center bg-[#F6F5FB] p-6 pb-28"
+          className="min-h-[80dvh] flex items-center justify-center bg-[#F6F5FB] dark:bg-slate-950 p-6 pb-28"
         >
-          <div className="max-w-md w-full rounded-3xl bg-white p-6 shadow-xl border border-violet-100 text-center space-y-4">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center text-2xl font-black">
+          <div className="max-w-md w-full rounded-3xl bg-white dark:bg-slate-900 p-6 shadow-xl border border-violet-100 dark:border-slate-800 text-center space-y-4">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center text-2xl font-black">
               !
             </div>
-            <h2 className="text-lg font-black text-slate-900">
+            <h2 className="text-lg font-black text-slate-900 dark:text-slate-100">
               {this.props.scopeLabel
                 ? `خطا در بخش «${this.props.scopeLabel}»`
                 : 'بروز خطا در سامانه مینادنتال'}
             </h2>
-            <p className="text-sm font-medium text-slate-600 leading-relaxed break-words">
+            <p className="text-sm font-medium text-slate-600 dark:text-slate-300 leading-relaxed break-words">
               {friendlyMessage}
             </p>
             <div className="flex flex-col sm:flex-row gap-2">
               <button
                 type="button"
                 onClick={() => this.setState({ hasError: false, message: '' })}
-                className="flex-1 min-h-[44px] py-3 px-4 rounded-2xl bg-slate-100 text-slate-800 font-extrabold text-sm hover:bg-slate-200 transition"
+                className="flex-1 min-h-[44px] py-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-extrabold text-sm hover:bg-slate-200 dark:hover:bg-slate-700 transition"
               >
                 تلاش مجدد
               </button>
@@ -136,7 +136,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="w-full min-h-[40px] py-2 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-50 transition"
+              className="w-full min-h-[40px] py-2 rounded-xl text-xs font-bold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
             >
               بارگذاری مجدد کل برنامه
             </button>

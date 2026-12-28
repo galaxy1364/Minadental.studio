@@ -44,16 +44,7 @@ export function isValidEmailAddress(raw: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
 }
 
-/**
- * Validates an Iranian mobile (09xxxxxxxxx) or landline (8–11 digits starting with 0).
- */
-export function isValidLandlineOrMobile(raw: string): boolean {
-  const clean = toAsciiDigits(String(raw ?? '')).replace(/[\s\-()]/g, '');
-  if (!clean) return false;
-  if (/^09\d{9}$/.test(clean)) return true;
-  if (/^0\d{7,10}$/.test(clean)) return true;
-  return false;
-}
+export { isValidLandlineOrMobile } from './iranValidation';
 
 /**
  * Ensures two Jalali date keys (`YYYY-MM-DD`) satisfy `endKey >= startKey`.

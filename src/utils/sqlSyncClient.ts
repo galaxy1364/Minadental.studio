@@ -64,6 +64,17 @@ export class SqlSessionRevokedError extends Error {
   }
 }
 
+export class SqlHttpError extends Error {
+  status: number;
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'SqlHttpError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 const entityUpdatedAtCache = new Map<string, string>();
 
 export function recordEntityUpdatedAt(entityType: string, id: string, updatedAtIso?: string) {
@@ -202,15 +213,15 @@ async function sqlFetch<T>(url: string, init?: RequestInit): Promise<T> {
         true
       );
     }
-    throw new Error(data.error || 'Request failed (401)');
+    throw new SqlHttpError(data.error || 'Request failed (401)', 401, data.code);
   }
   if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
     const reqId = res.headers.get('x-request-id');
     const baseMsg = data.error || `Request failed (${res.status})`;
     const withCorrelation =
       reqId && (res.status >= 500 || !data.error) ? `${baseMsg} (کد پیگیری: ${reqId})` : baseMsg;
-    throw new Error(withCorrelation);
+    throw new SqlHttpError(withCorrelation, res.status, data.code);
   }
   const reqStartedMs = Date.now();
   const data = (await res.json()) as T;

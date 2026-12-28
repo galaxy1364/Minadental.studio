@@ -508,7 +508,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     </span>
                   ))}
                 </h1>
-                <span className="inline-flex items-center gap-1 mt-0.5 text-[10px] font-bold text-slate-600 leading-none truncate max-w-full tabular-nums">
+                <span className="inline-flex items-center gap-1 mt-0.5 text-[11px] font-bold text-slate-600 leading-none truncate max-w-full tabular-nums">
                   <span>{formatJalaliDisplay(getTodayJalaliKey())}</span>
                   <span aria-hidden="true" className="text-slate-400">·</span>
                   <span>{toPersianDigits(nowClock)}</span>
@@ -521,28 +521,27 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
           <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
             <PWAInstallButton compact />
 
-            {/* Frameless Amethyst AI Assistant Icon */}
+            {/* Unified iOS 27 Header Action Icons */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('selection');
                 setAiSheetOpen(true);
               }}
-              className="min-w-[44px] min-h-[44px] p-2 rounded-xl text-violet-700 hover:text-violet-800 dark:text-violet-300 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+              className="min-w-[44px] min-h-[44px] p-2 rounded-xl text-slate-700 hover:text-sky-700 dark:text-slate-200 dark:hover:text-sky-400 active:scale-90 flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               aria-label="دستیار دستوری هوشمند"
               title="دستیار دستوری هوشمند کلینیک"
             >
-              <Sparkles className="w-6 h-6" strokeWidth={2.3} />
+              <Sparkles className="w-5 h-5" strokeWidth={2} />
             </button>
 
-            {/* Frameless Sapphire User Account Icon */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('light');
                 setAccountOpen(true);
               }}
-              className="relative min-w-[44px] min-h-[44px] p-2 rounded-xl text-sky-700 hover:text-sky-800 dark:text-sky-300 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+              className="relative min-w-[44px] min-h-[44px] p-2 rounded-xl text-slate-700 hover:text-sky-700 dark:text-slate-200 dark:hover:text-sky-400 active:scale-90 flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               aria-label="حساب کاربری"
               title={
                 pendingSyncCount > 0
@@ -550,12 +549,12 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   : activeStaff.name
               }
             >
-              <UserRound className="w-6 h-6" strokeWidth={2.3} />
+              <UserRound className="w-5 h-5" strokeWidth={2} />
               {(firebaseUser || pendingSyncCount > 0) && (
                 <span
-                  className={`absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
+                  className={`absolute bottom-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 ${
                     hasPendingCloudWrites || pendingSyncCount > 0
-                      ? 'bg-amber-400'
+                      ? 'bg-amber-500'
                       : cloudSynced
                       ? 'bg-emerald-500'
                       : 'bg-sky-500'
@@ -564,29 +563,28 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               )}
             </button>
 
-            {/* Frameless Golden Amber Swinging Notification Bell Icon */}
             <button
               type="button"
               onClick={() => {
                 triggerHaptic('medium');
                 setNotifOpen(true);
               }}
-              className="relative min-w-[44px] min-h-[44px] p-2 rounded-xl text-amber-600 hover:text-amber-700 dark:text-amber-300 active:scale-90 flex items-center justify-center transition-transform duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              className="relative min-w-[44px] min-h-[44px] p-2 rounded-xl text-slate-700 hover:text-sky-700 dark:text-slate-200 dark:hover:text-sky-400 active:scale-90 flex items-center justify-center transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               aria-label="اعلان‌ها"
               title="اعلان‌ها"
             >
               <Bell
-                className={`w-6 h-6 ${
+                className={`w-5 h-5 ${
                   notifications.length > 0 ? 'animate-bell-swing' : ''
                 }`}
-                strokeWidth={2.3}
+                strokeWidth={2}
               />
               {notifications.length > 0 && (
                 <span
                   style={{
                     background: 'linear-gradient(135deg, #F43F5E 0%, #BE123C 100%)',
                   }}
-                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-black flex items-center justify-center tabular-nums ring-1.5 ring-white"
+                  className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[11px] font-black flex items-center justify-center tabular-nums ring-1.5 ring-white"
                 >
                   {toPersianDigits(notifications.length)}
                 </span>
@@ -700,8 +698,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       transition: dragState.active
                         ? 'transform 50ms linear'
                         : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                      background: `linear-gradient(145deg, ${displayTheme.primaryHex} 0%, ${displayTheme.textDarkHex} 100%)`,
-                      boxShadow: `0 3px 0 ${displayTheme.textDarkHex}, inset 0 1.5px 1px rgba(255,255,255,0.55)`,
+                      background: 'linear-gradient(180deg, #0284C7 0%, #0369A1 100%)',
+                      boxShadow: '0 2px 10px rgba(2, 132, 199, 0.35), inset 0 1px 0 rgba(255,255,255,0.4)',
                     }}
                   />
                 )}
@@ -710,7 +708,6 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   const isHighlighted = dragState.active
                     ? dragState.hoverIdx === idx
                     : item.activeModules.includes(activeModule);
-                  const itemTheme = MODULE_THEMES[item.id];
                   return (
                     <button
                       key={item.id}
@@ -738,31 +735,22 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                             }
                           : undefined
                       }
-                      className="relative z-10 flex flex-col items-center justify-center py-0.5 px-1 rounded-[20px] transition-transform duration-100 active:translate-y-0.5 active:scale-95 min-h-[44px] focus-visible:outline-none"
+                      className={`relative z-10 flex flex-col items-center justify-center py-0.5 px-1 rounded-[20px] transition-colors duration-150 active:translate-y-0.5 active:scale-95 min-h-[44px] focus-visible:outline-none ${
+                        isHighlighted
+                          ? 'text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
                     >
-                      {/* Frameless Enlarged Dock Icon (zero filter drop-shadow for 60fps speed) */}
-                      <span
-                        className="flex items-center justify-center"
-                        style={
-                          isHighlighted
-                            ? { color: '#FFFFFF' }
-                            : { color: itemTheme.primaryHex }
-                        }
-                      >
+                      <span className="flex items-center justify-center">
                         <ClinicModuleIcon
                           moduleId={item.id}
-                          className="w-6.5 h-6.5"
-                          strokeWidth={isHighlighted ? 2.45 : 2.25}
+                          className="w-6 h-6"
+                          strokeWidth={isHighlighted ? 2.25 : 1.85}
                         />
                       </span>
                       <span
-                        style={
-                          isHighlighted
-                            ? { color: '#FFFFFF' }
-                            : { color: itemTheme.textDarkHex }
-                        }
-                        className={`text-[10.5px] leading-none mt-1 whitespace-nowrap ${
-                          isHighlighted ? 'font-black' : 'font-extrabold'
+                        className={`text-[11px] leading-none mt-1 whitespace-nowrap ${
+                          isHighlighted ? 'font-bold' : 'font-semibold'
                         }`}
                       >
                         {item.label}
@@ -804,7 +792,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 }
               }}
               transition={{ type: 'spring', stiffness: 360, damping: 32, mass: 0.85 }}
-              className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white shadow-2xl flex flex-col"
+              className="absolute top-0 bottom-0 left-0 w-full max-w-sm bg-white dark:bg-slate-900 shadow-2xl flex flex-col"
             >
               <div className="p-4 bg-gradient-to-l from-rose-500 via-violet-500 to-indigo-500 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
@@ -828,13 +816,13 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     triggerHaptic('light');
                     setNotifOpen(false);
                   }}
-                  className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center hover:bg-white/30"
+                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl bg-white/20 flex items-center justify-center hover:bg-white/30"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="p-3 border-b border-slate-100 space-y-2 bg-slate-50">
+              <div className="p-3 border-b border-slate-100 dark:border-slate-800 space-y-2 bg-slate-50 dark:bg-slate-900/90">
                 <div className="flex items-center gap-1.5">
                   {[
                     { id: 'all', label: 'همه' },
@@ -850,8 +838,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       }}
                       className={`flex-1 py-2 rounded-xl text-xs font-bold transition ${
                         notifFilter === t.id
-                          ? 'bg-slate-900 text-white shadow-xs'
-                          : 'bg-white text-slate-600 border border-slate-200'
+                          ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-xs'
+                          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                       }`}
                     >
                       {t.label}
@@ -920,10 +908,10 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                           openNotifTarget();
                         }
                       }}
-                      className="w-full text-right rounded-2xl p-3.5 bg-slate-50/90 hover:bg-slate-100 ring-1 ring-slate-200/75 transition cursor-pointer"
+                      className="w-full text-right rounded-2xl p-3.5 bg-slate-50/90 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 ring-1 ring-slate-200/75 dark:ring-slate-700 transition cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-sm font-extrabold text-slate-900">{n.title}</span>
+                        <span className="text-sm font-extrabold text-slate-900 dark:text-slate-100">{n.title}</span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           {n.patientPhone && (
                             <a
@@ -968,7 +956,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                             </button>
                           )}
                           <span
-                            className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-lg shrink-0 ${
+                            className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg shrink-0 ${
                               n.urgency === 'urgent'
                                 ? 'bg-rose-100 text-rose-700'
                                 : n.urgency === 'soon'
@@ -1044,7 +1032,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                               await dismissReminder(n.id);
                             }
                           }}
-                          className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10.5px] font-black flex items-center gap-1 transition"
+                          className="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-black flex items-center gap-1 transition"
                         >
                           <CheckCircle2 className="w-3 h-3" />
                           <span>
@@ -1084,26 +1072,26 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 40, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 380, damping: 29, mass: 0.85 }}
-              className="relative z-10 w-full max-w-md rounded-3xl bg-white p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[88vh] overflow-y-auto"
+              className="relative z-10 w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4 max-h-[88vh] overflow-y-auto"
             >
-              <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 sm:hidden" />
+              <div className="mx-auto w-10 h-1 rounded-full bg-slate-300/80 dark:bg-slate-600 sm:hidden" />
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <img
                     src="/src/assets/images/doctor_avatar_1796206018199.jpg"
                     alt="پروفایل کاربر"
                     referrerPolicy="no-referrer"
-                    className="w-12 h-12 rounded-2xl object-cover border border-sky-200"
+                    className="w-12 h-12 rounded-2xl object-cover border border-sky-200 dark:border-sky-800"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).style.display = 'none';
                     }}
                   />
                   <div>
-                    <h3 className="text-base font-black text-slate-900">{activeStaff.name}</h3>
-                    <p className="text-xs font-semibold text-indigo-600">
+                    <h3 className="text-base font-black text-slate-900 dark:text-slate-100">{activeStaff.name}</h3>
+                    <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
                       {roleLabels[activeStaff.role] ?? activeStaff.role}
                     </p>
-                    <p className="text-[11px] text-slate-500 dir-ltr text-right">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 dir-ltr text-right">
                       {firebaseUser?.email || activeStaff.email}
                     </p>
                   </div>
@@ -1112,7 +1100,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                   type="button"
                   aria-label="بستن پنجره حساب کاربری"
                   onClick={() => setAccountOpen(false)}
-                  className="w-9 h-9 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center"
+                  className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1213,7 +1201,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       dir={staffIdentifier ? 'ltr' : 'rtl'}
                       placeholder="جیمیل یا شماره موبایل پرسنل..."
                       autoComplete="username"
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 text-right focus:outline-none focus:border-violet-500"
+                      className="w-full rounded-xl border border-violet-200 dark:border-violet-800/70 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 text-right focus:outline-none focus:border-violet-500"
                     />
                     <input
                       type="password"
@@ -1222,13 +1210,13 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       dir={staffPassword ? 'ltr' : 'rtl'}
                       placeholder="رمز عبور تعیین‌شده توسط مدیر..."
                       autoComplete="current-password"
-                      className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 text-right focus:outline-none focus:border-violet-500"
+                      className="w-full rounded-xl border border-violet-200 dark:border-violet-800/70 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 text-right focus:outline-none focus:border-violet-500"
                     />
                     {staffLoginError && (
-                      <p className="text-[11px] font-black text-rose-600">{staffLoginError}</p>
+                      <p className="text-[11px] font-black text-rose-600 dark:text-rose-400">{staffLoginError}</p>
                     )}
                     {!staffLoginBusy && (!staffIdentifier.trim() || !staffPassword) && !staffLoginError && (
-                      <p className="text-[11px] font-bold text-slate-500">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                         برای ورود، ایمیل/شناسه و رمز عبور را وارد کنید.
                       </p>
                     )}
@@ -1241,7 +1229,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     </button>
                   </form>
 
-                  <p className="text-xs font-extrabold text-slate-700">تغییر نمای محلی:</p>
+                  <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200">تغییر نمای محلی:</p>
                   <div className="space-y-1.5">
                     {staff.filter((s) => s.active).map((member) => (
                       <button
@@ -1254,18 +1242,18 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                         }}
                         className={`w-full flex items-center justify-between p-3 rounded-2xl border text-right transition ${
                           member.id === activeStaff.id
-                            ? 'bg-indigo-50 border-indigo-300 text-indigo-950'
-                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-white'
+                            ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-100'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
                         }`}
                       >
                         <div>
                           <p className="text-sm font-bold">{member.name}</p>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
                             {roleLabels[member.role]} · {member.email}
                           </p>
                         </div>
                         {member.id === activeStaff.id && (
-                          <span className="text-xs font-bold text-indigo-700">فعال</span>
+                          <span className="text-xs font-bold text-indigo-700 dark:text-indigo-300">فعال</span>
                         )}
                       </button>
                     ))}
@@ -1282,7 +1270,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     setAccountOpen(false);
                     onNavigate('settings');
                   }}
-                  className="w-full rounded-2xl p-3 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 flex items-center justify-between gap-2 text-xs font-bold text-slate-700 transition"
+                  className="w-full rounded-2xl p-3 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
                 >
                   <span>تنظیمات، بیلد و پشتیبان‌گیری کلینیک</span>
                   <span className="text-slate-400">←</span>
@@ -1342,17 +1330,17 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             className="absolute inset-0 bg-slate-950/60"
             onClick={() => setConflictOpen(false)}
           />
-          <div className="relative z-10 w-full max-w-lg rounded-3xl bg-white border border-amber-200 shadow-2xl p-4 sm:p-5 space-y-4 max-h-[88vh] overflow-y-auto">
+          <div className="relative z-10 w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/70 shadow-2xl p-4 sm:p-5 space-y-4 max-h-[88vh] overflow-y-auto">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                   <ShieldAlert className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm sm:text-base font-black text-slate-900">
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-100">
                     صندوق تعارض همگام‌سازی آفلاین
                   </h3>
-                  <p className="text-[11px] font-semibold text-slate-500">
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     {syncConflicts.length > 0
                       ? `${toPersianDigits(syncConflicts.length)} مورد تغییر هم‌زمان در دو دستگاه ثبت شده است.`
                       : 'همه تعارض‌ها برطرف شده‌اند.'}
@@ -1363,14 +1351,14 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 type="button"
                 aria-label="بستن صندوق تعارض"
                 onClick={() => setConflictOpen(false)}
-                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {syncConflicts.length === 0 ? (
-              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center text-xs font-bold text-emerald-800">
+              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 p-4 text-center text-xs font-bold text-emerald-800 dark:text-emerald-200">
                 تعارض فعالی وجود ندارد.
               </div>
             ) : (
@@ -1387,32 +1375,32 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                     <div
                       key={c.id}
                       data-testid={`conflict-item-${c.entityId}`}
-                      className="rounded-2xl border border-amber-200 bg-amber-50/40 p-3.5 space-y-3"
+                      className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/25 p-3.5 space-y-3"
                     >
                       <div>
-                        <p className="text-xs font-black text-slate-900">{c.title}</p>
-                        <p className="text-[11px] font-semibold text-amber-800 mt-0.5">{c.message}</p>
+                        <p className="text-xs font-black text-slate-900 dark:text-slate-100">{c.title}</p>
+                        <p className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 mt-0.5">{c.message}</p>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-                        <div className="rounded-xl bg-white border border-sky-200 p-2.5 space-y-1">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 font-black text-[10px]">
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800/70 p-2.5 space-y-1">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950/60 text-sky-900 dark:text-sky-200 font-black text-[11px]">
                             تغییر دستگاه من (آفلاین)
                           </span>
-                          <p className="font-bold text-slate-800">
+                          <p className="font-bold text-slate-800 dark:text-slate-100">
                             {localReason || '—'} {localTime ? `· ${toPersianDigits(localTime)}` : ''}
                           </p>
-                          {localNotes && <p className="text-slate-600">{localNotes}</p>}
+                          {localNotes && <p className="text-slate-600 dark:text-slate-400">{localNotes}</p>}
                         </div>
 
-                        <div className="rounded-xl bg-white border border-emerald-200 p-2.5 space-y-1">
-                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-black text-[10px]">
+                        <div className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/70 p-2.5 space-y-1">
+                          <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 font-black text-[11px]">
                             نسخه فعلی سرور (دستگاه دیگر)
                           </span>
-                          <p className="font-bold text-slate-800">
+                          <p className="font-bold text-slate-800 dark:text-slate-100">
                             {serverReason || 'ثبت‌شده در سرور'} {serverTime ? `· ${toPersianDigits(serverTime)}` : ''}
                           </p>
-                          {serverNotes && <p className="text-slate-600">{serverNotes}</p>}
+                          {serverNotes && <p className="text-slate-600 dark:text-slate-400">{serverNotes}</p>}
                         </div>
                       </div>
 
@@ -1445,7 +1433,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                               setConflictBusyId(null);
                             }
                           }}
-                          className="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-50 text-slate-800 text-xs font-black"
+                          className="flex-1 py-2 px-3 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-600 disabled:opacity-50 text-slate-800 dark:text-slate-100 text-xs font-black"
                         >
                           پذیرش نسخه سرور
                         </button>
@@ -1470,7 +1458,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
         {aiSheetOpen && (
           <Suspense
             fallback={
-              <div className="p-6 text-center text-xs font-bold text-slate-500 animate-pulse">
+              <div className="p-6 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
                 در حال آماده‌سازی دستیار هوشمند...
               </div>
             }

@@ -1,9 +1,17 @@
 # Known Failures & Risk Register
 
-> **SUPERSEDED NOTICE (2026-12-23):** The historic summary below is **NOT** the authoritative release-readiness status. Authoritative status lives in [`docs/engineering/INCOMPLETE_WORK.md`](docs/engineering/INCOMPLETE_WORK.md), [`docs/engineering/KNOWN_ISSUES.md`](docs/engineering/KNOWN_ISSUES.md), and [`docs/engineering/evidence/CONTINUITY-048.md`](docs/engineering/evidence/CONTINUITY-048.md) (`GATE 000 ACTIVE`, `GATE 006 BLOCKED`, `0/6` infrastructure packages accepted, `OPEN-001..020` open). Also note pre-existing C2A mounted harness drift (`51209182397` / `50908233792`).
+This register replaces outdated links to missing `docs/engineering/*` files with the current verified repository status.
 
-No critical test failures are present in the current production release candidate. All 42 domain/HTTP unit-integration tests and 47 platform verification checks passed successfully.
+## Current Automated Status (Verified)
+- TypeScript (`tsc --noEmit`): 0 errors.
+- Domain & HTTP Audit Suite (`npm run test:audit`): 93 passed, 0 failed (including 500 property-based fuzz trials).
+- Safety Gates (`gate:ui-layout`, `gate:code-quality`, `gate:workflow-lock`, `gate:tz-seed`, `gate:banned-patterns`, `gate:seed-pii`, `gate:triple-sync`, `audit:ui-mobile`): all passing.
 
-## Monitored Edge Cases
+## Remaining Unverified / Environment-Limited Capabilities
+1. **Live SMS Telecommunication Gateway**: Requires production `SMS_PROVIDER`, `SMS_API_KEY`, and `SMS_WEBHOOK_SECRET` environment variables; otherwise server endpoints return HTTP `503` with explicit fallback indicators (`fallbackToDevice` / `fallbackToLocalLog`).
+2. **Physical PC-POS USB/Serial Bridge**: Validated via simulation/mock payloads; direct hardware access requires native Capacitor plugins in signed APK/IPA builds.
+3. **Physical iOS WebKit / Safari E2E**: Blocked inside the headless Linux container (`libwebkit2gtk` unavailable); verify on real iOS devices / TestFlight.
+
+## Monitored Runtime Edge Cases
 1. **Cloud SQL Scale-to-Zero Connection Drops**: Handled by automatic `pg.Pool` reconnection and `/api/ready` health probes.
-2. **Offline Mobile Sync**: Managed via SQLite/IndexedDB optimistic UI updates and server-side `expectedUpdatedAt` version conflict checks (409 Conflict).
+2. **Offline Mobile Sync**: Managed via IndexedDB optimistic UI updates and server-side `expectedUpdatedAt` conflict checks (`409 Conflict`).

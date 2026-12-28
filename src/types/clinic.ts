@@ -1232,6 +1232,13 @@ export interface ClinicSnapshotPayload {
   archivedPatientsRaw?: Array<Record<string, unknown>>;
   patientAttachmentsRaw?: Array<Record<string, unknown>>;
   patientConsentsRaw?: Array<Record<string, unknown>>;
+  ledgerEntriesRaw?: Array<Record<string, unknown>>;
+  taxInvoicesRaw?: Array<Record<string, unknown>>;
+  patientIntakesRaw?: Array<Record<string, unknown>>;
+  smsOptOutsRaw?: Array<Record<string, unknown>>;
+  dsarRequestsRaw?: Array<Record<string, unknown>>;
+  storageObjectsRaw?: Array<Record<string, unknown>>;
+  auditHashChainRaw?: Array<Record<string, unknown>>;
 }
 
 export interface ClinicNotification {

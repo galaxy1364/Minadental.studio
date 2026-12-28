@@ -527,7 +527,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
               <button
                 type="button"
                 onClick={clearDraftCompletely}
-                className="px-3.5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black shrink-0 transition"
+                className="px-3.5 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-black shrink-0 transition"
               >
                 پاک‌سازی
               </button>
@@ -536,7 +536,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
               type="button"
               disabled={saving || !resolvedPatient || draftItems.length === 0}
               onClick={handleSaveVisitPlan}
-              className="flex-1 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 disabled:text-slate-500 text-white text-sm font-black shadow-md transition"
+              className="flex-1 py-3 rounded-2xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition"
             >
               {saving
                 ? 'در حال ذخیره طرح درمان...'
@@ -550,7 +550,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
               triggerHaptic('light');
               onClose();
             }}
-            className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black transition"
+            className="w-full py-3 rounded-2xl bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-black transition"
           >
             بستن
           </button>
@@ -558,7 +558,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
       }
     >
       {/* Mode Switcher: Full-Mouth Examination vs Saved Execution Roadmap */}
-      <div className="flex items-center gap-1 p-1 rounded-2xl bg-white border border-slate-200/85">
+      <div className="flex items-center gap-1 p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-700">
         <button
           type="button"
           onClick={() => {
@@ -568,7 +568,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
           className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition ${
             activeMode === 'exam'
               ? 'bg-sky-600 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           معاینه و انتخاب کار هر دندان ({toPersianDigits(draftItems.length)})
@@ -626,14 +626,14 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
       )}
 
       {draftRestored && activeMode === 'exam' && (
-        <div className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs flex items-center justify-between gap-2">
-          <span className="font-black text-amber-900">
+        <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-xs flex items-center justify-between gap-2">
+          <span className="font-black text-amber-900 dark:text-amber-200">
             ویزیت نیمه‌کاره قبلی بازیابی شد
           </span>
           <button
             type="button"
             onClick={clearDraftCompletely}
-            className="px-2.5 py-1 rounded-xl bg-white border border-amber-300 text-amber-900 text-[11px] font-black flex items-center gap-1"
+            className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-[11px] font-black flex items-center gap-1"
           >
             <RotateCcw className="w-3 h-3" />
             <span>شروع ویزیت تازه</span>
@@ -642,11 +642,11 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
       )}
 
       {/* Patient & Examining Doctor Selector */}
-      <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 p-3 space-y-2.5">
         {!initialPatient ? (
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-600">
-              انتخاب بیمار برای ویزیت کلی <span className="text-rose-600">*</span>
+            <label className="block text-xs font-bold text-slate-600 dark:text-slate-300">
+              انتخاب بیمار برای ویزیت کلی <span className="text-rose-600 dark:text-rose-400">*</span>
             </label>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -655,11 +655,11 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                 value={patientSearch}
                 onChange={(e) => setPatientSearch(e.target.value)}
                 placeholder="جستجوی نام، موبایل یا شماره پرونده..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 pr-9 pl-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pr-9 pl-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
               />
             </div>
             {patientSearch.trim().length > 0 && (
-              <div className="rounded-xl border border-sky-200 bg-white max-h-32 overflow-y-auto divide-y divide-slate-100">
+              <div className="rounded-xl border border-sky-200 dark:border-sky-800 bg-white dark:bg-slate-900 max-h-32 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredPatients.map((p) => (
                   <button
                     key={p.id}
@@ -668,10 +668,10 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                       setPatientId(p.id);
                       setPatientSearch('');
                     }}
-                    className="w-full px-3 py-2 text-right hover:bg-sky-50 flex items-center justify-between text-xs"
+                    className="w-full px-3 py-2 text-right hover:bg-sky-50 dark:hover:bg-sky-950/40 flex items-center justify-between text-xs"
                   >
-                    <span className="font-black text-slate-900">{p.fullName}</span>
-                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
+                    <span className="font-black text-slate-900 dark:text-slate-100">{p.fullName}</span>
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                       {toPersianDigits(p.fileNumber)}
                     </span>
                   </button>
@@ -732,8 +732,8 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
               }}
               className={`flex-1 py-2 px-3 rounded-xl text-xs font-black border transition ${
                 !wholeMouthMode
-                  ? 'bg-sky-50 border-sky-300 text-sky-900'
-                  : 'bg-white border-slate-200 text-slate-600'
+                  ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700 text-sky-900 dark:text-sky-100'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
             >
               انتخاب روی چارت دندان پالمر
@@ -746,8 +746,8 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
               }}
               className={`flex-1 py-2 px-3 rounded-xl text-xs font-black border transition ${
                 wholeMouthMode
-                  ? 'bg-sky-50 border-sky-300 text-sky-900'
-                  : 'bg-white border-slate-200 text-slate-600'
+                  ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-300 dark:border-sky-700 text-sky-900 dark:text-sky-100'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
             >
               سرویس کلی دهان (جرم‌گیری / معاینه)
@@ -768,23 +768,23 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
           )}
 
           {/* Active Tooth / General Procedure Assignment Panel */}
-          <div className="rounded-2xl bg-white border border-sky-200/90 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-sky-200/90 dark:border-sky-800/70 p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {wholeMouthMode ? (
-                  <span className="px-2.5 py-1 rounded-xl bg-sky-100 text-sky-800 text-xs font-black">
+                  <span className="px-2.5 py-1 rounded-xl bg-sky-100 dark:bg-sky-950/60 text-sky-800 dark:text-sky-200 text-xs font-black">
                     سرویس کلی دهان
                   </span>
                 ) : (
                   <>
                     <PalmerBadge code={selectedTooth} accentHex="#0284C7" size="sm" />
-                    <span className="text-xs font-black text-slate-900 truncate">
+                    <span className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                       {describePalmerToothAnatomy(selectedTooth)}
                     </span>
                   </>
                 )}
               </div>
-              <span className="text-[11px] font-black text-sky-700 tabular-nums shrink-0">
+              <span className="text-[11px] font-black text-sky-700 dark:text-sky-400 tabular-nums shrink-0">
                 {toPersianDigits(activeToothDraftItems.length)} کار انتخاب‌شده
               </span>
             </div>
@@ -802,7 +802,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                   className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap shrink-0 border transition ${
                     activeGroup === grp.id
                       ? 'bg-sky-600 text-white border-sky-600'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {grp.label}
@@ -824,15 +824,15 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                       pr.group
                     )
                   }
-                  className="min-h-[46px] rounded-xl bg-slate-50 hover:bg-sky-50 active:scale-[0.98] border border-slate-200/85 hover:border-sky-300 px-2.5 py-2 text-right transition flex flex-col justify-between gap-0.5"
+                  className="min-h-[46px] rounded-xl bg-slate-50 dark:bg-slate-800 hover:bg-sky-50 dark:hover:bg-sky-950/40 active:scale-[0.98] border border-slate-200/85 dark:border-slate-700 hover:border-sky-300 dark:hover:border-sky-600 px-2.5 py-2 text-right transition flex flex-col justify-between gap-0.5"
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-[11px] font-black text-slate-900 truncate">
+                    <span className="text-[11px] font-black text-slate-900 dark:text-slate-100 truncate">
                       {pr.shortLabel}
                     </span>
-                    <Plus className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    <Plus className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
                   </div>
-                  <span className="text-[11px] font-bold text-sky-700 tabular-nums">
+                  <span className="text-[11px] font-bold text-sky-700 dark:text-sky-400 tabular-nums">
                     {pr.defaultPrice > 0 ? formatToman(pr.defaultPrice) : 'برآورد دستی'}
                   </span>
                 </button>
@@ -840,19 +840,19 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
             </div>
 
             {/* Custom Planned Service Input */}
-            <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-1.5">
               <input
                 type="text"
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
                 placeholder="خدمت یا کار دلخواه برای این دندان..."
-                className="sm:col-span-6 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                className="sm:col-span-6 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
               />
               <div className="sm:col-span-4">
                 <TomanAmountInput
                   value={customPrice}
                   onChange={setCustomPrice}
-                  inputClassName="rounded-xl py-2 text-xs bg-slate-50"
+                  inputClassName="rounded-xl py-2 text-xs bg-slate-50 dark:bg-slate-800"
                 />
               </div>
               <button
@@ -863,7 +863,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                   addProcedureToActiveTooth(customTitle.trim(), customPrice, 0, 'other');
                   setCustomTitle('');
                 }}
-                className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-900 disabled:bg-slate-300 text-white text-xs font-black"
+                className="sm:col-span-2 px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white dark:text-slate-900 text-xs font-black"
               >
                 + افزودن
               </button>
@@ -871,18 +871,18 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
           </div>
 
           {/* Live Itemized Pre-Treatment Visit List (Manual Price Editable!) */}
-          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-black text-slate-900">
+              <span className="text-xs font-black text-slate-900 dark:text-slate-100">
                 فهرست کامل طرح درمان ویزیت ({toPersianDigits(draftItems.length)} مورد)
               </span>
-              <span className="text-xs font-black text-sky-700 tabular-nums">
+              <span className="text-xs font-black text-sky-700 dark:text-sky-400 tabular-nums">
                 برآورد کل: {formatToman(totalDraftEstimate)}
               </span>
             </div>
 
             {draftItems.length === 0 ? (
-              <p className="text-xs font-bold text-slate-500 text-center py-3">
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400 text-center py-3">
                 هر دندان را روی چارت لمس کنید و کارهای مورد نیاز آن (عصب‌کشی، ترمیم، روکش، ایمپلنت، جرم‌گیری و...) را اضافه نمایید.
               </p>
             ) : (
@@ -890,19 +890,19 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                 {draftItems.map((it) => (
                   <div
                     key={it.id}
-                    className="rounded-xl bg-slate-50 border border-slate-200/85 p-2.5 space-y-2"
+                    className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/85 dark:border-slate-700 p-2.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <PalmerBadge code={it.toothPalmer} accentHex="#0284C7" size="xs" />
-                        <span className="text-xs font-black text-slate-900 truncate">
+                        <span className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">
                           {it.title}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => removeDraftItem(it.id)}
-                        className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 transition shrink-0"
+                        className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-600 dark:text-rose-400 transition shrink-0"
                         aria-label="حذف مورد"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -911,17 +911,17 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
+                        <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
                           قیمت پیشنهادی دستی (تومان)
                         </label>
                         <TomanAmountInput
                           value={it.estimatedPrice}
                           onChange={(v) => updateDraftItem(it.id, { estimatedPrice: v })}
-                          inputClassName="rounded-xl py-1.5 text-xs bg-white"
+                          inputClassName="rounded-xl py-1.5 text-xs bg-white dark:bg-slate-900"
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-500 mb-0.5">
+                        <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-0.5">
                           یادداشت بالینی این دندان
                         </label>
                         <input
@@ -929,7 +929,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                           value={it.note}
                           onChange={(e) => updateDraftItem(it.id, { note: e.target.value })}
                           placeholder="مثلاً پوسیدگی عمیق / اولویت ۱..."
-                          className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100"
                         />
                       </div>
                     </div>
@@ -939,7 +939,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
             )}
 
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+              <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                 جمع‌بندی و اولویت کلی ویزیت
               </label>
               <textarea
@@ -947,7 +947,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                 value={visitSummaryNote}
                 onChange={(e) => setVisitSummaryNote(e.target.value)}
                 placeholder="توضیح طرح درمان کلی، اولویت فک بالا/پایین یا نیاز به گرافی..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
               />
             </div>
           </div>
@@ -958,28 +958,28 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
       {activeMode === 'roadmap' && (
         <div className="space-y-2.5">
           {!resolvedPatient ? (
-            <div className="rounded-2xl bg-white border border-slate-200 p-5 text-center text-xs font-bold text-slate-500">
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 text-center text-xs font-bold text-slate-500 dark:text-slate-400">
               ابتدا بیمار را از بالا انتخاب کنید تا برنامه ویزیت ثبت‌شده نمایش داده شود.
             </div>
           ) : (
             <>
               {/* Progress Summary Card */}
-              <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2">
+              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 p-3 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-black text-slate-900">
+                  <span className="font-black text-slate-900 dark:text-slate-100">
                     پیشرفت درمان طبق ویزیت کلی
                   </span>
-                  <span className="font-black text-emerald-700 tabular-nums">
+                  <span className="font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
                     {toPersianDigits(completedOrActiveSteps)} از {toPersianDigits(totalRoadmapSteps)} انجام/فعال ({toPersianDigits(roadmapProgressPct)}٪)
                   </span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-emerald-500 transition-all"
                     style={{ width: `${roadmapProgressPct}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 font-bold">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-bold">
                   <span>در انتظار شروع: {toPersianDigits(patientPlannedRoadmap.length)} مورد</span>
                   <span className="tabular-nums">
                     برآورد باقی‌مانده: {formatToman(totalRoadmapEstimate)}
@@ -988,9 +988,9 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
               </div>
 
               {patientPlannedRoadmap.length === 0 ? (
-                <div className="rounded-2xl bg-white border border-dashed border-slate-300 p-5 text-center space-y-2">
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center space-y-2">
                   <Sparkles className="w-6 h-6 text-sky-500 mx-auto" />
-                  <p className="text-xs font-black text-slate-800">
+                  <p className="text-xs font-black text-slate-800 dark:text-slate-100">
                     هیچ کار برنامه‌ریزی‌شده باقی‌مانده‌ای برای این بیمار وجود ندارد.
                   </p>
                   <button
@@ -1061,7 +1061,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                     return (
                       <div
                         key={t.id}
-                        className="rounded-2xl bg-white border border-sky-200/80 p-3 space-y-2.5"
+                        className="rounded-2xl bg-white dark:bg-slate-900 border border-sky-200/80 dark:border-sky-800/70 p-3 space-y-2.5"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 space-y-0.5">
@@ -1069,17 +1069,17 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
                               {t.toothPalmer ? (
                                 <PalmerBadge code={t.toothPalmer} accentHex="#0284C7" size="xs" />
                               ) : (
-                                <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-black">
+                                <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-black">
                                   کلی
                                 </span>
                               )}
-                              <p className="text-xs font-black text-slate-900">{t.title}</p>
+                              <p className="text-xs font-black text-slate-900 dark:text-slate-100">{t.title}</p>
                             </div>
-                            <p className="text-[11px] font-bold text-slate-500 tabular-nums">
+                            <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums">
                               {t.doctorName} · برآورد: {formatToman(t.finalPrice)}
                             </p>
                             {t.notes && (
-                              <p className="text-[11px] font-bold text-slate-600">{t.notes}</p>
+                              <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">{t.notes}</p>
                             )}
                           </div>
                           <button

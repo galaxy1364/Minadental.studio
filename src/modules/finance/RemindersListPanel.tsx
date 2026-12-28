@@ -225,7 +225,7 @@ export const RemindersListPanel: React.FC<RemindersListPanelProps> = ({
               یادآور گروهی نوبت‌های فردا ({toPersianDigits(tomorrowAppointmentsCount)})
             </span>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-[10.5px] font-black shrink-0">
+          <span className="px-2.5 py-1 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-[11px] font-black shrink-0">
             ارسال
           </span>
         </button>
@@ -416,7 +416,7 @@ export const RemindersListPanel: React.FC<RemindersListPanelProps> = ({
 
                   {latestLog && (
                     <div
-                      className={`rounded-xl border px-2.5 py-1.5 text-[10.5px] font-black flex items-center justify-between gap-2 ${
+                      className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-black flex items-center justify-between gap-2 ${
                         CALL_OUTCOME_TONE[latestLog.outcome]
                       }`}
                     >

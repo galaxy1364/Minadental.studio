@@ -23,6 +23,7 @@ import {
   rateLimits,
   smsOptOuts,
   staffMembers,
+  storageObjects,
   taxInvoices,
   treatments,
   users,
@@ -1097,6 +1098,13 @@ export async function exportFullClinicSnapshotSql() {
     remRows,
     attRows,
     conRows,
+    ledgerRows,
+    taxRows,
+    intakeRows,
+    optOutRows,
+    dsarRows,
+    storageRows,
+    auditChainRows,
     bkpMetaRows,
   ] = await Promise.all([
     db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
@@ -1121,6 +1129,13 @@ export async function exportFullClinicSnapshotSql() {
     db.select().from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
     db.select().from(patientAttachments).where(eq(patientAttachments.clinicId, CLINIC_ID)),
     db.select().from(patientConsents).where(eq(patientConsents.clinicId, CLINIC_ID)),
+    db.select().from(ledgerEntries).where(eq(ledgerEntries.clinicId, CLINIC_ID)).orderBy(asc(ledgerEntries.id)),
+    db.select().from(taxInvoices).where(eq(taxInvoices.clinicId, CLINIC_ID)),
+    db.select().from(patientIntakes).where(eq(patientIntakes.clinicId, CLINIC_ID)),
+    db.select().from(smsOptOuts).where(eq(smsOptOuts.clinicId, CLINIC_ID)),
+    db.select().from(dsarRequests).where(eq(dsarRequests.clinicId, CLINIC_ID)),
+    db.select().from(storageObjects).where(eq(storageObjects.clinicId, CLINIC_ID)),
+    db.select().from(auditHashChain).where(eq(auditHashChain.clinicId, CLINIC_ID)).orderBy(asc(auditHashChain.seq)),
     db
       .select({
         id: clinicBackups.id,
@@ -1200,6 +1215,46 @@ export async function exportFullClinicSnapshotSql() {
     patientConsentsRaw: conRows.map((r) => ({
       ...r,
       updatedAt: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    ledgerEntriesRaw: ledgerRows.map((r) => ({
+      ...r,
+      debitRial: r.debitRial.toString(),
+      creditRial: r.creditRial.toString(),
+      occurredAt: r.occurredAt ? r.occurredAt.toISOString() : undefined,
+      createdAt: r.createdAt ? r.createdAt.toISOString() : undefined,
+    })),
+    taxInvoicesRaw: taxRows.map((r) => ({
+      ...r,
+      grossRial: r.grossRial.toString(),
+      discountRial: r.discountRial.toString(),
+      netRial: r.netRial.toString(),
+      vatRial: r.vatRial.toString(),
+      totalBillRial: r.totalBillRial.toString(),
+      issuedAtMs: r.issuedAtMs.toString(),
+      createdAt: r.createdAt ? r.createdAt.toISOString() : undefined,
+      updatedAt: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    patientIntakesRaw: intakeRows.map((r) => ({
+      ...r,
+      archivedAt: r.archivedAt ? r.archivedAt.toISOString() : null,
+      updatedAt: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    smsOptOutsRaw: optOutRows.map((r) => ({
+      ...r,
+      updatedAt: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    dsarRequestsRaw: dsarRows.map((r) => ({
+      ...r,
+      updatedAt: r.updatedAt ? r.updatedAt.toISOString() : undefined,
+    })),
+    storageObjectsRaw: storageRows.map((r) => ({
+      ...r,
+      byteSize: r.byteSize.toString(),
+      createdAt: r.createdAt ? r.createdAt.toISOString() : undefined,
+    })),
+    auditHashChainRaw: auditChainRows.map((r) => ({
+      ...r,
+      createdAt: r.createdAt ? r.createdAt.toISOString() : undefined,
     })),
     backupMeta: bkpMetaRows,
   };
@@ -1667,10 +1722,25 @@ export async function upsertEntitySql(params: {
       }
 
       // Optimistic concurrency guard: prevent silent lost updates when two devices edit the same record
-      if (expectedUpdatedAt && existingMeta?.updatedAt) {
+      let occChecked = false;
+      let occWarning = false;
+      if (existingMeta?.updatedAt) {
         const currentIso = existingMeta.updatedAt.toISOString();
-        if (currentIso !== expectedUpdatedAt) {
-          throw new Error(`CONFLICT_STALE_VERSION:${currentIso}`);
+        if (expectedUpdatedAt) {
+          occChecked = true;
+          if (currentIso !== expectedUpdatedAt) {
+            throw new Error(`CONFLICT_STALE_VERSION:${currentIso}`);
+          }
+        } else {
+          occWarning = true;
+          if (process.env.STRICT_OCC === 'true') {
+            throw new Error(`CONFLICT_STALE_VERSION:${currentIso}`);
+          }
+          console.warn('[OCC_BYPASS_WARNING]', {
+            entityType,
+            id,
+            currentUpdatedAt: currentIso,
+          });
         }
       }
 
@@ -2450,13 +2520,15 @@ export async function upsertEntitySql(params: {
         payload: record,
       });
 
-      return savedUpdatedAtIso;
+      return { savedUpdatedAtIso, occChecked, occWarning };
     });
 
     const rev = await getClinicRevision();
     return {
       ...rev,
-      entityUpdatedAtIso: savedUpdatedAtIso || rev.serverTime,
+      entityUpdatedAtIso: savedUpdatedAtIso.savedUpdatedAtIso || rev.serverTime,
+      occChecked: savedUpdatedAtIso.occChecked,
+      occWarning: savedUpdatedAtIso.occWarning,
     };
   } catch (error) {
     if (
@@ -3669,6 +3741,189 @@ export async function restoreSnapshotSql(params: {
           .insert(patientConsents)
           .values(conValues)
           .onConflictDoUpdate({ target: patientConsents.id, set: conValues });
+      }
+
+      // Restore patient intake links losslessly
+      for (const ink of payload.patientIntakesRaw || []) {
+        if (!ink?.id || !ink?.token) continue;
+        const inkValues = {
+          id: String(ink.id),
+          clinicId: CLINIC_ID,
+          token: String(ink.token),
+          mode: String(ink.mode || 'new_patient'),
+          patientId: String(ink.patientId || ''),
+          patientNameHint: String(ink.patientNameHint || ''),
+          patientPhoneHint: String(ink.patientPhoneHint || ''),
+          clinicTitleSnapshot: String(ink.clinicTitleSnapshot || ''),
+          clinicPhoneSnapshot: String(ink.clinicPhoneSnapshot || ''),
+          status: String(ink.status || 'pending'),
+          expiresAtIso: String(ink.expiresAtIso || ''),
+          createdAtIso: String(ink.createdAtIso || ''),
+          createdByEmail: String(ink.createdByEmail || ''),
+          submittedAtIso: String(ink.submittedAtIso || ''),
+          submittedPatientId: String(ink.submittedPatientId || ''),
+          submittedIpHash: String(ink.submittedIpHash || ''),
+          archivedAt:
+            typeof ink.archivedAt === 'string' && !Number.isNaN(Date.parse(ink.archivedAt))
+              ? new Date(ink.archivedAt)
+              : null,
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(patientIntakes)
+          .values(inkValues)
+          .onConflictDoUpdate({ target: patientIntakes.id, set: inkValues });
+      }
+
+      // Restore SMS opt-out / opt-in compliance registry
+      for (const opt of payload.smsOptOutsRaw || []) {
+        if (!opt?.id || !opt?.phoneNormalized) continue;
+        const optValues = {
+          id: String(opt.id),
+          clinicId: CLINIC_ID,
+          phoneNormalized: String(opt.phoneNormalized),
+          status: String(opt.status || 'opted_out'),
+          sourceCommand: String(opt.sourceCommand || '11'),
+          reason: String(opt.reason || ''),
+          updatedAtIso: String(opt.updatedAtIso || new Date().toISOString()),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(smsOptOuts)
+          .values(optValues)
+          .onConflictDoUpdate({ target: smsOptOuts.id, set: optValues });
+      }
+
+      // Restore DSAR requests
+      for (const ds of payload.dsarRequestsRaw || []) {
+        if (!ds?.id || !ds?.patientId) continue;
+        const dsValues = {
+          id: String(ds.id),
+          clinicId: CLINIC_ID,
+          patientId: String(ds.patientId),
+          requestType: String(ds.requestType || 'access'),
+          status: String(ds.status || 'pending'),
+          requestedAtIso: String(ds.requestedAtIso || ''),
+          dueAtIso: String(ds.dueAtIso || ''),
+          fulfilledAtIso: String(ds.fulfilledAtIso || ''),
+          exportSha256: String(ds.exportSha256 || ''),
+          handledByUid: String(ds.handledByUid || ''),
+          notes: String(ds.notes || ''),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(dsarRequests)
+          .values(dsValues)
+          .onConflictDoUpdate({ target: dsarRequests.id, set: dsValues });
+      }
+
+      // Restore storage object metadata registry
+      for (const so of payload.storageObjectsRaw || []) {
+        if (!so?.id || !so?.objectPath) continue;
+        const soValues = {
+          id: String(so.id),
+          clinicId: CLINIC_ID,
+          bucketId: String(so.bucketId || 'clinic-media'),
+          objectPath: String(so.objectPath),
+          patientId: String(so.patientId || ''),
+          mimeType: String(so.mimeType || 'application/octet-stream'),
+          byteSize: BigInt(String(so.byteSize || '0')),
+          sha256Hex: String(so.sha256Hex || ''),
+          uploadedByUid: String(so.uploadedByUid || actorUid),
+        };
+        await tx
+          .insert(storageObjects)
+          .values(soValues)
+          .onConflictDoUpdate({
+            target: storageObjects.id,
+            set: {
+              patientId: soValues.patientId,
+              mimeType: soValues.mimeType,
+              byteSize: soValues.byteSize,
+              sha256Hex: soValues.sha256Hex,
+            },
+          });
+      }
+
+      // Restore tax invoices (Moadian) preserving BIGINT Rial exactness
+      for (const ti of payload.taxInvoicesRaw || []) {
+        if (!ti?.id || !ti?.taxId) continue;
+        const tiValues = {
+          id: String(ti.id),
+          clinicId: CLINIC_ID,
+          patientId: String(ti.patientId || ''),
+          treatmentId: String(ti.treatmentId || ''),
+          taxId: String(ti.taxId),
+          referenceTaxId: String(ti.referenceTaxId || ''),
+          invoiceType: Number(ti.invoiceType ?? 1),
+          subject: Number(ti.subject ?? 1),
+          buyerNationalId: String(ti.buyerNationalId || ''),
+          buyerName: String(ti.buyerName || ''),
+          serviceCode: String(ti.serviceCode || DEFAULT_DENTAL_SERVICE_CODE),
+          serviceTitle: String(ti.serviceTitle || ''),
+          grossRial: BigInt(String(ti.grossRial || '0')),
+          discountRial: BigInt(String(ti.discountRial || '0')),
+          netRial: BigInt(String(ti.netRial || '0')),
+          vatRatePct: Number(ti.vatRatePct ?? 0),
+          vatRial: BigInt(String(ti.vatRial || '0')),
+          totalBillRial: BigInt(String(ti.totalBillRial || '0')),
+          payloadJson: String(ti.payloadJson || '{}'),
+          queueStatus: String(ti.queueStatus || 'queued'),
+          retryCount: Number(ti.retryCount ?? 0),
+          lastError: String(ti.lastError || ''),
+          moadianRefUid: String(ti.moadianRefUid || ''),
+          issuedAtMs: BigInt(String(ti.issuedAtMs || '0')),
+          createdByUid: String(ti.createdByUid || actorUid),
+          updatedAt: new Date(),
+        };
+        await tx
+          .insert(taxInvoices)
+          .values(tiValues)
+          .onConflictDoUpdate({ target: taxInvoices.id, set: tiValues });
+      }
+
+      // Append-only double-entry ledger entries (never UPDATE/DELETE existing immutable rows)
+      for (const le of payload.ledgerEntriesRaw || []) {
+        if (!le?.transactionId || !le?.accountCode) continue;
+        const leValues = {
+          ...(typeof le.id === 'number' ? { id: le.id } : {}),
+          clinicId: CLINIC_ID,
+          transactionId: String(le.transactionId),
+          patientId: String(le.patientId || ''),
+          financialItemId: String(le.financialItemId || ''),
+          accountCode: String(le.accountCode),
+          entryType: String(le.entryType || 'debit'),
+          debitRial: BigInt(String(le.debitRial || '0')),
+          creditRial: BigInt(String(le.creditRial || '0')),
+          description: String(le.description || ''),
+          actorUid: String(le.actorUid || actorUid),
+          occurredAt:
+            typeof le.occurredAt === 'string' && !Number.isNaN(Date.parse(le.occurredAt))
+              ? new Date(le.occurredAt)
+              : new Date(),
+        };
+        await tx.insert(ledgerEntries).values(leValues).onConflictDoNothing();
+      }
+
+      // Append-only audit hash chain links (never mutate existing immutable entries)
+      for (const ac of payload.auditHashChainRaw || []) {
+        if (!ac?.entryHash || !ac?.prevHash) continue;
+        const acValues = {
+          clinicId: CLINIC_ID,
+          actorUid: String(ac.actorUid || actorUid),
+          actorEmail: String(ac.actorEmail || actorEmail),
+          action: String(ac.action || ''),
+          entityType: String(ac.entityType || ''),
+          entityId: String(ac.entityId || ''),
+          payloadSha256: String(ac.payloadSha256 || ''),
+          prevHash: String(ac.prevHash),
+          entryHash: String(ac.entryHash),
+          createdAtIso: String(ac.createdAtIso || new Date().toISOString()),
+        };
+        await tx
+          .insert(auditHashChain)
+          .values(acValues)
+          .onConflictDoNothing({ target: auditHashChain.entryHash });
       }
 
       await tx.insert(auditLogs).values({
