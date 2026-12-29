@@ -71,10 +71,23 @@ jobs:
               node --import tsx tests/clinical-postgres.mjs
             fi
           done
-          export SQL_DB_NAME=md_qa_ui
+      - name: Patient UI interrupted response tests (MD_UI_DROP 0 and 1)
+        if: success() || failure()
+        env:
+          MD_DISPOSABLE_QA: 'yes'
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: '5432'
+          SQL_USER: postgres
+          SQL_PASSWORD: qa_only
+          PGPASSWORD: qa_only
+          SQL_DB_NAME: md_qa_ui
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/playwright install chromium
           for drop in 0 1; do
+            dropdb -h 127.0.0.1 -U postgres --if-exists md_qa_ui
             createdb -h 127.0.0.1 -U postgres md_qa_ui
-            psql -h 127.0.0.1 -U postgres -d md_qa_ui -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_trgm"
+            psql -h 127.0.0.1 -U postgres -d md_qa_ui -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
             ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_ui"
             MD_UI_DROP="$drop" node --import tsx tests/patient-ui-v5.mjs
             dropdb -h 127.0.0.1 -U postgres md_qa_ui
@@ -86,6 +99,25 @@ jobs:
           node tests/clinical-browser.mjs
       - run: npm run typecheck
         if: success() || failure()
-      - name: Domain regressions without production connections
+      - name: Domain regressions on disposable PostgreSQL
         if: success() || failure()
-        run: npm run test:audit
+        env:
+          MD_DISPOSABLE_QA: 'yes'
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: '5432'
+          SQL_USER: postgres
+          SQL_PASSWORD: qa_only
+          PGPASSWORD: qa_only
+          SQL_DB_NAME: md_qa_domain
+          SQL_SSL: 'false'
+          DATABASE_URL: ''
+          MINADENTAL_NO_AUTO_START: '1'
+        run: |
+          set -euo pipefail
+          test "$SQL_HOST" = "127.0.0.1"
+          test "$SQL_DB_NAME" = "md_qa_domain"
+          dropdb -h 127.0.0.1 -U postgres --if-exists md_qa_domain
+          createdb -h 127.0.0.1 -U postgres md_qa_domain
+          psql -h 127.0.0.1 -U postgres -d md_qa_domain -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
+          ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_domain"
+          npm run test:audit

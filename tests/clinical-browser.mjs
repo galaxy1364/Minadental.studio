@@ -1,7 +1,8 @@
 // Browser storage and extracted app callbacks. The HTTP endpoint and auth are test doubles.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {stripTypeScriptTypes as strip} from 'node:module';
+import {resolve} from 'node:path';
+import {build} from 'esbuild';
 import {createServer} from 'node:http';
 const {chromium}=await import(process.env.MD_PACKAGED_CHROME?'playwright-core':'playwright');
 const options={};
@@ -9,12 +10,30 @@ if(process.env.MD_PACKAGED_CHROME){
   const {default:c}=await import('@sparticuz/chromium');
   options.args=c.args;options.executablePath=await c.executablePath();
 }
+async function bundleClinicalFixture(fixtureSource){
+  const result=await build({
+    stdin:{
+      contents:fixtureSource,
+      resolveDir:resolve('src/utils'),
+      sourcefile:'clinical-fixture.ts',
+      loader:'ts'
+    },
+    bundle:true,
+    write:false,
+    platform:'browser',
+    format:'esm',
+    target:'es2022',
+    sourcemap:'inline',
+    logLevel:'silent'
+  });
+  return result.outputFiles[0].text;
+}
 const source=readFileSync('src/context/ClinicContext.tsx','utf8');
 function part(start,end){
   const i=source.indexOf(start),j=source.indexOf(end,i);
   assert.ok(i>=0&&j>i);return source.slice(i,j);
 }
-const code=strip(readFileSync('src/utils/clinicIndexedDb.ts','utf8'))+'\n'+strip(`
+const code=await bundleClinicalFixture(readFileSync('src/utils/clinicIndexedDb.ts','utf8')+'\n'+`
 const useCallback=f=>f,useRef=current=>({current}),noop=()=>{},showSecurityAlert=msg=>window.alerts.push(msg);
 const setPendingOutboxCount=noop,setBlockedOutboxCount=noop,syncChannelRef={current:null};
 let syncConflicts=[],firebaseUser;
@@ -65,12 +84,21 @@ try{
   browser=await chromium.launch(options);
   console.log('Chromium',browser.version());
   const ctx=await browser.newContext();
+  const diagnostics=[];
   async function tab(uid){
     const p=await ctx.newPage();
+    p.on('console',msg=>{if(msg.type()==='error')diagnostics.push(`[${uid}:console] ${msg.text()}`)});
+    p.on('pageerror',err=>diagnostics.push(`[${uid}:pageerror] ${err.message}`));
+    p.on('requestfailed',req=>diagnostics.push(`[${uid}:requestfailed] ${req.url()} ${req.failure()?.errorText||''}`));
     await p.goto('http://127.0.0.1:'+server.address().port);
-    await p.evaluate(async id=>{
-      window.db=await import('/db.js');window.alerts=[];window.commits=0;db.login(id);
-    },uid);
+    try{
+      await p.evaluate(async id=>{
+        window.db=await import('/db.js');window.alerts=[];window.commits=0;db.login(id);
+      },uid);
+    }catch(err){
+      console.error('browser diagnostics:',diagnostics.join('\n'));
+      throw err;
+    }
     return p;
   }
   let a=await tab('A');const b=await tab('B');

@@ -1,8 +1,7 @@
 // Disposable PostgreSQL only. Real application routes, staff cookies and browser IndexedDB.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {stripTypeScriptTypes} from 'node:module';
-import {readFileSync} from 'node:fs';
+import {build} from 'esbuild';
 import {once} from 'node:events';
 const env=process.env;
 assert.equal(env.MD_DISPOSABLE_QA,'yes');
@@ -40,17 +39,31 @@ try {
   const app=await createClinicApiApp();
   server=app.listen(0,'127.0.0.1');await once(server,'listening');
   const url='http://127.0.0.1:'+server.address().port;
-  const code=stripTypeScriptTypes(readFileSync('src/utils/clinicIndexedDb.ts','utf8'));
+  const bundleResult=await build({
+    entryPoints:['src/utils/clinicIndexedDb.ts'],
+    bundle:true,
+    write:false,
+    format:'esm',
+    platform:'browser',
+    target:'es2022',
+    sourcemap:'inline',
+    logLevel:'silent'
+  });
+  const code=bundleResult.outputFiles[0].text;
   browser=await chromium.launch(opts);
+  const diagnostics=[];
   async function session(role){
     const ctx=await browser.newContext();
     const page=await ctx.newPage();
+    page.on('console',msg=>{if(msg.type()==='error')diagnostics.push(`[${role}:console] ${msg.text()}`)});
+    page.on('pageerror',err=>diagnostics.push(`[${role}:pageerror] ${err.message}`));
+    page.on('requestfailed',req=>diagnostics.push(`[${role}:requestfailed] ${req.url()} ${req.failure()?.errorText||''}`));
     await page.route(url+'/qa-client',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>QA</title>'}));
     await page.goto(url+'/qa-client');
     await page.route(url+'/qa-db.js',route=>route.fulfill({contentType:'text/javascript',body:code}));
     await page.evaluate(async()=>{window.db=await import('/qa-db.js')});
     const status=await page.evaluate(async data=>(await fetch('/api/auth/staff-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).status,{identifier:role+'@example.invalid',password});
-    assert.equal(status,200,role+' login '+status);
+    assert.equal(status,200,role+' login '+status+' '+diagnostics.join('; '));
     return page;
   }
   const a=await session('secretary'),b=await session('doctor'),c=await session('accountant');
