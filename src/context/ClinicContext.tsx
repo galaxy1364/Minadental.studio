@@ -92,7 +92,9 @@ import {
 import {
   captureClinicVaultGuard,
   computeOutboxRetryDecision,
+  getClinicCacheScope,
   getOutboxActiveOwnerUid,
+  isClinicVaultUnlocked,
   idbBlockOutboxItem,
   idbEnqueueOutbox,
   idbLookupCallerByPhone,
@@ -235,6 +237,14 @@ function currentQueueOwner(): string | null {
 
 async function enqueueOwned(uid: string | undefined, item: OutboxMutation) {
   const ownerUid = uid || null;
+  const activeScope = getClinicCacheScope();
+  if (activeScope && isClinicVaultUnlocked(activeScope) && ownerUid) {
+    return idbEnqueueOutbox(
+      { ...item, ownerUid, idempotencyKey: item.idempotencyKey || crypto.randomUUID() },
+      ownerUid,
+      activeScope
+    );
+  }
   return idbEnqueueOutbox({...item, ownerUid,
     id: JSON.stringify([ownerUid, item.id]),
     idempotencyKey: item.idempotencyKey || crypto.randomUUID()});
@@ -639,7 +649,25 @@ export const ClinicProvider: React.FC<{
   cacheScope?: string;
   authorizedStaff?: StaffMember;
 }> = ({ children, actorUid: _actorUidProp, cacheScope: cacheScopeProp, authorizedStaff: _authorizedStaffProp }) => {
-  const initial = useMemo(() => loadLegacyLocalSnapshot(), []);
+  const initial = useMemo(() => {
+    if (cacheScopeProp) {
+      const base = buildDefaultClinicSnapshot();
+      return {
+        ...base,
+        patients: [],
+        appointments: [],
+        treatments: [],
+        labOrders: [],
+        implants: [],
+        financials: [],
+        inventory: [],
+        messages: [],
+        customReminders: [],
+      };
+    }
+    return loadLegacyLocalSnapshot();
+  }, [cacheScopeProp]);
+  const inFlightPatientWritesRef = useRef<Map<string, number>>(new Map());
   const [clinicName, setClinicName] = useState(initial.clinicName);
   const [services, setServices] = useState<ServiceCatalogItem[]>(initial.services);
   const [labs, setLabs] = useState<LabCatalogItem[]>(initial.labs);
@@ -2965,6 +2993,7 @@ export const ClinicProvider: React.FC<{
         dossierSession.active &&
         isActorConsistent() &&
         (!vaultGuard || vaultGuard()) &&
+        !inFlightPatientWritesRef.current.get(cleanId) &&
         requests.get(cleanId) === token;
       try {
         const before = await idbReadOutboxSnapshot();
@@ -3588,7 +3617,18 @@ export const ClinicProvider: React.FC<{
       if (isNew && typeof totalCloudPatients === 'number') {
         setTotalCloudPatients((c) => (typeof c === 'number' ? c + 1 : c));
       }
-      const writeResult = await writeDocCloud('patients', record.id, record as unknown as Record<string, unknown>, isNew);
+      inFlightPatientWritesRef.current.set(
+        record.id,
+        (inFlightPatientWritesRef.current.get(record.id) ?? 0) + 1
+      );
+      let writeResult: 'ok' | 'offline_queued' | 'conflict' | 'forbidden' | 'storage_failed';
+      try {
+        writeResult = await writeDocCloud('patients', record.id, record as unknown as Record<string, unknown>, isNew);
+      } finally {
+        const nextCount = (inFlightPatientWritesRef.current.get(record.id) ?? 1) - 1;
+        if (nextCount <= 0) inFlightPatientWritesRef.current.delete(record.id);
+        else inFlightPatientWritesRef.current.set(record.id, nextCount);
+      }
       if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setPatients((prev) => prev.filter((x) => x.id !== record.id));
@@ -3642,22 +3682,27 @@ export const ClinicProvider: React.FC<{
       if (!checkpoint.serverConfirmed || !checkpoint.localVerified) {
         throw new Error('BACKUP_NOT_CONFIRMED');
       }
-      if (target) {
-        const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
-        setArchivedPatients((prev) => [archivedRecord, ...prev.filter((x) => x.id !== id)]);
+      inFlightPatientWritesRef.current.set(
+        id,
+        (inFlightPatientWritesRef.current.get(id) ?? 0) + 1
+      );
+      let deletedOk = false;
+      try {
+        deletedOk = await deleteDocCloud('patients', id);
+      } finally {
+        const nextCount = (inFlightPatientWritesRef.current.get(id) ?? 1) - 1;
+        if (nextCount <= 0) inFlightPatientWritesRef.current.delete(id);
+        else inFlightPatientWritesRef.current.set(id, nextCount);
       }
-      setPatients((prev) => prev.filter((x) => x.id !== id));
-      if (typeof totalCloudPatients === 'number') {
-        setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
-      }
-      const deletedOk = await deleteDocCloud('patients', id);
-      if (!deletedOk && target) {
-        setPatients((prev) => (prev.some((x) => x.id === id) ? prev : [target, ...prev]));
-        setArchivedPatients((prev) => prev.filter((x) => x.id !== id));
-        if (typeof totalCloudPatients === 'number') {
-          setTotalCloudPatients((c) => (typeof c === 'number' ? c + 1 : c));
+      if (deletedOk) {
+        if (target) {
+          const archivedRecord: Patient = { ...target, archivedAt: new Date().toISOString() };
+          setArchivedPatients((prev) => [archivedRecord, ...prev.filter((x) => x.id !== id)]);
         }
-      } else if (deletedOk) {
+        setPatients((prev) => prev.filter((x) => x.id !== id));
+        if (typeof totalCloudPatients === 'number') {
+          setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
+        }
         showCommittedNotice(delPatTitle, delPatSummary, 'delete');
       }
       await lockDeleteNow();

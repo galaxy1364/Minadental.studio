@@ -6,6 +6,14 @@ import {
   unlockVaultHeader,
   deriveVaultIndexKey,
 } from '../lib/clinicVault.mjs';
+import { outboxStatus, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
+import {
+  outboxToken,
+  encodeQueuedRow,
+  encodeExistingQueuedRow,
+  decodeQueuedRow,
+  legacyRecoveryCount,
+} from '../lib/encryptedOutboxPolicy.mjs';
 
 const LEGACY_DB_NAME = 'minadental_idb_v2';
 const DB_NAME = 'minadental_idb_v3';
@@ -54,6 +62,9 @@ export interface OutboxMutation {
   payload: unknown;
   createdAt: number;
   ownerUid?: string | null;
+  vaultScope?: string;
+  revision?: string;
+  storageKey?: string;
   blockedReason?: 'forbidden' | 'delete_locked' | 'invalid';
   blockedAt?: number;
   attempts?: number;
@@ -827,7 +838,24 @@ function nextQueueEpochToken(): string {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export async function idbEnqueueOutbox(item: OutboxMutation): Promise<boolean> {
+export async function idbEnqueueOutbox(
+  item: OutboxMutation,
+  ownerUid?: string | null,
+  expectedScope?: string
+): Promise<boolean> {
+  if (expectedScope !== undefined) {
+    return enqueueVaultOutbox(item, ownerUid ?? null, expectedScope);
+  }
+  const activeGrant = activeUnlockedVaultGrant();
+  if (activeGrant) {
+    const resolved =
+      ownerUid !== undefined
+        ? ownerUid
+        : item.ownerUid !== undefined
+        ? item.ownerUid
+        : readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+    return enqueueVaultOutbox(item, resolved, activeGrant.scope);
+  }
   try {
     // Reject stale cross-actor writes when an active actor scope is enforced (DB04)
     if (
@@ -955,6 +983,14 @@ export async function idbReadOutbox(
   strict = false,
   ownerUidOverride?: string | null
 ): Promise<OutboxMutation[]> {
+  const activeGrant = activeUnlockedVaultGrant();
+  if (activeGrant && ownerUidOverride === undefined) {
+    const { actor, records } = await readVaultOutboxWithGeneration(activeGrant);
+    return replayableOutbox(records, actor).map((record: Record<string, unknown>) => ({
+      ...record,
+      vaultScope: activeGrant.scope,
+    })) as unknown as OutboxMutation[];
+  }
   const valid = await readAllDecryptedOutbox(strict);
   const effectiveOwner =
     ownerUidOverride !== undefined ? ownerUidOverride : activeOutboxOwnerUid;
@@ -1042,6 +1078,9 @@ export function acknowledgeOutboxItem(item: OutboxMutation): Promise<boolean> {
  */
 export async function idbRemoveOutboxItem(target: string | OutboxMutation): Promise<boolean> {
   if (typeof target !== 'string') {
+    if (target.vaultScope) {
+      return updateVaultOutboxCAS(target);
+    }
     return changeQueuedVersion(target);
   }
   try {
@@ -1183,6 +1222,19 @@ export async function idbReadOutboxSnapshot(): Promise<{
   unassigned: number;
   generation: string | null;
 }> {
+  const activeGrant = activeUnlockedVaultGrant();
+  if (activeGrant) {
+    const { actor, records, generation } = await readVaultOutboxWithGeneration(activeGrant);
+    const legacyUnassigned = await readLegacyOutboxUnassignedCount(actor);
+    assertVaultGrantStillCurrent(activeGrant);
+    const status = outboxStatus(records, actor);
+    return {
+      pending: status.pending,
+      blocked: status.blocked,
+      unassigned: status.unassigned + legacyUnassigned,
+      generation,
+    };
+  }
   const effectiveOwner = activeOutboxOwnerUid;
   if (effectiveOwner === null) {
     return { pending: 0, blocked: 0, unassigned: 0, generation: null };
@@ -1209,6 +1261,9 @@ export async function idbBlockOutboxItem(
   item: OutboxMutation,
   reason: 'forbidden' | 'delete_locked' | 'invalid'
 ): Promise<boolean> {
+  if (item.vaultScope) {
+    return updateVaultOutboxCAS(item, reason);
+  }
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -1470,18 +1525,235 @@ function readCurrentVaultActor(): string | null {
   return typeof activeOutboxOwnerUid === 'string' ? activeOutboxOwnerUid : null;
 }
 
+const VAULT_OUTBOX_STORE = 'encrypted_outbox_v1';
+const VAULT_OUTBOX_GEN_KEY = 'outbox_generation_v1';
+type VaultOutboxRow = { id: string; revision: string; encrypted: unknown };
+
 function openScopedVaultDb(scope: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(scope, 1);
+    const req = indexedDB.open(scope, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
         db.createObjectStore(SNAPSHOT_STORE);
       }
+      if (!db.objectStoreNames.contains(VAULT_OUTBOX_STORE)) {
+        db.createObjectStore(VAULT_OUTBOX_STORE, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error('VAULT_OPEN_FAILED'));
   });
+}
+
+function activeUnlockedVaultGrant(): VaultGrant | null {
+  const scope = getClinicCacheScope();
+  if (!scope || vaultGrant?.scope !== scope) return null;
+  return vaultGrant;
+}
+
+function requireUnlockedVaultGrant(scope: string): VaultGrant {
+  if (!scope || scope !== getClinicCacheScope() || vaultGrant?.scope !== scope) {
+    throw new Error('VAULT_LOCKED');
+  }
+  return vaultGrant;
+}
+
+function assertVaultGrantStillCurrent(grant: VaultGrant): void {
+  if (requireUnlockedVaultGrant(grant.scope) !== grant) {
+    throw new Error('VAULT_SESSION_CHANGED');
+  }
+}
+
+async function readLegacyOutboxUnassignedCount(actor: string): Promise<number> {
+  try {
+    const db = await openClinicDb();
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const tx = db.transaction(OUTBOX_STORE, 'readonly');
+      const req = tx.objectStore(OUTBOX_STORE).getAll();
+      tx.oncomplete = () => resolve(req.result || []);
+      tx.onabort = () => reject(tx.error ?? new Error('LEGACY_OUTBOX_READ_ABORTED'));
+      tx.onerror = () => reject(tx.error ?? new Error('LEGACY_OUTBOX_READ_FAILED'));
+    });
+    // Legacy plaintext/v3 records without confirmed matching ownerUid block fresh dossier claims
+    // without ever deleting or auto-replaying them.
+    return legacyRecoveryCount(
+      rows.map((r) => (r && typeof r === 'object' ? r : {})),
+      actor
+    );
+  } catch {
+    return 0;
+  }
+}
+
+async function readVaultOutboxWithGeneration(grant: VaultGrant): Promise<{
+  actor: string;
+  records: Array<Record<string, unknown>>;
+  generation: string | null;
+}> {
+  const actor = readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+  if (!actor) throw new Error('OUTBOX_ACTOR_REQUIRED');
+  const db = await openScopedVaultDb(grant.scope);
+  try {
+    const { rows, generation } = await new Promise<{ rows: VaultOutboxRow[]; generation: string | null }>(
+      (resolve, reject) => {
+        const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readonly');
+        const rowsReq = tx.objectStore(VAULT_OUTBOX_STORE).getAll();
+        const genReq = tx.objectStore(SNAPSHOT_STORE).get(VAULT_OUTBOX_GEN_KEY);
+        tx.oncomplete = () =>
+          resolve({
+            rows: (rowsReq.result || []) as VaultOutboxRow[],
+            generation: typeof genReq.result === 'string' ? genReq.result : null,
+          });
+        tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_FAILED'));
+      }
+    );
+    const records = await Promise.all(rows.map((row) => decodeQueuedRow(grant, actor, row)));
+    assertVaultGrantStillCurrent(grant);
+    return { actor, records, generation };
+  } finally {
+    db.close();
+  }
+}
+
+async function enqueueVaultOutbox(
+  item: OutboxMutation,
+  ownerUid: string | null,
+  expectedScope: string
+): Promise<boolean> {
+  const grant = requireUnlockedVaultGrant(expectedScope);
+  const activeActor = readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+  if (!ownerUid || ownerUid !== activeActor) {
+    throw new Error('OUTBOX_ACTOR_CHANGED');
+  }
+  const db = await openScopedVaultDb(expectedScope);
+  try {
+    const id = await outboxToken(grant, item.id);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const prior = await new Promise<VaultOutboxRow | undefined>((resolve, reject) => {
+        const tx = db.transaction(VAULT_OUTBOX_STORE, 'readonly');
+        const req = tx.objectStore(VAULT_OUTBOX_STORE).get(id);
+        tx.oncomplete = () => resolve(req.result as VaultOutboxRow | undefined);
+        tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_FAILED'));
+      });
+      const decoded = prior ? await decodeQueuedRow(grant, ownerUid, prior) : undefined;
+      if (decoded?.blockedReason) throw new Error('OUTBOX_REVIEW_REQUIRED');
+      const next = (await encodeQueuedRow(grant, ownerUid, item, nextQueueEpochToken(), decoded)) as VaultOutboxRow;
+      const committed = await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+        const store = tx.objectStore(VAULT_OUTBOX_STORE);
+        let conflict = false;
+        tx.oncomplete = () => resolve(true);
+        tx.onabort = () =>
+          conflict ? resolve(false) : reject(tx.error ?? new Error('VAULT_OUTBOX_WRITE_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_WRITE_FAILED'));
+        const req = store.get(next.id);
+        req.onsuccess = () => {
+          try {
+            assertVaultGrantStillCurrent(grant);
+          } catch {
+            tx.abort();
+            return;
+          }
+          const curRev = (req.result as VaultOutboxRow | undefined)?.revision ?? null;
+          const priorRev = prior?.revision ?? null;
+          if (curRev !== priorRev) {
+            conflict = true;
+            tx.abort();
+            return;
+          }
+          store.put(next);
+          tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), VAULT_OUTBOX_GEN_KEY);
+        };
+      });
+      if (committed) return true;
+    }
+    throw new Error('OUTBOX_CONFLICT');
+  } finally {
+    db.close();
+  }
+}
+
+async function updateVaultOutboxCAS(
+  item: OutboxMutation,
+  blockedReason?: 'forbidden' | 'delete_locked' | 'invalid'
+): Promise<boolean> {
+  if (!item.vaultScope || !item.revision || !item.ownerUid) return false;
+  const grant = requireUnlockedVaultGrant(item.vaultScope);
+  const activeActor = readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+  if (item.ownerUid !== activeActor) return false;
+  const db = await openScopedVaultDb(grant.scope);
+  try {
+    const id = await outboxToken(grant, item.id);
+    const prior = await new Promise<VaultOutboxRow | undefined>((resolve, reject) => {
+      const tx = db.transaction(VAULT_OUTBOX_STORE, 'readonly');
+      const req = tx.objectStore(VAULT_OUTBOX_STORE).get(id);
+      tx.oncomplete = () => resolve(req.result as VaultOutboxRow | undefined);
+      tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_ABORTED'));
+      tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_FAILED'));
+    });
+    if (!prior || prior.revision !== item.revision) return false;
+    const decoded = await decodeQueuedRow(grant, item.ownerUid, prior);
+    if (decoded.logicalId !== item.id) return false;
+
+    if (blockedReason) {
+      const next = (await encodeExistingQueuedRow(grant, id, {
+        ...decoded,
+        revision: nextQueueEpochToken(),
+        blockedReason,
+      })) as VaultOutboxRow;
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+        const store = tx.objectStore(VAULT_OUTBOX_STORE);
+        let updated = false;
+        const req = store.get(id);
+        req.onsuccess = () => {
+          const curRev = (req.result as VaultOutboxRow | undefined)?.revision ?? null;
+          if (curRev !== item.revision) return;
+          try {
+            assertVaultGrantStillCurrent(grant);
+          } catch {
+            tx.abort();
+            return;
+          }
+          store.put(next);
+          tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), VAULT_OUTBOX_GEN_KEY);
+          updated = true;
+        };
+        tx.oncomplete = () => resolve(updated);
+        tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_BLOCK_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_BLOCK_FAILED'));
+      });
+    }
+
+    assertVaultGrantStillCurrent(grant);
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+      const store = tx.objectStore(VAULT_OUTBOX_STORE);
+      let removed = false;
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const curRev = (req.result as VaultOutboxRow | undefined)?.revision ?? null;
+        if (curRev !== item.revision) return;
+        try {
+          assertVaultGrantStillCurrent(grant);
+        } catch {
+          tx.abort();
+          return;
+        }
+        store.delete(id);
+        tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), VAULT_OUTBOX_GEN_KEY);
+        removed = true;
+      };
+      tx.oncomplete = () => resolve(removed);
+      tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_ACK_ABORTED'));
+      tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_ACK_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 function readVaultKv(db: IDBDatabase, key: string): Promise<unknown> {

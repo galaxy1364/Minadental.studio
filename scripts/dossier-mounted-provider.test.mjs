@@ -121,6 +121,7 @@ async function fixture(run,{admin=false,deleteStatus=200}={}){
      if(action==='unlock') {assert.equal(route.request().postDataJSON().password,'fixture-only-pass');await route.fulfill({status:200,json:{ok:true,unlockToken:'fixture-only-unlock',expiresAtMs:Date.now()+60000}});return;}
      if(action==='set-password'||action==='lock'){await route.fulfill({status:200,json:{ok:true}});return;}
    }
+   if(admin&&url.pathname==='/api/sql/backups/export-full'&&route.request().method()==='GET'){await route.fulfill({status:200,json:{ok:true,summary:'fixture full backup',payloadJson:JSON.stringify({clinicName:'Fixture Clinic',reminderPrefs:{},patients:[dossier('p-archive').patient],staff:[],services:[],labs:[],appointments:[],treatments:[],labOrders:[],implants:[],financials:[],inventory:[],messages:[],customReminders:[],archivedPatientsRaw:[],patientAttachmentsRaw:[],patientConsentsRaw:[],ledgerEntriesRaw:[],taxInvoicesRaw:[],patientIntakesRaw:[],smsOptOutsRaw:[],dsarRequestsRaw:[],storageObjectsRaw:[],auditHashChainRaw:[]})}});return;}
    if(admin&&url.pathname==='/api/sql/backups'&&route.request().method()==='POST'){await route.fulfill({status:200,json:{ok:true,revision:'fixture-backup'}});return;}
    if(admin&&url.pathname.startsWith('/api/sql/entity/patient/')&&route.request().method()==='DELETE'){
      const id=decodeURIComponent(url.pathname.split('/').pop());const headers=route.request().headers();
