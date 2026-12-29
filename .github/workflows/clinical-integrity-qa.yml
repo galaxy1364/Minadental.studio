@@ -125,11 +125,11 @@ jobs:
           INSERT INTO clinics (clinic_id, clinic_name, owner_email, reminder_prefs_json)
           VALUES ('minadental_main', 'QA Domain Clinic', 'mehdi.amiri19851364@gmail.com', '{"securityLock":{"strictAdminOnlyEdit":false}}')
           ON CONFLICT (clinic_id) DO NOTHING;
-          INSERT INTO staff_members (id, clinic_id, name, email, role, share_model, permissions_json)
+          INSERT INTO staff_members (id, clinic_id, name, email, role, share_model, share_percent, permissions_json)
           VALUES
-            ('st-admin', 'minadental_main', 'دکتر مهدی امیری', 'mehdi.amiri19851364@gmail.com', 'admin', 'percent', '["patients_write","appointments_write","treatments_write","finance_manage","backup_manage","doctor_shares_view"]'),
-            ('st-doc-1', 'minadental_main', 'دکتر کریمی', 'dr.karimi.dental@gmail.com', 'doctor', 'percent', '["patients_write","treatments_write"]'),
-            ('st-sec-1', 'minadental_main', 'منشی پذیرش', 'reception.minadental@gmail.com', 'secretary', 'percent', '["patients_write","appointments_write"]')
+            ('st-admin', 'minadental_main', 'دکتر مهدی امیری', 'mehdi.amiri19851364@gmail.com', 'admin', 'percent', 50, '["patients_write","appointments_write","treatments_write","finance_manage","backup_manage","doctor_shares_view"]'),
+            ('st-doc-1', 'minadental_main', 'دکتر کریمی', 'dr.karimi.dental@gmail.com', 'doctor', 'percent', 50, '["patients_write","treatments_write"]'),
+            ('st-sec-1', 'minadental_main', 'منشی پذیرش', 'reception.minadental@gmail.com', 'secretary', 'percent', 0, '["patients_write","appointments_write"]')
           ON CONFLICT (id) DO NOTHING;
           INSERT INTO patients (id, clinic_id, file_number, full_name, phone, national_id)
           SELECT 'qa-dom-p-' || g, 'minadental_main', LPAD((2000 + g)::text, 4, '0'),
