@@ -792,12 +792,46 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<boolean>
   }
 }
 
+// Active actor scope for outbox isolation (DB03/DB04/DB05).
+// undefined = legacy unscoped callers; null = signed-out; string = active actor UID.
+let activeOutboxOwnerUid: string | null | undefined = undefined;
+
+export function setOutboxActiveOwnerUid(ownerUid: string | null | undefined): void {
+  if (ownerUid === undefined) {
+    activeOutboxOwnerUid = undefined;
+    return;
+  }
+  const normalized = ownerUid === null ? null : String(ownerUid).trim() || null;
+  activeOutboxOwnerUid = normalized;
+}
+
+export function getOutboxActiveOwnerUid(): string | null | undefined {
+  return activeOutboxOwnerUid;
+}
+
 export async function idbEnqueueOutbox(item: OutboxMutation): Promise<boolean> {
   try {
+    // Reject stale cross-actor writes when an active actor scope is enforced (DB04)
+    if (
+      typeof activeOutboxOwnerUid === 'string' &&
+      item.ownerUid !== undefined &&
+      item.ownerUid !== null &&
+      item.ownerUid !== activeOutboxOwnerUid
+    ) {
+      console.warn('[idb] Blocked cross-actor outbox write:', item.id);
+      return false;
+    }
+    const resolvedOwner =
+      item.ownerUid !== undefined
+        ? item.ownerUid
+        : activeOutboxOwnerUid !== undefined
+        ? activeOutboxOwnerUid
+        : undefined;
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const enriched: OutboxMutation = {
       ...item,
+      ...(resolvedOwner !== undefined ? { ownerUid: resolvedOwner } : {}),
       idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
@@ -856,7 +890,7 @@ export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<nu
   }
 }
 
-export async function idbReadOutbox(strict = false): Promise<OutboxMutation[]> {
+async function readAllDecryptedOutbox(strict = false): Promise<OutboxMutation[]> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -882,12 +916,46 @@ export async function idbReadOutbox(strict = false): Promise<OutboxMutation[]> {
   }
 }
 
+export async function idbReadOutbox(
+  strict = false,
+  ownerUidOverride?: string | null
+): Promise<OutboxMutation[]> {
+  const valid = await readAllDecryptedOutbox(strict);
+  const effectiveOwner =
+    ownerUidOverride !== undefined ? ownerUidOverride : activeOutboxOwnerUid;
+  if (effectiveOwner === null) {
+    // Signed-out scope never exposes any user's queued mutations (DB03)
+    return [];
+  }
+  if (typeof effectiveOwner === 'string') {
+    return valid.filter((item) => item.ownerUid === effectiveOwner);
+  }
+  return valid;
+}
+
+/**
+ * Returns unassigned/legacy queued mutations quarantined from normal actor sync
+ * so zero records are ever silently lost or auto-replayed under a wrong user.
+ */
+export async function idbReadQuarantinedOutbox(): Promise<OutboxMutation[]> {
+  const all = await readAllDecryptedOutbox(false);
+  return all.filter((item) => !item.ownerUid);
+}
+
 // A delayed acknowledgment, retry or block must not mutate a newer offline edit.
 async function changeQueuedVersion(
   item: OutboxMutation, replacement?: EncryptedLocalEnvelope,
   conflict?: EncryptedLocalEnvelope & {id: string}
 ): Promise<boolean> {
   if (!item.queueVersion) return false;
+  if (
+    typeof activeOutboxOwnerUid === 'string' &&
+    item.ownerUid !== undefined &&
+    item.ownerUid !== null &&
+    item.ownerUid !== activeOutboxOwnerUid
+  ) {
+    return false;
+  }
   try {
     const db = await openClinicDb();
     return await new Promise<boolean>((resolve) => {
@@ -924,18 +992,53 @@ export function acknowledgeOutboxItem(item: OutboxMutation): Promise<boolean> {
   return changeQueuedVersion(item);
 }
 
-// Explicit user removal remains separate from the guarded sync acknowledgment.
-export async function idbRemoveOutboxItem(id: string): Promise<void> {
+/**
+ * Removes an outbox entry safely (DB06):
+ * - When given an OutboxMutation snapshot, delegates to atomic changeQueuedVersion()
+ *   so a delayed ACK for an older edit CANNOT delete a newer edit of the same ID.
+ * - When given a bare string ID, checks activeOutboxOwnerUid inside the tx before deleting.
+ */
+export async function idbRemoveOutboxItem(target: string | OutboxMutation): Promise<boolean> {
+  if (typeof target !== 'string') {
+    return changeQueuedVersion(target);
+  }
   try {
     const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
+    if (activeOutboxOwnerUid !== undefined) {
+      const key = await getOrCreateDeviceCryptoKey(db);
+      const raw = await new Promise<unknown>((resolve) => {
+        const tx = db.transaction(OUTBOX_STORE, 'readonly');
+        const req = tx.objectStore(OUTBOX_STORE).get(target);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+      if (!raw) return false;
+      const decrypted = await decryptLocalRecordAesGcm<OutboxMutation>(raw, key);
+      if (activeOutboxOwnerUid === null) return false;
+      if (decrypted && decrypted.ownerUid !== activeOutboxOwnerUid) return false;
+      // Bare string delete when active actor is set must NOT delete unversioned conflicts blindly
+      return await new Promise<boolean>((resolve) => {
+        const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+        let changed = false;
+        const req = tx.objectStore(OUTBOX_STORE).get(target);
+        req.onsuccess = () => {
+          const row = req.result;
+          if (!isEncryptedLocalEnvelope(raw) || !isEncryptedLocalEnvelope(row) || row.iv !== raw.iv) return;
+          tx.objectStore(OUTBOX_STORE).delete(target);
+          changed = true;
+        };
+        tx.oncomplete = () => resolve(changed);
+        tx.onabort = tx.onerror = () => resolve(false);
+      });
+    }
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.objectStore(OUTBOX_STORE).delete(target);
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = tx.onerror = () => resolve(false);
     });
   } catch {
-    // ignore
+    return false;
   }
 }
 

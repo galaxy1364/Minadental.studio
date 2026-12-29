@@ -36,3 +36,12 @@
 - **`V10` امنیت:** **`6/6 PASS`**
 - **PR #4 CI `mounted (chromium / webkit)`:** **`FAIL / BLOCKED`** به‌علت حذف `activateClinicCacheScope` / `unlockClinicVault` / `hasClinicVaultHeader` در `ffb1137`
 - **`iOS 27` واقعی / Android / Windows / `soak test` / `HUMAN_ACCEPTANCE`:** **`NOT_RUN`**
+
+## ۴. اصلاح واقعی `DB03`، `DB04`، `DB06` و `DB10` در `src/utils/clinicIndexedDb.ts`
+- **`DB03` (جداسازی کاربران هنگام تعویض حساب):** افزودن `setOutboxActiveOwnerUid()` / `getOutboxActiveOwnerUid()` و فیلتر `idbReadOutbox()` بر اساس مالک فعال (`null` ⇒ آرایه خالی؛ `string` ⇒ فقط ردیف‌های همان مالک؛ بدون حذف ردیف‌های کاربر قبلی).
+- **`DB04` (جلوگیری از نوشتن متعارض/قدیمی بین کاربران):** رد `idbEnqueueOutbox()` و `changeQueuedVersion()` وقتی `item.ownerUid` با کاربر فعال مغایر است.
+- **`DB06` (محافظت اتمیک در برابر ACK قدیمی):** ارتقای `idbRemoveOutboxItem(target: string | OutboxMutation)` تا در صورت ارسال snapshot به `changeQueuedVersion()` اتمیک (بررسی `row.iv === item.queueVersion` و `ownerUid`) تفویض شود و هرگز ویرایش جدیدتر را پاک نکند.
+- **`DB10` (قرنطینه امن رکوردهای بی‌مالک):** افزودن `idbReadQuarantinedOutbox()` با `readAllDecryptedOutbox()` داخلی تا رکوردهای قدیمی بی‌مالک از صف عادی کاربر مخفی و همچنان قابل بازیابی بمانند.
+- **آزمون واقعی Chrome 158 (`scripts/md-final-003c-db-idb.mjs`):** **`10/10 PASS`** (WebCrypto AES-GCM + IndexedDB واقعی، بدون mock).
+- **`scripts/outbox-guard.test.ts`:** **`7/7 PASS`** · **`npm run typecheck`:** **`EXIT=0`**.
+- *(محدودیت صادقانه: بازیابی کامل Vault رمزنگاری‌شده `8f06f6e` در `ClinicContext.tsx` و اجرای رسمی WebKit در PR #4 همچنان باز است.)*
