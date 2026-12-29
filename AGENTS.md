@@ -33,6 +33,8 @@
 
 برای ادامهٔ V12 [مبنای G00](./docs/engineering/V12_BASELINE.md)، [گیت انتشار V12](./docs/engineering/V12_RELEASE_GATE.md) و [ماتریس ۹۸۷ ردیفی پوشش](./docs/engineering/V12_COVERAGE.csv) نیز بررسی شوند (`V11` ناموجود و `V12` فعلاً `BLOCKED`).
 
+برای ادامهٔ V13 [ممیزی V13 و مهار MD-V13-BUG-001](./docs/engineering/V13_AUDIT_AND_BUG_001.md) و [پیش‌بررسی ماتریس](./docs/engineering/V13_MATRIX_PRECHECK.json) نیز بررسی شوند (`V13` عملیاتی فعلاً `BLOCKED`).
+
 
 
 
