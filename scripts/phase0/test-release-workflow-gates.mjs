@@ -91,47 +91,74 @@ function assertActiveCommand(step, pattern, label) {
   assert.ok(pattern.test(joined), `Missing active executable command for ${label}`);
 }
 
+function assertJobEnabled(jobText, label) {
+  const header = jobText.split(/\n    steps:\s*\n/)[0];
+  assert.equal(/^    if:\s*(?:false|\$\{\{\s*false\s*\}\})\s*$/im.test(header), false, `Job disabled (if: false): ${label}`);
+  assert.equal(/^    if:\s*['"]?0['"]?\s*$/m.test(header), false, `Job disabled (if: 0): ${label}`);
+}
+
+function assertPullRequestTrigger(text, label) {
+  const onStart = text.search(/^on:\s*$/m);
+  assert.ok(onStart !== -1, `Missing on: trigger block in ${label}`);
+  const rest = text.slice(onStart);
+  const nextTop = rest.slice(3).search(/^[a-zA-Z0-9_-]+:/m);
+  const onBlock = nextTop === -1 ? rest : rest.slice(0, nextTop + 3);
+  assert.ok(/^  pull_request:/m.test(onBlock), `Missing pull_request trigger in ${label}`);
+  assert.ok(/branches:\s*\[[^\]]*\bmain\b[^\]]*\]/.test(onBlock), `pull_request trigger must target main in ${label}`);
+}
+
 const INTEGRITY_DIFF_RE =
-  /git diff --exit-code HEAD -- src server\.ts scripts package\.json package-lock\.json index\.html vite\.config\.ts tsconfig\.json firestore\.rules \.github\/workflows/;
+  /^git diff --exit-code HEAD -- src server\.ts scripts package\.json package-lock\.json index\.html vite\.config\.ts tsconfig\.json firestore\.rules \.github\/workflows$/m;
+const PRE_LOCK_CAPTURE_RE =
+  /^PRE_LOCK_SHA="\$\(node scripts\/phase0\/check-lockfile-integrity\.mjs \| awk -F= '\/\^lockfile_sha256=\/\{print \$2\}'\)"$/m;
+const POST_LOCK_CHECK_RE =
+  /^node scripts\/phase0\/check-lockfile-integrity\.mjs --expected-sha256 "\$\{PRE_LOCK_SHA\}"$/m;
 
 export function validateReleaseWorkflow(text) {
   const ciAudit = extractJob(text, 'ci-audit');
+  const c2aGate = extractJob(text, 'c2a-gate');
   const buildJob = extractJob(text, 'build-sign-and-verify');
   const publishJob = extractJob(text, 'publish-production');
 
+  assertJobEnabled(ciAudit, 'ci-audit');
+  assertJobEnabled(c2aGate, 'c2a-gate');
+  assertJobEnabled(buildJob, 'build-sign-and-verify');
+  assert.ok(c2aGate.includes('uses: ./.github/workflows/qa-017b-c07-c2a-mounted.yml'), 'c2a-gate must invoke C2A workflow');
+
   assert.equal(/continue-on-error:\s*true/.test(text), false, 'No continue-on-error: true allowed');
-  assert.equal(/npm install --no-audit --no-fund/.test(text), false, 'Silent npm install fallback must not exist');
+  assert.equal(/^npm install --no-audit --no-fund/m.test(text), false, 'Silent npm install fallback must not exist');
   assert.equal(
     /rm -f\s*\\?\s*src\/components\/ClinicAccessBoundary\.tsx/.test(text),
     false,
     'Runner-only source deletion must be removed'
   );
 
-  // ci-audit: lockfile check, npm ci, expected sha256, pipefail, and release gate test invocation
+  // ci-audit: lockfile check, real npm ci (anchored), expected PRE_LOCK_SHA binding, pipefail, and release gate test invocation
   const ciSteps = parseJobSteps(ciAudit);
   const ciInstall = findEnabledStep(ciSteps, 'Verify lockfile & install deterministically', 'ci-audit install');
-  assertActiveCommand(ciInstall, /set -euo pipefail/, 'ci-audit install pipefail');
-  assertActiveCommand(ciInstall, /node scripts\/phase0\/check-lockfile-integrity\.mjs(?!\s+--expected-sha256)/, 'ci-audit pre-install lockfile check');
-  assertActiveCommand(ciInstall, /npm ci --no-audit --no-fund/, 'ci-audit npm ci');
-  assertActiveCommand(ciInstall, /node scripts\/phase0\/check-lockfile-integrity\.mjs --expected-sha256/, 'ci-audit post-install expected lockfile hash');
+  assertActiveCommand(ciInstall, /^set -euo pipefail$/m, 'ci-audit install pipefail');
+  assertActiveCommand(ciInstall, PRE_LOCK_CAPTURE_RE, 'ci-audit pre-install lockfile check');
+  assertActiveCommand(ciInstall, /^npm ci --no-audit --no-fund$/m, 'ci-audit npm ci');
+  assertActiveCommand(ciInstall, POST_LOCK_CHECK_RE, 'ci-audit post-install expected lockfile hash');
 
   const ciGates = findEnabledStep(ciSteps, 'Phase 0 Anti-Cheat Gates', 'ci-audit phase0 gates');
-  assertActiveCommand(ciGates, /set -euo pipefail/, 'ci-audit gates pipefail');
+  assertActiveCommand(ciGates, /^set -euo pipefail$/m, 'ci-audit gates pipefail');
   assertActiveCommand(ciGates, /^node scripts\/phase0\/test-release-workflow-gates\.mjs(?:\s|\||$)/m, 'ci-audit release gate invocation');
 
   // build-sign-and-verify: deps, install, independent pre-build & post-build integrity commands
   assert.ok(buildJob.includes('needs: [ci-audit, c2a-gate]'), 'build job must depend on ci-audit and c2a-gate');
   const buildSteps = parseJobSteps(buildJob);
   const buildInstall = findEnabledStep(buildSteps, 'Verify lockfile & install deterministically', 'build install');
-  assertActiveCommand(buildInstall, /npm ci --no-audit --no-fund/, 'build npm ci');
-  assertActiveCommand(buildInstall, /node scripts\/phase0\/check-lockfile-integrity\.mjs --expected-sha256/, 'build post-install expected lockfile hash');
+  assertActiveCommand(buildInstall, PRE_LOCK_CAPTURE_RE, 'build pre-install lockfile check');
+  assertActiveCommand(buildInstall, /^npm ci --no-audit --no-fund$/m, 'build npm ci');
+  assertActiveCommand(buildInstall, POST_LOCK_CHECK_RE, 'build post-install expected lockfile hash');
 
   const preBuild = findEnabledStep(buildSteps, 'Verify source integrity before build', 'pre-build integrity');
-  assertActiveCommand(preBuild, /test "\$\(git rev-parse HEAD\)" = "\$\{GITHUB_SHA\}"/, 'pre-build HEAD check');
+  assertActiveCommand(preBuild, /^test "\$\(git rev-parse HEAD\)" = "\$\{GITHUB_SHA\}"$/m, 'pre-build HEAD check');
   assertActiveCommand(preBuild, INTEGRITY_DIFF_RE, 'pre-build git diff');
 
   const postBuild = findEnabledStep(buildSteps, 'Verify source integrity after build', 'post-build integrity');
-  assertActiveCommand(postBuild, /test "\$\(git rev-parse HEAD\)" = "\$\{GITHUB_SHA\}"/, 'post-build HEAD check');
+  assertActiveCommand(postBuild, /^test "\$\(git rev-parse HEAD\)" = "\$\{GITHUB_SHA\}"$/m, 'post-build HEAD check');
   assertActiveCommand(postBuild, INTEGRITY_DIFF_RE, 'post-build git diff');
 
   findEnabledStep(buildSteps, 'Upload verified compiled PWA candidate (dist/)', 'candidate dist upload');
@@ -146,13 +173,15 @@ export function validateReleaseWorkflow(text) {
   assert.equal(publishJob.includes('LIVE_CODE=0'), false, 'fail-open LIVE_CODE=0 must not exist');
   const pubSteps = parseJobSteps(publishJob);
   const pubGuard = findEnabledStep(pubSteps, 'verify fail-closed against live + gh-pages', 'publish version guard');
-  assertActiveCommand(pubGuard, /node scripts\/phase0\/check-release-version-guard\.mjs/, 'publish version guard execution');
+  assertActiveCommand(pubGuard, /^node scripts\/phase0\/check-release-version-guard\.mjs\b/m, 'publish version guard execution');
 }
 
 export function validateC2aWorkflow(text) {
+  assertPullRequestTrigger(text, 'C2A workflow');
   const mounted = extractJob(text, 'mounted');
+  assertJobEnabled(mounted, 'mounted');
   assert.equal(/continue-on-error:\s*true/.test(text), false, 'C2A must not use continue-on-error: true');
-  assert.equal(/npm install\b/.test(text), false, 'C2A must not use npm install');
+  assert.equal(/\bnpm install\b/.test(text), false, 'C2A must not use npm install');
   assert.equal(/package-lock=false/.test(text), false, 'C2A must not bypass package-lock.json');
 
   // Browser matrix must contain both chromium and webkit
@@ -161,14 +190,14 @@ export function validateC2aWorkflow(text) {
 
   const steps = parseJobSteps(mounted);
   const installStep = findEnabledStep(steps, 'Verify lockfile & install deterministically', 'C2A install');
-  assertActiveCommand(installStep, /set -euo pipefail/, 'C2A install pipefail');
-  assertActiveCommand(installStep, /node scripts\/phase0\/check-lockfile-integrity\.mjs(?!\s+--expected-sha256)/, 'C2A pre-install lockfile check');
-  assertActiveCommand(installStep, /npm ci --no-audit --no-fund/, 'C2A npm ci');
-  assertActiveCommand(installStep, /node scripts\/phase0\/check-lockfile-integrity\.mjs --expected-sha256/, 'C2A post-install expected lockfile hash');
-  assertActiveCommand(installStep, /npx --no-install playwright --version/, 'C2A locked playwright check');
+  assertActiveCommand(installStep, /^set -euo pipefail$/m, 'C2A install pipefail');
+  assertActiveCommand(installStep, PRE_LOCK_CAPTURE_RE, 'C2A pre-install lockfile check');
+  assertActiveCommand(installStep, /^npm ci --no-audit --no-fund$/m, 'C2A npm ci');
+  assertActiveCommand(installStep, POST_LOCK_CHECK_RE, 'C2A post-install expected lockfile hash');
+  assertActiveCommand(installStep, /^npx --no-install playwright --version$/m, 'C2A locked playwright check');
 
   const browserStep = findEnabledStep(steps, 'Install browser', 'C2A browser install');
-  assertActiveCommand(browserStep, /npx --no-install playwright install --with-deps \$\{\{ matrix\.browser \}\}/, 'C2A matrix browser install');
+  assertActiveCommand(browserStep, /^npx --no-install playwright install --with-deps \$\{\{ matrix\.browser \}\}$/m, 'C2A matrix browser install');
 
   const runStep = findEnabledStep(steps, 'Execute mounted provider behavior tests', 'C2A mounted test execution');
   assertActiveCommand(runStep, /^node --test scripts\/dossier-mounted-provider\.test\.mjs$/m, 'C2A mounted test execution');
@@ -290,4 +319,34 @@ assert.throws(() => validateC2aWorkflow(c2aYaml.replace('browser: [chromium, web
 // REL008-N10: missing actual mounted test execution
 assert.throws(() => validateC2aWorkflow(c2aYaml.replace('node --test scripts/dossier-mounted-provider.test.mjs', 'echo skipped')), /mounted test execution/);
 
-console.log('MD-REL-008-A T01-T16 + 5 PRIOR + REL008-N01..N10: PASS (all 10/10 negative controls rejected)');
+// 5. MD-REL-008-A2 permanent negative regression tests (REL008-N11..N15)
+// REL008-N11: echo-only npm ci must be rejected
+assert.throws(() => validateC2aWorkflow(c2aYaml.replace('npm ci --no-audit --no-fund', 'echo npm ci --no-audit --no-fund')), /C2A npm ci/);
+assert.throws(() => validateReleaseWorkflow(releaseYaml.replace('npm ci --no-audit --no-fund', 'echo npm ci --no-audit --no-fund')), /ci-audit npm ci/);
+// REL008-N12: disabled mandatory mounted job (job-level if: false)
+assert.throws(() => validateC2aWorkflow(c2aYaml.replace('  mounted:\n', '  mounted:\n    if: false\n')), /Job disabled.*mounted/);
+// REL008-N13: missing/empty or non-PRE_LOCK_SHA --expected-sha256 argument
+assert.throws(() => validateC2aWorkflow(c2aYaml.replace('--expected-sha256 "${PRE_LOCK_SHA}"', '--expected-sha256 ""')), /post-install expected lockfile hash/);
+assert.throws(() => validateReleaseWorkflow(releaseYaml.replace('--expected-sha256 "${PRE_LOCK_SHA}"', '--expected-sha256 "deadbeef"')), /post-install expected lockfile hash/);
+// REL008-N14: disabled mandatory c2a-gate job (job-level if: false)
+assert.throws(() => validateReleaseWorkflow(releaseYaml.replace('  c2a-gate:\n', '  c2a-gate:\n    if: false\n')), /Job disabled.*c2a-gate/);
+// REL008-N15: unintended trigger substitution (pull_request removed/replaced)
+assert.throws(() => validateC2aWorkflow(c2aYaml.replace('  pull_request:\n    branches: [main, master]\n', '')), /Missing pull_request trigger/);
+
+// 6. Validate read-only PR validation workflow (.github/workflows/pr-release-gate-check.yml)
+const prGatePath = path.resolve('.github/workflows/pr-release-gate-check.yml');
+const prGateYaml = fs.readFileSync(prGatePath, 'utf8');
+assertPullRequestTrigger(prGateYaml, 'PR gate workflow');
+assert.ok(/^  contents:\s*read$/m.test(prGateYaml), 'PR gate workflow must be read-only');
+assert.equal(/contents:\s*write|gh-pages|action-gh-release|sign-release-packages/.test(prGateYaml), false, 'PR gate workflow must not sign or publish');
+const prJob = extractJob(prGateYaml, 'release-gates');
+assertJobEnabled(prJob, 'release-gates');
+const prSteps = parseJobSteps(prJob);
+const prInstall = findEnabledStep(prSteps, 'Verify lockfile & install deterministically', 'PR gate install');
+assertActiveCommand(prInstall, PRE_LOCK_CAPTURE_RE, 'PR gate pre-install lockfile check');
+assertActiveCommand(prInstall, /^npm ci --no-audit --no-fund$/m, 'PR gate npm ci');
+assertActiveCommand(prInstall, POST_LOCK_CHECK_RE, 'PR gate post-install expected lockfile hash');
+const prRun = findEnabledStep(prSteps, 'Execute release workflow gate', 'PR gate test run');
+assertActiveCommand(prRun, /^node scripts\/phase0\/test-release-workflow-gates\.mjs$/m, 'PR gate test run');
+
+console.log('MD-REL-008-A2 T01-T16 + 5 PRIOR + REL008-N01..N15 + PR-GATE: PASS (all 15/15 negative controls rejected)');
