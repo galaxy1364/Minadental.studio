@@ -1425,6 +1425,65 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
     const rawIdem = readIdempotencyHeader(req);
     const idemKey = normalizeIdempotencyKey(rawIdem);
+    const receiptMode = req.header('x-md-receipt-mode');
+    if (receiptMode !== undefined) {
+      if (
+        receiptMode !== 'direct-v1' ||
+        entityType !== 'financial' ||
+        !idemKey ||
+        (req.header('idempotency-key') &&
+          req.header('x-idempotency-key') &&
+          req.header('idempotency-key') !== req.header('x-idempotency-key'))
+      ) {
+        res.status(400).json({
+          code: 'INVALID_RECEIPT_REQUEST',
+          error: 'شناسه عملیات پرداخت نامعتبر است.',
+        });
+        return;
+      }
+      if (process.env.MD_DIRECT_RECEIPTS !== 'enabled') {
+        res.status(503).json({
+          code: 'RECEIPTS_DISABLED',
+          error: 'ثبت مستقیم دریافت فعال نیست.',
+        });
+        return;
+      }
+      try {
+        // Never use the generic response cache to authorize or replay a receipt (MD-RC03D-D20/D22).
+        const result = await upsertEntitySql({
+          entityType,
+          record,
+          expectedUpdatedAt,
+          ctx,
+          actorUid: req.user.uid,
+          actorEmail: req.user.email.toLowerCase(),
+          receiptOperation: { id: idemKey },
+        });
+        if (result.receiptReplayed) {
+          res.setHeader('X-Idempotent-Replayed', 'true');
+        } else {
+          broadcastClinicRevision(result.revision, result.serverTime, req.user.email.toLowerCase());
+        }
+        res.status(200).json({ ok: true, ...result });
+      } catch (error) {
+        const code = error instanceof Error ? error.message.split(':')[0] : '';
+        const status = code.startsWith('CONFLICT_')
+          ? 409
+          : code.startsWith('FORBIDDEN_')
+          ? 403
+          : code.startsWith('INVALID_')
+          ? 400
+          : 500;
+        res.status(status).json({
+          code: status === 500 ? 'RECEIPT_FAILED' : code,
+          error:
+            status === 409
+              ? 'تعارض در ثبت دریافت. سند را بررسی کنید.'
+              : 'ثبت دریافت تأیید نشد.',
+        });
+      }
+      return;
+    }
     const idemScope = idemKey ? `entity:${req.user.uid}:${entityType}:${idemKey}` : null;
     if (idemScope) {
       let cached: { status: number; body: unknown } | null = null;

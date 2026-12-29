@@ -1707,6 +1707,7 @@ export type ClinicEntityType =
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
+  receiptOperation?: { id: string };
   expectedUpdatedAt?: string;
   actorUid: string;
   actorEmail: string;
@@ -1721,6 +1722,113 @@ export async function upsertEntitySql(params: {
 
   try {
     const savedUpdatedAtIso = await db.transaction(async (tx) => {
+      const op = params.receiptOperation;
+      let receipt:
+        | {
+            key: string;
+            method: string;
+            account: string;
+            ref: string;
+            paidAt: string;
+            day: string;
+            digest: string;
+            rial: bigint;
+          }
+        | undefined;
+      if (op !== undefined) {
+        if (entityType !== 'financial' || !hasStaffPermission(ctx, 'finance_manage')) {
+          throw new Error('FORBIDDEN_PERMISSION');
+        }
+        const f = record as unknown as FinancialItem;
+        const method = f.paymentMethod ?? '';
+        const paidAt = f.occurredAtIso ?? '';
+        const account = f.bankAccountId ?? '';
+        const ref = f.transferRef ?? '';
+        const token = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(v);
+        if (
+          !op ||
+          !token(op.id) ||
+          !token(id) ||
+          expectedUpdatedAt !== undefined ||
+          !actorUid ||
+          !f.patientId ||
+          f.kind !== 'payment' ||
+          f.status !== 'paid' ||
+          (f.subType && f.subType !== 'standard') ||
+          f.installmentPlanId ||
+          !Number.isSafeInteger(f.amount) ||
+          f.amount <= 0 ||
+          !isValidJalaliKey(f.dueDateKey) ||
+          !['cash', 'pos', 'transfer'].includes(method) ||
+          (method === 'cash' ? account !== '' || ref !== '' : !token(account) || !token(ref)) ||
+          typeof paidAt !== 'string' ||
+          !Number.isFinite(Date.parse(paidAt)) ||
+          new Date(paidAt).toISOString() !== paidAt ||
+          Date.parse(paidAt) > Date.now()
+        ) {
+          throw new Error('INVALID_RECEIPT_OPERATION');
+        }
+        const rial = reportRial(BigInt(f.amount));
+        const day = getJalaliKeyInTehran(paidAt);
+        const digest = crypto
+          .createHash('sha256')
+          .update(
+            JSON.stringify([
+              id,
+              actorUid,
+              f.patientId,
+              f.patientName,
+              f.title,
+              f.doctorName,
+              f.toothPalmer,
+              f.dueDateKey,
+              f.bankName,
+              f.checkNumber,
+              f.reminderDaysBefore ?? 3,
+              packFinancialNotesForSql(f),
+              method,
+              account,
+              ref,
+              paidAt,
+              rial.toString(),
+            ])
+          )
+          .digest('hex');
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${'receipt:' + CLINIC_ID + ':' + op.id}))`
+        );
+        const previous = await tx.execute(
+          sql`SELECT request_digest, document_version FROM md_receipt_events
+              WHERE clinic_id = ${CLINIC_ID} AND operation_id = ${op.id}`
+        );
+        const event = previous.rows[0] as
+          | { request_digest?: string; document_version?: string }
+          | undefined;
+        if (event) {
+          if (event.request_digest !== digest) {
+            throw new Error('CONFLICT_RECEIPT_OPERATION');
+          }
+          return {
+            savedUpdatedAtIso: String(event.document_version),
+            occChecked: false,
+            occWarning: false,
+            replay: true,
+          };
+        }
+        const patient = await tx
+          .select({ id: patients.id })
+          .from(patients)
+          .where(
+            and(
+              eq(patients.id, f.patientId),
+              eq(patients.clinicId, CLINIC_ID),
+              isNull(patients.archivedAt)
+            )
+          )
+          .for('share');
+        if (!patient.length) throw new Error('INVALID_RECEIPT_PATIENT');
+        receipt = { key: op.id, method, account, ref, paidAt, day, digest, rial };
+      }
       const tableMap = {
         patient: patients,
         appointment: appointments,
@@ -2243,6 +2351,7 @@ export async function upsertEntitySql(params: {
           .limit(1)
           .for('update');
         const current = prevFin[0];
+        if (receipt && current) throw new Error('CONFLICT_RECEIPT_DOCUMENT');
         if (current?.archivedAt) throw new Error('CONFLICT_FINANCIAL_ARCHIVED');
         if (!current && expectedUpdatedAt !== undefined) throw new Error('CONFLICT_FINANCIAL_MISSING');
         if (current && current.patientId !== String(f.patientId || '')) {
@@ -2430,6 +2539,22 @@ export async function upsertEntitySql(params: {
           }
           if (rowsToInsert.length > 0) {
             await tx.insert(ledgerEntries).values(rowsToInsert);
+            if (receipt) {
+              const r = receipt;
+              const inserted = await tx.execute(
+                sql`INSERT INTO md_receipt_events
+                    (clinic_id, operation_id, document_id, actor_uid, patient_id, method, account_id, bank_ref,
+                     amount_rial, paid_at, paid_day, ledger_tx, document_version, request_digest)
+                    VALUES (${CLINIC_ID}, ${r.key}, ${id}, ${actorUid}, ${finPayload.patientId},
+                            ${r.method}, ${r.account}, ${r.ref}, ${r.rial.toString()}, ${r.paidAt}, ${r.day},
+                            ${txId}, ${finPayload.updatedAt.toISOString()}, ${r.digest})
+                    ON CONFLICT DO NOTHING
+                    RETURNING operation_id`
+              );
+              if (inserted.rows.length !== 1) {
+                throw new Error('CONFLICT_RECEIPT_REFERENCE');
+              }
+            }
           }
         }
       } else if (entityType === 'inventory') {
@@ -2625,6 +2750,7 @@ export async function upsertEntitySql(params: {
       entityUpdatedAtIso: savedUpdatedAtIso.savedUpdatedAtIso || rev.serverTime,
       occChecked: savedUpdatedAtIso.occChecked,
       occWarning: savedUpdatedAtIso.occWarning,
+      ...(params.receiptOperation ? { receiptReplayed: 'replay' in savedUpdatedAtIso } : {}),
     };
   } catch (error) {
     if (
@@ -7293,6 +7419,30 @@ export interface DueDocumentReconciliationResult {
   expectedRial: string;
   actualRial: string;
   differenceRial: string;
+}
+
+// Gross direct receipts only. Never infer settlement from due dates or include legacy rows.
+export async function directReceiptsByDaySql(dayKey: string) {
+  const day = toAsciiDigits(String(dayKey ?? '').trim());
+  if (!isValidJalaliKey(day)) throw new Error('INVALID_REPORT_DATE');
+  const res = await pool.query<{ method: string; total: string; count: string }>(
+    `SELECT method, sum(amount_rial)::text AS total, count(*)::text AS count
+       FROM md_receipt_events WHERE clinic_id = $1 AND paid_day = $2
+       GROUP BY method ORDER BY method`,
+    [CLINIC_ID, day]
+  );
+  const amount = (method: string) => res.rows.find((r) => r.method === method)?.total ?? '0';
+  return {
+    day,
+    scope: 'DIRECT_RECEIPTS_GROSS_ONLY' as const,
+    currency: 'IRR' as const,
+    cashRial: amount('cash'),
+    posRial: amount('pos'),
+    transferRial: amount('transfer'),
+    grossRial: res.rows.reduce((s, r) => s + BigInt(r.total), 0n).toString(),
+    count: res.rows.reduce((s, r) => s + BigInt(r.count), 0n).toString(),
+    cashboxClosed: false,
+  };
 }
 
 // Reconcile current effects of financial documents selected by due date (MD-FIN-RECON-001).
