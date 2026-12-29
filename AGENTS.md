@@ -27,5 +27,8 @@
 
 برای ادامهٔ V8 [دستور مهندسی بالینی نسخه ۸](./MASTER_ENGINEERING_DIRECTIVE_V8.md) و [رجیستر خطرات بالینی](./docs/engineering/V8_CLINICAL_HAZARD_REGISTER.md) نیز بررسی شوند.
 
+برای ادامهٔ V9 [دستور مهندسی مالی نسخه ۹](./MASTER_ENGINEERING_DIRECTIVE_V9.md) و [اینواریانت‌های مالی](./docs/engineering/V9_FINANCIAL_INVARIANTS.md) نیز بررسی شوند.
+
+
 
 
