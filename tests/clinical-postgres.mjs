@@ -12,7 +12,25 @@ assert.equal(env.SQL_USER,'postgres');
 assert.equal(env.SQL_PASSWORD,'qa_only');
 assert.ok(['md_qa','md_qa_restore'].includes(env.SQL_DB_NAME));
 const file=join(env.RUNNER_TEMP,'md-finance.json');
-const {pool}=await import('../src/db/index.ts');
+const {pool,databaseTransport}=await import('../src/db/index.ts');
+// No network access or real credentials in the transport checks.
+assert.equal(databaseTransport({SQL_HOST:'127.0.0.1',SQL_SSL:'false'}).ssl,false);
+const remote = 'aws-1-us-west-2.pooler.supabase.com';
+assert.equal(databaseTransport({SQL_HOST:remote,SQL_SSL:'false'}).ssl.rejectUnauthorized,true);
+for (const mode of ['require','disable','verify-full','no-verify']) {
+  const cfg=databaseTransport({SQL_HOST:'localhost',DATABASE_URL:'postgres://test:fake%40pw@'+remote+':5432/postgres?sslmode='+mode+'&ssl=false&application_name=qa'});
+  const url=new URL(cfg.connectionString);
+  assert.equal(cfg.ssl.rejectUnauthorized,true);
+  assert.equal(cfg.isSupabasePooler,true);
+  assert.equal(url.searchParams.has('sslmode'),false);
+  assert.equal(url.searchParams.has('ssl'),false);
+  assert.equal(url.searchParams.get('application_name'),'qa');
+  assert.equal(url.password,'fake%40pw');
+}
+assert.throws(()=>databaseTransport({SQL_HOST:remote,SQL_CA_FILE:'/nonexistent/minadental-test.pem'}),/ENOENT/);
+assert.throws(()=>databaseTransport({DATABASE_URL:'postgres://localhost/db?host=example.invalid'}),/single host/);
+console.log('Verified PostgreSQL transport configuration');
+
 const {CLINIC_ID,upsertEntitySql,exportFullClinicSnapshotSql:snapshot,restoreSnapshotSql}=await import('../src/db/clinicRepo.ts');
 const {hasRestoreCollections}=await import('../src/domain/restoreShape.ts');
 const actor={actorUid:'qa',actorEmail:'qa@example.invalid',ctx:{isOwner:true,staff:{role:'admin',permissions:[]}}};
