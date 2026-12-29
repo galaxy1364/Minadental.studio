@@ -3977,9 +3977,15 @@ export async function restoreSnapshotSql(params: {
       // Append-only double-entry ledger entries (never UPDATE/DELETE existing immutable rows)
       const restoredIds = new Set<number>();
       const restoreBalances = new Map<string, bigint>();
+      const validRestorePatientIds = new Set<string>();
       if (payload.ledgerEntriesRaw?.length) {
         // Keep ordinary INSERTs out until the explicit ids and serial sequence agree.
         await tx.execute(sql`LOCK TABLE ledger_entries IN SHARE ROW EXCLUSIVE MODE`);
+        const clinicPatientRows = await tx
+          .select({ id: patients.id })
+          .from(patients)
+          .where(eq(patients.clinicId, CLINIC_ID));
+        for (const p of clinicPatientRows) validRestorePatientIds.add(p.id);
       }
       for (const le of payload.ledgerEntriesRaw || []) {
         if (typeof le?.transactionId !== 'string' || !le.transactionId.trim() || !le.accountCode ||
@@ -3990,12 +3996,16 @@ export async function restoreSnapshotSql(params: {
             !Number.isFinite(Date.parse(le.occurredAt))) {
           throw new Error('INVALID_RESTORE_LEDGER_ROW');
         }
+        const normalizedPatientId = String(le.patientId || '').trim();
+        if (normalizedPatientId && !validRestorePatientIds.has(normalizedPatientId)) {
+          throw new Error('INVALID_RESTORE_LEDGER_PATIENT_OWNERSHIP');
+        }
         restoredIds.add(le.id);
         const leValues = {
           id: le.id,
           clinicId: CLINIC_ID,
           transactionId: String(le.transactionId),
-          patientId: String(le.patientId || ''),
+          patientId: normalizedPatientId,
           financialItemId: String(le.financialItemId || ''),
           accountCode: String(le.accountCode),
           entryType: String(le.entryType || 'debit'),
