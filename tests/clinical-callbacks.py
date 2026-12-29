@@ -70,7 +70,7 @@ import assert from 'node:assert/strict'
 import {applyCollection} from './src/domain/collection.ts'
 import {validateFinancialDomainRules} from './src/domain/clinicRules.ts'
 import {packFinancialNotesForSql,unpackFinancialItem} from './src/utils/financialMeta.ts'
-const ctx={},actorEmail='qa',actorUid='qa',adminActor=true,existingMeta=undefined,receipt=undefined,expectedUpdatedAt=undefined,secCfg={},sql=()=>'',hasStaffPermission=()=>true,financialItems='financial',ledgerEntries='ledger',auditLogs='audit',clinics='clinic',CLINIC_ID='qa',eq=()=>true,and=()=>true,validateStateTransition=()=>({ok:true}),appendAuditHashChainTx=async()=>{}
+const ctx={},actorEmail='qa',actorUid='qa',adminActor=true,existingMeta=undefined,receipt=undefined,expectedUpdatedAt=undefined,parseLockedFinanceMonths=()=>[],secCfg={},sql=()=>'',hasStaffPermission=()=>true,financialItems='financial',ledgerEntries='ledger',auditLogs='audit',clinics='clinic',CLINIC_ID='qa',eq=()=>true,and=()=>true,validateStateTransition=()=>({ok:true}),appendAuditHashChainTx=async()=>{}
 const due={id:'i1',kind:'installment',patientId:'p1',toothPalmer:'UR 6',title:'قسط',status:'pending',amount:8000000,dueDateKey:'1405-10-07',notes:packFinancialNotesForSql({installmentPlanId:'plan'})}
 const record={...due,kind:'payment',id:'r1',status:'paid',notes:'',collectionRequest:{id:due.id,paidCount:0,amount:due.amount,dueDateKey:due.dueDateKey}}
 const id=record.id, state={row:due,ledger:[],receipts:[]}
