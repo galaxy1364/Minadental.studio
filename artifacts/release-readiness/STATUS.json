@@ -1,0 +1,18 @@
+{
+  "protocol": "MD-FAST-SAFE-RELEASE-V2.0",
+  "repo": "galaxy1364/Minadental.studio",
+  "visibility": "PUBLIC",
+  "mainSha": "90f2574be1654ef660a54b40ec7a2ca1b5148cc0",
+  "auditSha": "6ef60849a9a3e7d40e34db71ece5d0c72c294809",
+  "rcBranch": "rc/md-prod-rc1",
+  "rcBaseSha": "00e0c4e9ed469aeb96d253dad525a6fce564cf31",
+  "divergenceVsMain": { "behind": 0, "ahead": 110 },
+  "prUrl": "https://github.com/galaxy1364/Minadental.studio/pull/5",
+  "version": "1.3.0",
+  "versionCode": 10700,
+  "timezone": "Asia/Tehran",
+  "seed": 14050101,
+  "releaseStatus": "HOLD",
+  "realPatientDataAllowed": false,
+  "rollback": "git revert --no-edit 6ef6084 636eabf 00ea64b 380cc1f"
+}

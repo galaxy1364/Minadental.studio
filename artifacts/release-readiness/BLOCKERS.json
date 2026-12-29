@@ -1,0 +1,56 @@
+{
+  "blockers": [
+    {
+      "id": "MD-GOV-BP-01",
+      "severity": "P0",
+      "owner": "repo-admin",
+      "area": "GitHub main branch protection",
+      "status": "BLOCKED",
+      "evidence": "gh api .../branches/main/protection -> HTTP 404",
+      "action": "Enable required checks (ci-audit, c2a-gate) on main"
+    },
+    {
+      "id": "V10-SEC-ROTATE",
+      "severity": "P0",
+      "owner": "owner",
+      "area": "Supabase live DB password rotation & staging migration",
+      "status": "BLOCKED",
+      "evidence": "Deferred by owner until right before prod",
+      "action": "Rotate password and approve rc03d/rc03e SQL migration on staging/prod"
+    },
+    {
+      "id": "MD-REV-CHATGPT-01",
+      "severity": "P0",
+      "owner": "chatgpt-independent-reviewer",
+      "area": "Independent audit of 6ef6084 / Run 52559340275 / rc/md-prod-rc1",
+      "status": "BLOCKED",
+      "evidence": "Pending ChatGPT C01/B03 review",
+      "action": "Independently review PR #5 diff and raw CI logs"
+    },
+    {
+      "id": "MD-DEV-PHYS-01",
+      "severity": "P1",
+      "owner": "owner",
+      "area": "Physical device install/update/offline/restart (iOS 27, Android, Windows)",
+      "status": "NOT RUN",
+      "evidence": "No physical devices attached to VM",
+      "action": "Verify 1.3.0 / 10700 on real Android + iPhone before R7"
+    },
+    {
+      "id": "MD-B03-002",
+      "severity": "P1",
+      "owner": "chatgpt",
+      "area": "Unlocated external defect reference",
+      "status": "NOT RUN",
+      "evidence": "Not present in repo or PR #5 comments",
+      "action": "Provide specification/patch if still open"
+    }
+  ],
+  "resolved": [
+    { "id": "MD-001..004", "severity": "P0", "fixSha": "295bad1", "status": "PASS_ON_PR" },
+    { "id": "MD-005..007", "severity": "P0", "fixSha": "00ea64b", "status": "PASS_CI_42_OF_42" },
+    { "id": "MD-008", "severity": "P0", "fixSha": "380cc1f", "status": "PASS_WORKFLOW_HARDENED" },
+    { "id": "MD-009", "severity": "P0", "fixSha": "380cc1f", "status": "PASS_795_FILES_0_SECRETS" },
+    { "id": "MD-B02-001", "severity": "P1", "fixSha": "6ef6084", "status": "PASS_CI_42_OF_42" }
+  ]
+}
