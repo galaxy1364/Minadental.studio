@@ -24,6 +24,14 @@ jobs:
           persist-credentials: false
       - name: Build isolated image
         run: docker build -t md-clinic:test .
+      - name: Prepare disposable clinic schema
+        env:
+          PGPASSWORD: disposable_ci
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d md_container_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION pg_trgm'
+          docker run --rm --network host md-clinic:test ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url=postgres://postgres:disposable_ci@127.0.0.1:5432/md_container_test
+          psql -h 127.0.0.1 -U postgres -d md_container_test -v ON_ERROR_STOP=1 -c 'SELECT 1 FROM audit_logs, idempotency_keys, patients, financial_items, tax_invoices, sms_opt_outs, dsar_requests LIMIT 0'
       - name: Verify API readiness and PWA on one origin
         run: |
           set -euo pipefail
@@ -33,3 +41,4 @@ jobs:
           curl -fsS http://127.0.0.1:3000/ -o /tmp/clinic-index.html
           grep -q 'id="root"' /tmp/clinic-index.html
           curl -fsS http://127.0.0.1:3000/version.json | jq -e '.versionCode > 0'
+          if docker logs clinic 2>&1 | grep -E 'hydration unavailable|relation .* does not exist'; then exit 1; fi
