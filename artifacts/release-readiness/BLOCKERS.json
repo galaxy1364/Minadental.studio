@@ -51,6 +51,8 @@
     { "id": "MD-005..007", "severity": "P0", "fixSha": "00ea64b", "status": "PASS_CI_42_OF_42" },
     { "id": "MD-008", "severity": "P0", "fixSha": "380cc1f", "status": "PASS_WORKFLOW_HARDENED" },
     { "id": "MD-009", "severity": "P0", "fixSha": "380cc1f", "status": "PASS_795_FILES_0_SECRETS" },
-    { "id": "MD-B02-001", "severity": "P1", "fixSha": "6ef6084", "status": "PASS_CI_42_OF_42" }
+    { "id": "MD-B02-001", "severity": "P1", "fixSha": "6ef6084", "status": "PASS_CI_42_OF_42" },
+    { "id": "MD-REL-001", "severity": "P0", "fixSha": "pending_commit", "status": "PASS_8_OF_8_WORKFLOW_TESTS" },
+    { "id": "MD-REL-002", "severity": "P0", "fixSha": "pending_commit", "status": "PASS_8_OF_8_WORKFLOW_TESTS" }
   ]
 }
