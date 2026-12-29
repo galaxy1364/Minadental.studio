@@ -7241,8 +7241,21 @@ export interface DailyCashboxZReport {
  * Exact BIGINT server-authoritative Cashbox Z-Report (zero floating-point math).
  * Matches independent PostgreSQL ledger queries to 0 Rials.
  */
+export function reportRial(raw: bigint, unitOverride?: string): bigint {
+  const unit = unitOverride ?? process.env.MD_VERIFIED_STORAGE_UNIT;
+  switch (unit) {
+    case 'TOMAN':
+      return raw * 10n;
+    case 'IRR':
+      return raw;
+    default:
+      throw new Error('UNVERIFIED_STORAGE_UNIT');
+  }
+}
+
 export async function getDailyCashboxZReportSql(dateKey?: string): Promise<DailyCashboxZReport> {
   const cleanDate = dateKey && String(dateKey).trim() ? String(dateKey).trim() : null;
+  reportRial(0n);
 
   const trtRes = await pool.query<{
     cnt: string;
@@ -7305,16 +7318,16 @@ export async function getDailyCashboxZReportSql(dateKey?: string): Promise<Daily
     currency: 'IRR',
     treatmentCount: Number(trt?.cnt || '0'),
     financialItemCount: Number(fin?.cnt || '0'),
-    treatmentsGrossRial: treatmentsGross.toString(),
-    treatmentsDiscountRial: treatmentsDiscount.toString(),
-    treatmentsFinalRial: treatmentsFinal.toString(),
-    financialPaidRial: financialPaid.toString(),
-    financialRefundRial: financialRefund.toString(),
-    financialExpenseRial: financialExpense.toString(),
-    financialPendingRial: financialPending.toString(),
-    financialGuaranteeHeldRial: financialGuaranteeHeld.toString(),
-    cashboxNetCollectedRial: cashboxNetCollected.toString(),
-    patientReceivableRial: patientReceivable.toString(),
+    treatmentsGrossRial: reportRial(treatmentsGross).toString(),
+    treatmentsDiscountRial: reportRial(treatmentsDiscount).toString(),
+    treatmentsFinalRial: reportRial(treatmentsFinal).toString(),
+    financialPaidRial: reportRial(financialPaid).toString(),
+    financialRefundRial: reportRial(financialRefund).toString(),
+    financialExpenseRial: reportRial(financialExpense).toString(),
+    financialPendingRial: reportRial(financialPending).toString(),
+    financialGuaranteeHeldRial: reportRial(financialGuaranteeHeld).toString(),
+    cashboxNetCollectedRial: reportRial(cashboxNetCollected).toString(),
+    patientReceivableRial: reportRial(patientReceivable).toString(),
   };
 }
 
