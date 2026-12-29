@@ -82,10 +82,14 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
 
   const loadAuthoritativeState = useCallback(async () => {
     setLoadingRevision(true);
+    setPlanRevision(null);
+    setExcessConfirmed(false);
     setRevisionError('');
     try {
       const state = await fetchVariablePlanStateApi(planId);
-      setPlanRevision(state.planRevision);
+      if (state.patientId !== patientId || state.planId !== planId) {
+        throw new Error('برنامه اقساط با پرونده بیمار تطابق ندارد.');
+      }
       const mapped: FinancialItem[] = state.installments.map((inst) => ({
         id: inst.id,
         patientId: state.patientId,
@@ -105,6 +109,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
         notes: '',
       }));
       setServerRows(mapped);
+      setPlanRevision(state.planRevision);
       const serverFocused = mapped.find((x) => x.id === focusedInstallment.id);
       const serverRem = serverFocused
         ? Math.max(0, serverFocused.amount - getInstallmentPaidAmount(serverFocused))
@@ -133,7 +138,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
     } finally {
       setLoadingRevision(false);
     }
-  }, [planId, patientName, focusedInstallment]);
+  }, [planId, patientId, patientName, focusedInstallment]);
 
   useEffect(() => {
     void loadAuthoritativeState();
@@ -173,12 +178,16 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
       setErrorMsg('برای ثبت دریافت متغیر اقساط، اتصال اینترنت و تأیید سرور الزامی است.');
       return;
     }
-    if (!planRevision) {
+    if (loadingRevision || revisionError || !planRevision) {
       setErrorMsg('نسخهٔ معتبر برنامه اقساط از سرور دریافت نشده است. لطفاً مجدداً تلاش کنید.');
       return;
     }
     if (!parsedAmount.ok) {
       setErrorMsg(parsedAmount.error || 'لطفاً مبلغ دریافتی معتبر وارد کنید.');
+      return;
+    }
+    if (!preview || (preview.excessCredit > 0 && !excessConfirmed)) {
+      setErrorMsg('ابتدا تخصیص مبلغ و اعتبار مازاد را بررسی و تأیید کنید.');
       return;
     }
     if (!isDateValid) {
@@ -398,6 +407,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
+                        disabled={loadingRevision || submitting}
                         checked={excessConfirmed}
                         onChange={(e) => setExcessConfirmed(e.target.checked)}
                         className="rounded border-amber-600"
@@ -423,6 +433,8 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
                   submitting ||
                   loadingRevision ||
                   !planRevision ||
+                  !preview ||
+                  Boolean(revisionError) ||
                   !parsedAmount.ok ||
                   !isDateValid ||
                   Boolean(preview && preview.excessCredit > 0 && !excessConfirmed)
