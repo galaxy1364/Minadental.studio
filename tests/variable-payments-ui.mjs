@@ -180,7 +180,39 @@ try {
 
     // Enter Persian digits ۵۰۰۰۰۰۰
     const amountInput = modal.locator('#var-pay-amount');
+    // Exercise the form handler independently of the disabled submit button.
+    let collectionPosts = 0;
+    page1.on('request', req => {
+      if (req.method() === 'POST' && req.url().includes('/api/sql/collect-installment-plan')) collectionPosts++;
+    });
+    await amountInput.fill('۵۰۰۰۰۰۰۰');
+    const consent = modal.getByRole('checkbox');
+    await consent.waitFor();
+    assert.equal(await submitBtn.isDisabled(), true);
+    await modal.locator('form').evaluate(form => form.requestSubmit());
+    await modal.getByText('ابتدا تخصیص مبلغ و اعتبار مازاد را بررسی و تأیید کنید.').waitFor();
+    assert.equal(collectionPosts, 0);
+    await consent.check();
+    assert.equal(await submitBtn.isEnabled(), true);
+    await amountInput.fill('۵۱۰۰۰۰۰۰');
+    assert.equal(await consent.isChecked(), false);
+    assert.equal(await submitBtn.isDisabled(), true);
     await amountInput.fill('۵۰۰۰۰۰۰');
+    console.log('Excess payment requires fresh approval and cannot be submitted unchecked');
+
+    // T17: variable collections require connectivity. No silent replay on reconnect.
+    await ctx1.setOffline(true);
+    try {
+      await page1.waitForFunction(() => !navigator.onLine, null, { timeout: 10000 });
+      await submitBtn.click();
+      await modal.getByText(/اتصال اینترنت و تأیید سرور الزامی است/).waitFor();
+      assert.equal(collectionPosts, 0);
+    } finally {
+      await ctx1.setOffline(false);
+    }
+    await page1.waitForFunction(() => navigator.onLine, null, { timeout: 10000 });
+    assert.equal(collectionPosts, 0);
+    console.log('T17 offline variable payment blocked, reconnect requires explicit submit');
 
     // Verify preview shows allocation and remaining 43,000,000
     await modal.getByText('پیش‌نمایش تخصیص پرداخت').waitFor();
@@ -194,6 +226,7 @@ try {
     await submitBtn.dblclick();
     const varPayResp = await varPayRespPromise;
     assert.equal(varPayResp.status(), 200);
+    assert.equal(collectionPosts, 1);
     const varPayJson = await varPayResp.json();
     assert.equal(varPayJson.outstandingAfter, 43_000_000);
     assert.equal(varPayJson.excessCredit, 0);
