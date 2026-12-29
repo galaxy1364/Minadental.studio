@@ -348,4 +348,156 @@ for(const status of [200,403]){
  }
  },{admin:true,deleteStatus:status}));
 }
+test('MD-B02-001-T01 sync getAll failure blocks hydration, counts fault, preserves state, and recovers',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate,settleOrRespond})=>{
+ const local=await evaluate(()=>fixture.createLocalPatient());
+ await page.waitForFunction(id=>fixture.patientName(id)==='Unsynced local name',local.id);
+ await evaluate(id=>fixture.ackFixtureRow(id),local.id);
+ const beforeRows=await evaluate(()=>fixture.queueRows());
+ const beforeIds=await evaluate(()=>fixture.patientIds());
+ await page.evaluate(()=>{
+   globalThis.__mdB02Faults=0;
+   const orig=IDBObjectStore.prototype.getAll;
+   IDBObjectStore.prototype.getAll=function(...args){
+     if(this.name==='sync_outbox'){globalThis.__mdB02Faults++;throw new DOMException('Synthetic sync read failure','InvalidStateError');}
+     return orig.apply(this,args);
+   };
+   globalThis.__restoreMdB02=()=>{IDBObjectStore.prototype.getAll=orig;};
+ });
+ try{
+   await evaluate(()=>fixture.start('legacy-sync-fail','p-legacy-t01'));
+   const result=await settleOrRespond('legacy-sync-fail',0);
+   assert.ok((await evaluate(()=>globalThis.__mdB02Faults))>=1,'expected sync_outbox fault injection to fire');
+   assert.equal(result,null,'unknown legacy storage state must fail closed');
+   assert.equal(pending.length,0,'must not issue dossier network fetch on unknown legacy state');
+   assert.deepEqual(await evaluate(()=>fixture.patientIds()),beforeIds);
+   assert.equal(await evaluate(id=>fixture.patientName(id),local.id),'Unsynced local name');
+   assert.deepEqual(await evaluate(()=>fixture.queueRows()),beforeRows);
+ }finally{
+   await page.evaluate(()=>globalThis.__restoreMdB02?.());
+ }
+ // T14/T15/T17: Once fault is removed, verified empty queue permits legitimate hydration.
+ await evaluate(()=>fixture.start('legacy-recovered-t01','p-legacy-t01'));
+ await wait(1);
+ pending[0].release();
+ assert.deepEqual(await evaluate(()=>fixture.result('legacy-recovered-t01')),counts);
+ await page.waitForFunction(()=>fixture.patientIds().includes('p-legacy-t01'));
+}));
+test('MD-B02-001-T03 actual sync_outbox transaction abort blocks hydration',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond})=>{
+ await page.evaluate(()=>{
+   globalThis.__mdB02AbortFaults=0;
+   const orig=IDBObjectStore.prototype.getAll;
+   IDBObjectStore.prototype.getAll=function(...args){
+     const req=orig.apply(this,args);
+     if(this.name==='sync_outbox'&&globalThis.__mdB02AbortFaults===0){
+       globalThis.__mdB02AbortFaults++;
+       this.transaction.abort();
+     }
+     return req;
+   };
+   globalThis.__restoreMdB02Abort=()=>{IDBObjectStore.prototype.getAll=orig;};
+ });
+ try{
+   await evaluate(()=>fixture.start('legacy-abort-fail','p-legacy-t03'));
+   const result=await settleOrRespond('legacy-abort-fail',0);
+   assert.ok((await evaluate(()=>globalThis.__mdB02AbortFaults))>=1,'expected abort fault to fire');
+   assert.equal(result,null);
+   assert.equal(pending.length,0);
+   assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
+ }finally{
+   await page.evaluate(()=>globalThis.__restoreMdB02Abort?.());
+ }
+}));
+test('MD-B02-001-T04 legacy DB open failure blocks hydration',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond})=>{
+ await page.evaluate(()=>{
+   globalThis.__mdB02OpenFaults=0;
+   const orig=IDBFactory.prototype.open;
+   IDBFactory.prototype.open=function(name,...rest){
+     if(name==='minadental_idb_v3'){
+       globalThis.__mdB02OpenFaults++;
+       throw new DOMException('Synthetic open failure','UnknownError');
+     }
+     return orig.call(this,name,...rest);
+   };
+   globalThis.__restoreMdB02Open=()=>{IDBFactory.prototype.open=orig;};
+ });
+ try{
+   await evaluate(()=>fixture.start('legacy-open-fail','p-legacy-t04'));
+   const result=await settleOrRespond('legacy-open-fail',0);
+   assert.ok((await evaluate(()=>globalThis.__mdB02OpenFaults))>=1,'expected open fault to fire');
+   assert.equal(result,null);
+   assert.equal(pending.length,0);
+   assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
+ }finally{
+   await page.evaluate(()=>globalThis.__restoreMdB02Open?.());
+ }
+}));
+test('MD-B02-001-T05 storage failure after network response blocks dossier commit',{timeout:60000},()=>fixture(async({page,pending,wait,evaluate})=>{
+ await evaluate(()=>fixture.start('post-fetch-fail','p-legacy-t05'));
+ await wait(1);
+ await page.evaluate(()=>{
+   globalThis.__mdB02PostFaults=0;
+   const orig=IDBObjectStore.prototype.getAll;
+   IDBObjectStore.prototype.getAll=function(...args){
+     if(this.name==='sync_outbox'){globalThis.__mdB02PostFaults++;throw new DOMException('Post-fetch read failure','InvalidStateError');}
+     return orig.apply(this,args);
+   };
+   globalThis.__restoreMdB02Post=()=>{IDBObjectStore.prototype.getAll=orig;};
+ });
+ try{
+   pending[0].release();
+   const result=await evaluate(()=>fixture.result('post-fetch-fail'));
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert.ok((await evaluate(()=>globalThis.__mdB02PostFaults))>=1,'expected post-fetch fault to fire');
+   assert.equal(result,null,'post-fetch unknown storage state must reject dossier commit');
+   assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
+ }finally{
+   await page.evaluate(()=>globalThis.__restoreMdB02Post?.());
+ }
+}));
+test('MD-B02-001-T07-T08 pending and blocked queue revisions preserved across storage failure',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond})=>{
+ await evaluate(()=>fixture.queuePatient('p-t07-pending'));
+ await evaluate(async()=>{await fixture.queuePatient('p-t08-blocked','DELETE');await fixture.blockPatient('p-t08-blocked');});
+ const beforeRows=await evaluate(()=>fixture.queueRows());
+ const beforeSnap=await evaluate(()=>fixture.queueSnapshot());
+ assert.equal(beforeSnap.pending,1);
+ assert.equal(beforeSnap.blocked,1);
+ await page.evaluate(()=>{
+   globalThis.__mdB02QFaults=0;
+   const orig=IDBObjectStore.prototype.getAll;
+   IDBObjectStore.prototype.getAll=function(...args){
+     if(this.name==='sync_outbox'){globalThis.__mdB02QFaults++;throw new DOMException('Synthetic queue check failure','InvalidStateError');}
+     return orig.apply(this,args);
+   };
+   globalThis.__restoreMdB02Q=()=>{IDBObjectStore.prototype.getAll=orig;};
+ });
+ try{
+   await evaluate(()=>fixture.start('q-fail','p-t07-pending'));
+   assert.equal(await settleOrRespond('q-fail',0),null);
+   assert.equal(pending.length,0);
+   assert.ok((await evaluate(()=>globalThis.__mdB02QFaults))>=1);
+ }finally{
+   await page.evaluate(()=>globalThis.__restoreMdB02Q?.());
+ }
+ assert.deepEqual(await evaluate(()=>fixture.queueRows()),beforeRows);
+ assert.deepEqual(await evaluate(()=>fixture.queueSnapshot()),beforeSnap);
+}));
+test('MD-B02-001-T09 malformed legacy record blocks hydration without deleting record',{timeout:60000},()=>fixture(async({page,pending,evaluate,settleOrRespond})=>{
+ await evaluate(()=>fixture.queueStatus());
+ await evaluate(async()=>{
+   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open('minadental_idb_v3');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+   try{
+     await new Promise((resolve,reject)=>{
+       const tx=db.transaction('sync_outbox','readwrite');
+       tx.objectStore('sync_outbox').put({id:'malformed-no-owner',corrupt:true});
+       tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+     });
+   }finally{db.close();}
+ });
+ assert.deepEqual(await evaluate(()=>fixture.queueStatus()),{pending:0,blocked:0,unassigned:1});
+ await evaluate(()=>fixture.start('malformed','p-malformed'));
+ assert.equal(await settleOrRespond('malformed',0),null);
+ assert.equal(pending.length,0);
+ assert.deepEqual(await evaluate(()=>fixture.patientIds()),[]);
+ assert.deepEqual(await evaluate(()=>fixture.queueStatus()),{pending:0,blocked:0,unassigned:1});
+}));
 test.after(async()=>{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));});

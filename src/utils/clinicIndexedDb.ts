@@ -1566,23 +1566,51 @@ function assertVaultGrantStillCurrent(grant: VaultGrant): void {
 }
 
 async function readLegacyOutboxUnassignedCount(actor: string): Promise<number> {
+  const db = await openClinicDb();
   try {
-    const db = await openClinicDb();
     const rows = await new Promise<unknown[]>((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readonly');
-      const req = tx.objectStore(OUTBOX_STORE).getAll();
-      tx.oncomplete = () => resolve(req.result || []);
-      tx.onabort = () => reject(tx.error ?? new Error('LEGACY_OUTBOX_READ_ABORTED'));
-      tx.onerror = () => reject(tx.error ?? new Error('LEGACY_OUTBOX_READ_FAILED'));
+      let settled = false;
+      const fail = (err: unknown, fallback: string) => {
+        if (settled) return;
+        settled = true;
+        reject(err instanceof Error || (typeof DOMException !== 'undefined' && err instanceof DOMException) ? err : new Error(fallback));
+      };
+      tx.onabort = () => fail(tx.error, 'LEGACY_OUTBOX_READ_ABORTED');
+      tx.onerror = () => fail(tx.error, 'LEGACY_OUTBOX_READ_FAILED');
+      let req: IDBRequest<unknown[]>;
+      try {
+        req = tx.objectStore(OUTBOX_STORE).getAll();
+      } catch (err) {
+        try {
+          tx.abort();
+        } catch {
+          // ignore abort failure after sync throw
+        }
+        fail(err, 'LEGACY_OUTBOX_READ_FAILED');
+        return;
+      }
+      req.onerror = () => fail(req.error, 'LEGACY_OUTBOX_READ_FAILED');
+      tx.oncomplete = () => {
+        if (settled) return;
+        if (!Array.isArray(req.result)) {
+          settled = true;
+          reject(new Error('LEGACY_OUTBOX_INVALID_RESULT'));
+          return;
+        }
+        settled = true;
+        resolve(req.result);
+      };
     });
     // Legacy plaintext/v3 records without confirmed matching ownerUid block fresh dossier claims
-    // without ever deleting or auto-replaying them.
+    // without ever deleting or auto-replaying them. Malformed non-object rows map to {} so they
+    // are conservatively counted as unresolved legacy recovery records.
     return legacyRecoveryCount(
       rows.map((r) => (r && typeof r === 'object' ? r : {})),
       actor
     );
-  } catch {
-    return 0;
+  } finally {
+    db.close();
   }
 }
 
