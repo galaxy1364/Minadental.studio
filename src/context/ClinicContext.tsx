@@ -3703,7 +3703,11 @@ export const ClinicProvider: React.FC<{
         if (typeof totalCloudPatients === 'number') {
           setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
         }
-        showCommittedNotice(delPatTitle, delPatSummary, 'delete');
+        showCommittedNotice(
+          'بایگانی پرونده بیمار',
+          `${target?.fullName || id} · ${delPatSummary}`,
+          'delete'
+        );
       }
       await lockDeleteNow();
     },
