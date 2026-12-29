@@ -53,14 +53,16 @@ test('no cross-patient matching or ambiguous implant allocation',()=>{
 function fixture() {
   const data=new Map();
   let full=false;
-  const db={transaction(name){
-    if(!data.has(name)) data.set(name,new Map());
-    const rows=data.get(name);
-    const tx={objectStore:()=>({
-      get:k=>request(rows.get(k)), getAll:()=>request([...rows.values()]),
-      put:(v,k)=>{if(full) throw new DOMException('test','QuotaExceededError');rows.set(k??v.id,v)},
-      add:(v,k)=>rows.set(k,v),delete:k=>rows.delete(k)
-    })};
+  const db={transaction(){
+    const tx={objectStore:key=>{
+      if(!data.has(key)) data.set(key,new Map());
+      const rows=data.get(key);
+      return {
+        get:k=>request(rows.get(k)), getAll:()=>request([...rows.values()]),
+        put:(v,k)=>{if(full) throw new DOMException('test','QuotaExceededError');rows.set(k??v.id,v)},
+        add:(v,k)=>rows.set(k,v),delete:k=>rows.delete(k)
+      };
+    }};
     setImmediate(()=>tx.oncomplete?.());
     return tx;
   }};

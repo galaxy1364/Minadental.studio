@@ -2,6 +2,8 @@ name: Clinical integrity QA
 on:
   push:
     branches: ['qa/clinical-integrity-2627885']
+  pull_request:
+    branches: [main, master]
 permissions:
   contents: read
 jobs:
@@ -32,13 +34,13 @@ jobs:
       - run: node --test tests/clinical-integrity.mjs
       - run: python3 tests/clinical-callbacks.py
       - run: node tests/clinical-sqlite.mjs
-      - name: Install without lifecycle scripts
+      - name: Install deterministically without lifecycle scripts
         run: |
-          if test -f package-lock.json; then
-            npm ci --ignore-scripts --no-audit --no-fund
-          else
-            npm install --ignore-scripts --no-audit --no-fund
-          fi
+          set -euo pipefail
+          PRE_LOCK_SHA="$(node scripts/phase0/check-lockfile-integrity.mjs | awk -F= '/^lockfile_sha256=/{print $2}')"
+          test -n "${PRE_LOCK_SHA}"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node scripts/phase0/check-lockfile-integrity.mjs --expected-sha256 "${PRE_LOCK_SHA}"
       - name: V5 registries and compiled PWA
         run: |
           node scripts/v5-quality.mjs

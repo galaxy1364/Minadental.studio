@@ -70,7 +70,7 @@ import assert from 'node:assert/strict'
 import {applyCollection} from './src/domain/collection.ts'
 import {validateFinancialDomainRules} from './src/domain/clinicRules.ts'
 import {packFinancialNotesForSql,unpackFinancialItem} from './src/utils/financialMeta.ts'
-const ctx={},actorEmail='qa',actorUid='qa',adminActor=true,existingMeta=undefined,secCfg={},sql=()=>'',hasStaffPermission=()=>true,financialItems='financial',ledgerEntries='ledger',auditLogs='audit',clinics='clinic',CLINIC_ID='qa',eq=()=>true,and=()=>true,validateStateTransition=()=>({ok:true}),appendAuditHashChainTx=async()=>{}
+const ctx={},actorEmail='qa',actorUid='qa',adminActor=true,existingMeta=undefined,receipt=undefined,expectedUpdatedAt=undefined,secCfg={},sql=()=>'',hasStaffPermission=()=>true,financialItems='financial',ledgerEntries='ledger',auditLogs='audit',clinics='clinic',CLINIC_ID='qa',eq=()=>true,and=()=>true,validateStateTransition=()=>({ok:true}),appendAuditHashChainTx=async()=>{}
 const due={id:'i1',kind:'installment',patientId:'p1',toothPalmer:'UR 6',title:'قسط',status:'pending',amount:8000000,dueDateKey:'1405-10-07',notes:packFinancialNotesForSql({installmentPlanId:'plan'})}
 const record={...due,kind:'payment',id:'r1',status:'paid',notes:'',collectionRequest:{id:due.id,paidCount:0,amount:due.amount,dueDateKey:due.dueDateKey}}
 const id=record.id, state={row:due,ledger:[],receipts:[]}
@@ -78,12 +78,12 @@ async function attempt(failure){
  const copy=structuredClone(state)
  const tx={
  execute:async()=>{},
- select:()=>({from:table=>({where:()=>({for:async()=>[copy.row],limit:async()=>table==='clinic'?[{prefs:'{}'}]:[]})})}),
+ select:()=>({from:table=>({where:()=>({for:async()=>[copy.row],limit:()=>Object.assign(Promise.resolve(table==='clinic'?[{prefs:'{}'}]:[]),{for:async()=>table==='clinic'?[{prefs:'{}'}]:[]})})})}),
  update:()=>({set:patch=>({where:async()=>Object.assign(copy.row,patch)})}),
  insert:table=>({values:data=>{
    if(table===failure)throw Error('reject '+failure)
    if(table==='ledger')copy.ledger.push(...data)
-   if(table==='financial')return {onConflictDoUpdate:async()=>copy.receipts.push(data)}
+   if(table==='financial')return {onConflictDoUpdate:async()=>copy.receipts.push(data),onConflictDoNothing:()=>({returning:async()=>{copy.receipts.push(data);return [{id:data.id}]}})}
  }})
  }
 """
