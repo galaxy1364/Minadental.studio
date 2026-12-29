@@ -139,3 +139,25 @@ jobs:
           ON CONFLICT (id) DO NOTHING;
           SQL
           npm run test:audit
+      - name: Variable installment E2E and separate-DB restore (MD-RC05)
+        if: success() || failure()
+        env:
+          MD_DISPOSABLE_QA: 'yes'
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: '5432'
+          SQL_USER: postgres
+          SQL_PASSWORD: qa_only
+          PGPASSWORD: qa_only
+          SQL_SSL: 'false'
+          DATABASE_URL: ''
+          MINADENTAL_NO_AUTO_START: '1'
+        run: |
+          set -euo pipefail
+          for db in md_qa_varpay md_qa_varpay_restore; do
+            export SQL_DB_NAME="$db"
+            dropdb -h 127.0.0.1 -U postgres --if-exists "$db"
+            createdb -h 127.0.0.1 -U postgres "$db"
+            psql -h 127.0.0.1 -U postgres -d "$db" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
+            ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/$db"
+            node --import tsx tests/variable-payments-e2e.mjs
+          done

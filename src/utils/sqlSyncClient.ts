@@ -480,6 +480,48 @@ export async function upsertSqlEntity(
   return res;
 }
 
+export interface VariableCollectionClientResult {
+  ok: true;
+  replayed: boolean;
+  receiptId: string;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  currencyUnit: 'TOMAN';
+  amount: number;
+  appliedTotal: number;
+  excessCredit: number;
+  outstandingBefore: number;
+  outstandingAfter: number;
+  allPaidAfter: boolean;
+  allocations: Array<{
+    installmentId: string;
+    dueDateKey: string;
+    appliedAmount: number;
+    remainingAfter: number;
+    statusAfter: 'pending' | 'paid';
+  }>;
+  serverTime: string;
+}
+
+export async function collectVariableInstallmentPlanApi(payload: {
+  patientId: string;
+  planId: string;
+  amount: number;
+  currencyUnit: 'TOMAN';
+  paymentMethod: 'cash' | 'pos' | 'card_to_card' | 'transfer';
+  paidDateKey: string;
+  notes?: string;
+  expectedPlanRevision?: string;
+  idempotencyKey: string;
+}): Promise<VariableCollectionClientResult> {
+  return sqlFetch<VariableCollectionClientResult>('/api/sql/collect-installment-plan', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': payload.idempotencyKey },
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchRemindersSummarySqlApi(): Promise<{
   totalActive: number;
   overdueCount: number;

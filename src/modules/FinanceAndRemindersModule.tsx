@@ -1,6 +1,7 @@
 import { installmentStep } from '../domain/collection';
 import { resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
 import { DirectFlow } from './DirectFlow';
+import { VariableInstallmentModal } from '../components/VariableInstallmentModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import {
@@ -258,6 +259,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     isAdminUser,
     defaultDoctorNameForStaff,
     requestTwoStepConfirmation,
+    syncNow,
   } = useClinic();
 
   const isDoctorRole = activeStaff.role === 'doctor';
@@ -399,6 +401,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
   // Spendable Check Endorse (خرج کردن چک) Sheet + Installment Plan Expand State
   const [endorsingCheck, setEndorsingCheck] = useState<FinancialItem | null>(null);
+  const [variablePayTarget, setVariablePayTarget] = useState<{
+    planId: string;
+    patientId: string;
+    patientName: string;
+    focusedInstallment: FinancialItem;
+    planInstallments: FinancialItem[];
+  } | null>(null);
   const [endorseRecipient, setEndorseRecipient] = useState('');
   const [endorseLabOrderId, setEndorseLabOrderId] = useState<string>('');
   const [expandedPlans, setExpandedPlans] = useState<Record<string, boolean>>({});
@@ -3225,6 +3234,29 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                               </span>
                             </button>
                           )}
+                          {canManageFinance && nextInst && grp.isPlanGroup && nextInst.installmentPlanId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                const planId = nextInst.installmentPlanId!;
+                                setVariablePayTarget({
+                                  planId,
+                                  patientId: nextInst.patientId,
+                                  patientName: nextInst.patientName,
+                                  focusedInstallment: nextInst,
+                                  planInstallments: financials.filter(
+                                    (x) =>
+                                      x.kind === 'installment' &&
+                                      x.installmentPlanId === planId
+                                  ),
+                                });
+                              }}
+                              className="min-h-[38px] px-3 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-xs font-black flex items-center justify-center gap-1.5 transition"
+                            >
+                              <span>دریافت مبلغ دلخواه</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openFinancialReceipt(nextInst ?? f)}
@@ -5852,6 +5884,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         onSaved={(msg) => setFeedback(msg)}
         stackLevel={1}
       />
+      {variablePayTarget && (
+        <VariableInstallmentModal
+          planId={variablePayTarget.planId}
+          patientId={variablePayTarget.patientId}
+          patientName={variablePayTarget.patientName}
+          focusedInstallment={variablePayTarget.focusedInstallment}
+          planInstallments={variablePayTarget.planInstallments}
+          onClose={() => setVariablePayTarget(null)}
+          onCommitted={async (res) => {
+            setFeedback(`دریافت متغیر با رسید ${res.receiptId} ثبت شد.`);
+            await syncNow();
+          }}
+        />
+      )}
     </ModulePageShell>
   );
 };

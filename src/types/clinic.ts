@@ -1001,6 +1001,14 @@ export type SayadiCheckStatus =
   | 'bounced'
   | 'replaced';
 
+export interface InstallmentAllocationEntry {
+  installmentId: string;
+  dueDateKey: string;
+  appliedAmount: number;
+  remainingAfter: number;
+  statusAfter: 'pending' | 'paid';
+}
+
 export interface FinancialItem {
   id: string;
   patientId: string;
@@ -1042,6 +1050,11 @@ export interface FinancialItem {
   receiptForInstallmentId?: string;
   installmentAmountEach?: number;
   installmentPlanId?: string;
+  installmentAllocatedAmount?: number;
+  planId?: string;
+  planAllocations?: InstallmentAllocationEntry[];
+  excessCreditAmount?: number;
+  currencyUnit?: 'TOMAN';
   expenseCategory?: ClinicExpenseCategory;
   isRecurringExpense?: boolean;
   recurringDay?: number;

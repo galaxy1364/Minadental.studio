@@ -36,6 +36,11 @@ interface FinancialPackedMeta {
   receiptForInstallmentId?: string;
   installmentAmountEach?: number;
   installmentPlanId?: string;
+  installmentAllocatedAmount?: number;
+  planId?: string;
+  planAllocations?: FinancialItem['planAllocations'];
+  excessCreditAmount?: number;
+  currencyUnit?: FinancialItem['currencyUnit'];
   expenseCategory?: ClinicExpenseCategory;
   isRecurringExpense?: boolean;
   recurringDay?: number;
@@ -98,6 +103,17 @@ export function packFinancialNotesForSql(f: Partial<FinancialItem>): string {
   if (f.lastInstallmentReceiptId) meta.lastInstallmentReceiptId = f.lastInstallmentReceiptId;
   if (f.receiptForInstallmentId) meta.receiptForInstallmentId = f.receiptForInstallmentId;
   if (f.installmentPlanId) meta.installmentPlanId = f.installmentPlanId;
+  if (typeof f.installmentAllocatedAmount === 'number' && f.installmentAllocatedAmount >= 0) {
+    meta.installmentAllocatedAmount = f.installmentAllocatedAmount;
+  }
+  if (f.planId) meta.planId = f.planId;
+  if (Array.isArray(f.planAllocations) && f.planAllocations.length > 0) {
+    meta.planAllocations = f.planAllocations;
+  }
+  if (typeof f.excessCreditAmount === 'number' && f.excessCreditAmount > 0) {
+    meta.excessCreditAmount = f.excessCreditAmount;
+  }
+  if (f.currencyUnit) meta.currencyUnit = f.currencyUnit;
   if (f.expenseCategory) meta.expenseCategory = f.expenseCategory;
   if (f.isRecurringExpense) meta.isRecurringExpense = true;
   if (typeof f.recurringDay === 'number') meta.recurringDay = f.recurringDay;
@@ -173,6 +189,11 @@ export function unpackFinancialItem<T extends Partial<FinancialItem> & { notes?:
     lastInstallmentReceiptId: row.lastInstallmentReceiptId ?? parsed.lastInstallmentReceiptId,
     receiptForInstallmentId: row.receiptForInstallmentId ?? parsed.receiptForInstallmentId,
     installmentPlanId: row.installmentPlanId ?? parsed.installmentPlanId,
+    installmentAllocatedAmount: row.installmentAllocatedAmount ?? parsed.installmentAllocatedAmount,
+    planId: row.planId ?? parsed.planId,
+    planAllocations: row.planAllocations ?? parsed.planAllocations,
+    excessCreditAmount: row.excessCreditAmount ?? parsed.excessCreditAmount,
+    currencyUnit: row.currencyUnit ?? parsed.currencyUnit,
     expenseCategory: row.expenseCategory ?? parsed.expenseCategory,
     isRecurringExpense: row.isRecurringExpense ?? parsed.isRecurringExpense,
     recurringDay: row.recurringDay ?? parsed.recurringDay,

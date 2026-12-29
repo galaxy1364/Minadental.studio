@@ -1,4 +1,11 @@
 import { applyCollection, type CollectionRequest } from '../domain/collection.ts';
+import {
+  computeVariablePlanAllocation,
+  sortPlanInstallments,
+  toPersistedAllocations,
+  validateVariableCollectionRequest,
+  type VariableCollectionRequest,
+} from '../domain/variableCollection.ts';
 import crypto from 'crypto';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db, pool } from './index.ts';
@@ -9579,6 +9586,373 @@ export async function recordSentReminderIdsSql(params: {
     });
 
     return nextLog;
+  });
+}
+
+function computePlanRevisionHash(
+  planId: string,
+  rows: readonly { id: string; status: string; notes: string; updatedAt: Date }[]
+): string {
+  const canonical = rows
+    .map((r) => `${r.id}|${r.status}|${r.updatedAt.toISOString()}|${crypto.createHash('sha256').update(r.notes || '').digest('hex').slice(0, 12)}`)
+    .sort()
+    .join(';');
+  return crypto.createHash('sha256').update(`${planId}::${canonical}`).digest('hex').slice(0, 24);
+}
+
+export interface VariableCollectionSqlResult {
+  ok: true;
+  replayed: boolean;
+  receiptId: string;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  currencyUnit: 'TOMAN';
+  amount: number;
+  appliedTotal: number;
+  excessCredit: number;
+  outstandingBefore: number;
+  outstandingAfter: number;
+  allPaidAfter: boolean;
+  allocations: Array<{
+    installmentId: string;
+    dueDateKey: string;
+    appliedAmount: number;
+    remainingAfter: number;
+    statusAfter: 'pending' | 'paid';
+  }>;
+  serverTime: string;
+}
+
+/**
+ * Authoritative atomic variable installment plan collection (MD-RC05).
+ * Preserves legacy exact-match applyCollection() for single-row operations.
+ */
+export async function collectVariableInstallmentPlanSql(params: {
+  request: Partial<VariableCollectionRequest>;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<VariableCollectionSqlResult> {
+  const { actorUid, actorEmail, ctx } = params;
+  if (!hasStaffPermission(ctx, 'finance_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  const req = validateVariableCollectionRequest(params.request);
+  if (req.clinicId && req.clinicId !== CLINIC_ID) {
+    throw new Error('FORBIDDEN_CROSS_TENANT_TAMPERING');
+  }
+
+  const scopeKey = `varplan:${CLINIC_ID}:${req.idempotencyKey}`;
+  const requestDigest = crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify({
+        clinicId: CLINIC_ID,
+        patientId: req.patientId,
+        planId: req.planId,
+        amount: req.amount,
+        currencyUnit: req.currencyUnit,
+        paymentMethod: req.paymentMethod,
+        paidDateKey: req.paidDateKey,
+      })
+    )
+    .digest('hex');
+
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:plan:${CLINIC_ID}:${req.planId}`}))`
+    );
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${scopeKey}))`
+    );
+
+    const existingIdem = await tx
+      .select()
+      .from(idempotencyKeys)
+      .where(and(eq(idempotencyKeys.scopeKey, scopeKey), gt(idempotencyKeys.expiresAt, new Date())))
+      .limit(1);
+    if (existingIdem[0]) {
+      const stored = JSON.parse(existingIdem[0].responseJson || '{}') as {
+        _digest?: string;
+        result?: VariableCollectionSqlResult;
+      };
+      if (stored._digest && stored._digest !== requestDigest) {
+        throw new Error('IDEMPOTENCY_PAYLOAD_MISMATCH:شناسه یکتای عملیات با اطلاعات متفاوت قبلاً استفاده شده است.');
+      }
+      if (stored.result && stored.result.ok) {
+        return { ...stored.result, replayed: true };
+      }
+    }
+
+    const [clinicRow] = await tx
+      .select({ prefs: clinics.reminderPrefsJson })
+      .from(clinics)
+      .where(eq(clinics.clinicId, CLINIC_ID))
+      .limit(1);
+    const lockedMonths: unknown = (() => {
+      try {
+        return JSON.parse(clinicRow?.prefs || '{}')?.lockedFinanceMonths ?? [];
+      } catch {
+        return [];
+      }
+    })();
+    if (Array.isArray(lockedMonths) && lockedMonths.includes(req.paidDateKey.slice(0, 7))) {
+      throw new Error('INVALID_FINANCIAL_DATA:دورهٔ مالی قفل است.');
+    }
+
+    const allInstRows = await tx
+      .select()
+      .from(financialItems)
+      .where(
+        and(
+          eq(financialItems.clinicId, CLINIC_ID),
+          eq(financialItems.kind, 'installment'),
+          isNull(financialItems.archivedAt)
+        )
+      )
+      .for('update');
+
+    const planRows = allInstRows
+      .map((row) => ({
+        row,
+        item: unpackFinancialItem(row as unknown as FinancialItem),
+      }))
+      .filter(({ item }) => item.installmentPlanId === req.planId);
+
+    if (!planRows.length) {
+      throw new Error('INVALID_PLAN:برنامه اقساط معتبر یافت نشد.');
+    }
+
+    if (planRows.some(({ row }) => row.patientId !== req.patientId)) {
+      throw new Error('CONFLICT_PATIENT_MISMATCH:برنامه اقساط متعلق به این بیمار نیست.');
+    }
+
+    const orderedPlanRows = sortPlanInstallments(
+      planRows.map(({ row, item }) => ({ ...item, id: row.id, _dbRow: row }))
+    );
+
+    const currentRevision = computePlanRevisionHash(
+      req.planId,
+      orderedPlanRows.map((x) => x._dbRow)
+    );
+    if (req.expectedPlanRevision && req.expectedPlanRevision !== currentRevision) {
+      throw new Error(`CONFLICT_STALE_PLAN_REVISION:${currentRevision}`);
+    }
+
+    const allocation = computeVariablePlanAllocation(orderedPlanRows, req.amount);
+    const persistedAllocations = toPersistedAllocations(allocation.allocations);
+    const now = new Date();
+    const receiptId = req.receiptId || `varpay-${crypto.randomUUID()}`;
+    const firstRow = orderedPlanRows[0];
+
+    const methodLabels: Record<string, string> = {
+      cash: 'نقدی',
+      pos: 'کارت‌خوان (POS)',
+      card_to_card: 'کارت به کارت',
+      transfer: 'انتقال بانکی',
+    };
+    const defaultNote = `دریافت متغیر برنامه اقساط (${methodLabels[req.paymentMethod] || req.paymentMethod})`;
+    const receiptItem: FinancialItem = {
+      id: receiptId,
+      patientId: req.patientId,
+      patientName: firstRow.patientName || '',
+      doctorName: firstRow.doctorName || '',
+      toothPalmer: firstRow.toothPalmer || '',
+      kind: 'payment',
+      title: `دریافت متغیر اقساط (${req.planId})`,
+      amount: req.amount,
+      issueDateKey: req.paidDateKey,
+      dueDateKey: req.paidDateKey,
+      status: 'paid',
+      paymentMethod: req.paymentMethod === 'card_to_card' ? 'card' : req.paymentMethod,
+      bankName: '',
+      checkNumber: '',
+      reminderDaysBefore: 0,
+      planId: req.planId,
+      planAllocations: persistedAllocations,
+      excessCreditAmount: allocation.excessCredit > 0 ? allocation.excessCredit : undefined,
+      currencyUnit: 'TOMAN',
+      notes: req.notes ? `${req.notes} | ${defaultNote}` : defaultNote,
+    };
+
+    const receiptInsert = await tx
+      .insert(financialItems)
+      .values({
+        id: receiptId,
+        clinicId: CLINIC_ID,
+        patientId: receiptItem.patientId,
+        patientName: receiptItem.patientName,
+        doctorName: receiptItem.doctorName,
+        toothPalmer: receiptItem.toothPalmer,
+        kind: 'payment',
+        title: receiptItem.title,
+        amount: req.amount,
+        dueDateKey: req.paidDateKey,
+        status: 'paid',
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: packFinancialNotesForSql(receiptItem),
+        updatedAt: now,
+      })
+      .onConflictDoNothing({ target: financialItems.id })
+      .returning({ id: financialItems.id });
+
+    if (receiptInsert.length !== 1) {
+      throw new Error('CONFLICT_RECEIPT_ID:شناسه رسید قبلاً ثبت شده است.');
+    }
+
+    const updatedRowsForHash: Array<{ id: string; status: string; notes: string; updatedAt: Date }> = [];
+    const allocById = new Map(allocation.allocations.map((a) => [a.installmentId, a]));
+
+    for (const entry of orderedPlanRows) {
+      const alloc = allocById.get(entry.id);
+      if (alloc && alloc.appliedAmount > 0) {
+        const nextAllocated = alloc.previouslyPaid + alloc.appliedAmount;
+        const nextItem: FinancialItem = {
+          ...entry,
+          installmentAllocatedAmount: nextAllocated,
+          status: alloc.statusAfter,
+          lastInstallmentReceiptId: receiptId,
+        };
+        const packedNotes = packFinancialNotesForSql(nextItem);
+        const bumpedAt = new Date(Math.max(now.getTime(), entry._dbRow.updatedAt.getTime() + 1));
+        await tx
+          .update(financialItems)
+          .set({
+            status: alloc.statusAfter,
+            notes: packedNotes,
+            updatedAt: bumpedAt,
+          })
+          .where(and(eq(financialItems.id, entry.id), eq(financialItems.clinicId, CLINIC_ID)));
+        updatedRowsForHash.push({
+          id: entry.id,
+          status: alloc.statusAfter,
+          notes: packedNotes,
+          updatedAt: bumpedAt,
+        });
+      } else {
+        updatedRowsForHash.push({
+          id: entry.id,
+          status: entry._dbRow.status,
+          notes: entry._dbRow.notes,
+          updatedAt: entry._dbRow.updatedAt,
+        });
+      }
+    }
+
+    const txId = `varplan:${receiptId}:${crypto.randomBytes(4).toString('hex')}`;
+    const ledgerRows: Array<typeof ledgerEntries.$inferInsert> = [
+      {
+        clinicId: CLINIC_ID,
+        transactionId: txId,
+        patientId: req.patientId,
+        financialItemId: receiptId,
+        accountCode: '1010',
+        entryType: 'debit',
+        debitRial: BigInt(req.amount),
+        creditRial: 0n,
+        description: receiptItem.title,
+        actorUid,
+      },
+    ];
+    if (allocation.appliedTotal > 0) {
+      ledgerRows.push({
+        clinicId: CLINIC_ID,
+        transactionId: txId,
+        patientId: req.patientId,
+        financialItemId: receiptId,
+        accountCode: '1200',
+        entryType: 'credit',
+        debitRial: 0n,
+        creditRial: BigInt(allocation.appliedTotal),
+        description: receiptItem.title,
+        actorUid,
+      });
+    }
+    if (allocation.excessCredit > 0) {
+      ledgerRows.push({
+        clinicId: CLINIC_ID,
+        transactionId: txId,
+        patientId: req.patientId,
+        financialItemId: receiptId,
+        accountCode: '2100',
+        entryType: 'credit',
+        debitRial: 0n,
+        creditRial: BigInt(allocation.excessCredit),
+        description: `بستانکاری/اعتبار مازاد برنامه ${req.planId}`,
+        actorUid,
+      });
+    }
+    await tx.insert(ledgerEntries).values(ledgerRows);
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid,
+      actorEmail,
+      action: 'VARIABLE_INSTALLMENT_COLLECTION',
+      entityType: 'financial',
+      entityId: receiptId,
+    });
+    await appendAuditHashChainTx(tx, {
+      actorUid,
+      actorEmail,
+      action: 'VARIABLE_INSTALLMENT_COLLECTION',
+      entityType: 'financial',
+      entityId: receiptId,
+      payload: {
+        planId: req.planId,
+        patientId: req.patientId,
+        amount: req.amount,
+        appliedTotal: allocation.appliedTotal,
+        excessCredit: allocation.excessCredit,
+        currencyUnit: 'TOMAN',
+        allocations: persistedAllocations,
+      },
+    });
+
+    const nextRevision = computePlanRevisionHash(req.planId, updatedRowsForHash);
+    const result: VariableCollectionSqlResult = {
+      ok: true,
+      replayed: false,
+      receiptId,
+      planId: req.planId,
+      patientId: req.patientId,
+      planRevision: nextRevision,
+      currencyUnit: 'TOMAN',
+      amount: req.amount,
+      appliedTotal: allocation.appliedTotal,
+      excessCredit: allocation.excessCredit,
+      outstandingBefore: allocation.outstandingBefore,
+      outstandingAfter: allocation.outstandingAfter,
+      allPaidAfter: allocation.allPaidAfter,
+      allocations: persistedAllocations,
+      serverTime: now.toISOString(),
+    };
+
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await tx
+      .insert(idempotencyKeys)
+      .values({
+        scopeKey,
+        clinicId: CLINIC_ID,
+        actorUid,
+        entityType: 'financial_plan',
+        statusCode: 200,
+        responseJson: JSON.stringify({ _digest: requestDigest, result }),
+        expiresAt,
+      })
+      .onConflictDoUpdate({
+        target: idempotencyKeys.scopeKey,
+        set: {
+          statusCode: 200,
+          responseJson: JSON.stringify({ _digest: requestDigest, result }),
+          expiresAt,
+        },
+      });
+
+    return result;
   });
 }
 

@@ -79,6 +79,7 @@ import {
   appendPatientRxHistorySql,
   checkDatabaseReadinessSql,
   CLINIC_ID,
+  collectVariableInstallmentPlanSql,
   type ClinicEntityType,
   correctOrCancelTaxInvoiceSql,
   createConsentRequestSql,
@@ -1685,6 +1686,79 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/sql/collect-installment-plan', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    if (
+      typeof body.clinicId === 'string' &&
+      body.clinicId.trim() !== '' &&
+      body.clinicId.trim() !== CLINIC_ID
+    ) {
+      res.status(403).json({
+        code: 'FORBIDDEN_CROSS_TENANT_TAMPERING',
+        error: 'دسترسی به شناسه کلینیک غیرمجاز است.',
+      });
+      return;
+    }
+
+    const rawIdem = readIdempotencyHeader(req) ?? (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined);
+    const idemKey = normalizeIdempotencyKey(rawIdem);
+    if (!idemKey) {
+      res.status(400).json({
+        code: 'INVALID_IDEMPOTENCY_KEY',
+        error: 'شناسه یکتای عملیات پرداخت الزامی است.',
+      });
+      return;
+    }
+
+    try {
+      const result = await collectVariableInstallmentPlanSql({
+        request: {
+          clinicId: typeof body.clinicId === 'string' ? body.clinicId : undefined,
+          patientId: typeof body.patientId === 'string' ? body.patientId : '',
+          planId: typeof body.planId === 'string' ? body.planId : '',
+          amount: body.amount as number,
+          currencyUnit: body.currencyUnit as 'TOMAN',
+          paymentMethod: body.paymentMethod as 'cash' | 'pos' | 'card_to_card' | 'transfer',
+          paidDateKey: typeof body.paidDateKey === 'string' ? body.paidDateKey : '',
+          notes: typeof body.notes === 'string' ? body.notes : '',
+          receiptId: typeof body.receiptId === 'string' ? body.receiptId : undefined,
+          expectedPlanRevision:
+            typeof body.expectedPlanRevision === 'string' ? body.expectedPlanRevision : undefined,
+          idempotencyKey: idemKey,
+        },
+        actorUid: req.user.uid,
+        actorEmail: req.user.email,
+        ctx,
+      });
+      if (result.replayed) {
+        res.setHeader('X-Idempotent-Replayed', 'true');
+        recordIdempotentReplayMetric();
+      }
+      res.status(200).json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ code: msg.split(':')[0], error: 'دسترسی برای ثبت دریافت مالی مجاز نیست.' });
+        return;
+      }
+      if (
+        msg.startsWith('CONFLICT_') ||
+        msg.startsWith('IDEMPOTENCY_PAYLOAD_MISMATCH')
+      ) {
+        res.status(409).json({ code: msg.split(':')[0], error: msg.includes(':') ? msg.slice(msg.indexOf(':') + 1) : msg });
+        return;
+      }
+      if (msg.startsWith('INVALID_')) {
+        res.status(400).json({ code: msg.split(':')[0], error: msg.includes(':') ? msg.slice(msg.indexOf(':') + 1) : msg });
+        return;
+      }
+      res.status(500).json({ code: 'VARIABLE_COLLECTION_FAILED', error: 'ثبت دریافت متغیر اقساط با خطا مواجه شد.' });
     }
   });
 
