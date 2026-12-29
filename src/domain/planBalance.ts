@@ -1,3 +1,4 @@
+import { isValidJalaliKey } from '../utils/jalali.ts';
 import type { FinancialItem } from '../types/clinic';
 
 // Supply the full current clinic dataset, never a single page or a date filter.
@@ -12,7 +13,12 @@ export function planBalance(all: readonly FinancialItem[], patient: string, plan
     ids.add(x.id);
     if (!Number.isSafeInteger(x.amount) || x.amount <= 0) throw Error('INVALID_AMOUNT');
     if (x.kind === 'installment' && x.status === 'pending' && !x.installmentPaidCount && !x.sayadiStatus) {
-      if (!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(x.dueDateKey || '')) throw Error('BAD_DATE');
+      if (
+        !isValidJalaliKey(x.dueDateKey) ||
+        !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(x.dueDateKey || '')
+      ) {
+        throw Error('BAD_DATE');
+      }
       rows.push(x);
     } else if (x.kind === 'payment' && (!x.subType || x.subType === 'standard')) {
       if (x.status === 'paid') credit += BigInt(x.amount);

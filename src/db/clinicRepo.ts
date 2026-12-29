@@ -7247,7 +7247,10 @@ export function reportRial(raw: bigint, unitOverride?: string): bigint {
 }
 
 export async function getDailyCashboxZReportSql(dateKey?: string): Promise<DailyCashboxZReport> {
-  const cleanDate = dateKey && String(dateKey).trim() ? String(dateKey).trim() : null;
+  const cleanDate = dateKey == null ? null : toAsciiDigits(String(dateKey).trim());
+  if (cleanDate !== null && !isValidJalaliKey(cleanDate)) {
+    throw new Error('INVALID_REPORT_DATE');
+  }
   reportRial(0n);
 
   const trtRes = await pool.query<{
@@ -7708,6 +7711,7 @@ export interface PatientBalanceReconciliationRow {
 }
 
 export interface FullClinicReconciliationDto {
+  reconciliationScope: 'ALL_TIME' | 'DAILY_NOT_COMPARED';
   dateKey: string | null;
   zReport: DailyCashboxZReport;
   ledger: {
@@ -7718,8 +7722,8 @@ export interface FullClinicReconciliationDto {
     receivable1200Rial: string;
     revenue4010Rial: string;
     expense5010Rial: string;
-    cashboxDiffRial: string;
-    receivableDiffRial: string;
+    cashboxDiffRial: string | null;
+    receivableDiffRial: string | null;
   };
   patients: PatientBalanceReconciliationRow[];
   maxAbsPatientDiffRial: string;
@@ -7750,16 +7754,19 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
   );
 
   const lRow = ledgerAggRes.rows[0];
-  const totalDebit = BigInt(lRow?.debit_sum || '0');
-  const totalCredit = BigInt(lRow?.credit_sum || '0');
-  const cash1010 = BigInt(lRow?.cash_1010 || '0');
-  const ar1200 = BigInt(lRow?.ar_1200 || '0');
-  const rev4010 = BigInt(lRow?.rev_4010 || '0');
-  const exp5010 = BigInt(lRow?.exp_5010 || '0');
+  const totalDebit = reportRial(BigInt(lRow?.debit_sum || '0'));
+  const totalCredit = reportRial(BigInt(lRow?.credit_sum || '0'));
+  const cash1010 = reportRial(BigInt(lRow?.cash_1010 || '0'));
+  const ar1200 = reportRial(BigInt(lRow?.ar_1200 || '0'));
+  const rev4010 = reportRial(BigInt(lRow?.rev_4010 || '0'));
+  const exp5010 = reportRial(BigInt(lRow?.exp_5010 || '0'));
 
-  // If dateKey is omitted, compare clinic-wide Z-report directly against ledger accounts 1010 & 1200
-  const cashboxDiff = dateKey ? 0n : BigInt(zReport.cashboxNetCollectedRial) - cash1010;
-  const receivableDiff = dateKey ? 0n : BigInt(zReport.patientReceivableRial) - ar1200;
+  // If dateKey is omitted, compare clinic-wide Z-report directly against ledger accounts 1010 & 1200.
+  // For daily scope, never fabricate a verified zero diff against all-time ledger totals (MD-RC03-05).
+  const cashboxDiff =
+    zReport.dateKey !== null ? null : BigInt(zReport.cashboxNetCollectedRial) - cash1010;
+  const receivableDiff =
+    zReport.dateKey !== null ? null : BigInt(zReport.patientReceivableRial) - ar1200;
 
   const perPatRes = await pool.query<{
     patient_id: string;
@@ -7800,11 +7807,11 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
 
   let maxAbsPatDiff = 0n;
   const patientRows: PatientBalanceReconciliationRow[] = perPatRes.rows.map((r) => {
-    const trtFinal = BigInt(r.trt_final || '0');
-    const paid = BigInt(r.fin_paid || '0');
-    const refund = BigInt(r.fin_refund || '0');
+    const trtFinal = reportRial(BigInt(r.trt_final || '0'));
+    const paid = reportRial(BigInt(r.fin_paid || '0'));
+    const refund = reportRial(BigInt(r.fin_refund || '0'));
     const computed = trtFinal - paid + refund;
-    const ledgerAr = BigInt(r.ledger_ar || '0');
+    const ledgerAr = reportRial(BigInt(r.ledger_ar || '0'));
     const diff = computed - ledgerAr;
     const abs = diff < 0n ? -diff : diff;
     if (abs > maxAbsPatDiff) maxAbsPatDiff = abs;
@@ -7828,6 +7835,7 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
     maxAbsPatDiff === 0n;
 
   return {
+    reconciliationScope: zReport.dateKey === null ? 'ALL_TIME' : 'DAILY_NOT_COMPARED',
     dateKey: zReport.dateKey,
     zReport,
     ledger: {
@@ -7838,8 +7846,8 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
       receivable1200Rial: ar1200.toString(),
       revenue4010Rial: rev4010.toString(),
       expense5010Rial: exp5010.toString(),
-      cashboxDiffRial: cashboxDiff.toString(),
-      receivableDiffRial: receivableDiff.toString(),
+      cashboxDiffRial: cashboxDiff?.toString() ?? null,
+      receivableDiffRial: receivableDiff?.toString() ?? null,
     },
     patients: patientRows,
     maxAbsPatientDiffRial: maxAbsPatDiff.toString(),
