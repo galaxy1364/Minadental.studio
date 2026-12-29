@@ -181,3 +181,26 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d md_qa_mixed -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
           ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_mixed"
           node --import tsx tests/variable-payments-mixed.mjs
+      - name: Variable installment real UI E2E (Chromium and WebKit)
+        if: success() || failure()
+        env:
+          MD_DISPOSABLE_QA: 'yes'
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: '5432'
+          SQL_USER: postgres
+          SQL_PASSWORD: qa_only
+          PGPASSWORD: qa_only
+          SQL_DB_NAME: md_qa_varpay_ui
+          SQL_SSL: 'false'
+          DATABASE_URL: ''
+          MINADENTAL_NO_AUTO_START: '1'
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/playwright install chromium webkit
+          for browser in chromium webkit; do
+            dropdb -h 127.0.0.1 -U postgres --if-exists md_qa_varpay_ui
+            createdb -h 127.0.0.1 -U postgres md_qa_varpay_ui
+            psql -h 127.0.0.1 -U postgres -d md_qa_varpay_ui -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
+            ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_varpay_ui"
+            MD_UI_BROWSER="$browser" node --import tsx tests/variable-payments-ui.mjs
+          done

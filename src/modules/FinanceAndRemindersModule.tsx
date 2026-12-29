@@ -1006,7 +1006,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     return {
       count: pendingItems.length,
       overdueCount,
-      remaining: pendingItems.reduce((s, f) => s + f.amount, 0),
+      remaining: pendingItems.reduce(
+        (s, f) => s + (targetKind === 'installment' ? getInstallmentRemainingAmount(f) : f.amount),
+        0
+      ),
     };
   }, [financials, activeChip, today]);
 
