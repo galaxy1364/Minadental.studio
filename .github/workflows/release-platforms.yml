@@ -38,6 +38,7 @@ jobs:
 
       - name: Phase 0 Anti-Cheat Gates (Banned Patterns, Test Count & Threshold Ratchet, TZ/Seed)
         run: |
+          set -euo pipefail
           mkdir -p ci-evidence
           npx tsx scripts/phase0/check-banned-test-patterns.ts | tee ci-evidence/t-env-002.log
           npx tsx scripts/phase0/check-test-count-ratchet.ts | tee ci-evidence/t-env-003.log
@@ -46,17 +47,16 @@ jobs:
 
       - name: Phase 0 Secret Scanning Gate (gitleaks)
         uses: gitleaks/gitleaks-action@v2
-        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Firestore security rules lint
-        continue-on-error: true
         run: npm run lint:rules
 
       - name: Domain Rules, FSM, Fuzz & Cryptographic Audit Chain Tests
-        continue-on-error: true
-        run: npm run test:audit | tee ci-evidence/domain-audit.log
+        run: |
+          set -euo pipefail
+          npm run test:audit | tee ci-evidence/domain-audit.log
 
       - name: Sign & Anchor CI Evidence Logs (SHA-256)
         run: |
@@ -73,9 +73,28 @@ jobs:
           path: ci-evidence/
           if-no-files-found: error
 
+  c2a-gate:
+    uses: ./.github/workflows/qa-017b-c07-c2a-mounted.yml
+
   build-sign-and-verify:
+    needs: [ci-audit, c2a-gate]
+    if: ${{ success() && needs.ci-audit.result == 'success' && needs.c2a-gate.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Verify mandatory upstream gates passed (fail-closed)
+        env:
+          CI_AUDIT_RESULT: ${{ needs.ci-audit.result }}
+          C2A_GATE_RESULT: ${{ needs.c2a-gate.result }}
+        run: |
+          set -euo pipefail
+          echo "release_sha=${GITHUB_SHA}"
+          echo "ci-audit=${CI_AUDIT_RESULT}"
+          echo "c2a-gate=${C2A_GATE_RESULT}"
+          if [ "${CI_AUDIT_RESULT}" != "success" ] || [ "${C2A_GATE_RESULT}" != "success" ]; then
+            echo "ERROR: Release blocked — mandatory upstream gate did not succeed." >&2
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:

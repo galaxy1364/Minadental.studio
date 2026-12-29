@@ -534,17 +534,14 @@ async function main() {
     assert.equal(normalizeIdempotencyKey('bad key with spaces; DROP TABLE'), null);
   });
 
-  await test('MD-TC-SEC-02', 'Static scan confirms zero hardcoded private API keys in src/ and server.ts', () => {
-    const secretRegex = /(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|-----BEGIN PRIVATE KEY-----)/;
-    const scanFiles = [
-      path.resolve('server.ts'),
-      path.resolve('src/domain/clinicRules.ts'),
-      path.resolve('src/utils/sqlSyncClient.ts'),
-    ];
-    for (const f of scanFiles) {
-      const content = fs.readFileSync(f, 'utf8');
-      assert.equal(secretRegex.test(content), false, `Secret pattern detected in ${f}`);
-    }
+  await test('MD-TC-SEC-02', 'Comprehensive tracked-file secret scan (MD-009) with synthetic canary self-tests and redacted findings', async () => {
+    const { runScannerSelfTest, scanTrackedFiles } = await import('./phase0/check-secrets.ts');
+    const selfTest = runScannerSelfTest();
+    assert.equal(selfTest.failed, 0, `Secret scanner self-test failed: ${selfTest.details.join('; ')}`);
+    const { scannedCount, findings } = scanTrackedFiles(process.cwd());
+    assert.ok(scannedCount >= 50, `Expected comprehensive tracked-file scan (>=50 files), got ${scannedCount}`);
+    const redacted = findings.map((f) => `${f.file}:${f.line}:${f.ruleId}`).join(', ');
+    assert.equal(findings.length, 0, `Potential secret pattern(s) detected (values redacted): ${redacted}`);
   });
 
   // 5. Formal Finite State Machines (FSM)
