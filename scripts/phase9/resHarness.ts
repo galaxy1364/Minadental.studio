@@ -51,6 +51,8 @@ export function sqlLiteral(val: string): string {
 }
 
 export function findChromiumExecutablePath(): string | undefined {
+  const envPath = process.env.CHROME_PATH || process.env.CHROMIUM_EXECUTABLE_PATH;
+  if (envPath && fs.existsSync(envPath)) return envPath;
   const roots = ['/ms-playwright', `${os.homedir()}/.cache/ms-playwright`];
   for (const root of roots) {
     if (!fs.existsSync(root)) continue;
@@ -65,6 +67,9 @@ export function findChromiumExecutablePath(): string | undefined {
         if (fs.existsSync(candidate)) return candidate;
       }
     }
+  }
+  for (const sys of ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']) {
+    if (fs.existsSync(sys)) return sys;
   }
   return undefined;
 }

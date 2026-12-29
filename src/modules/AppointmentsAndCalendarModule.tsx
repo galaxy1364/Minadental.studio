@@ -6060,14 +6060,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       {/* 5-TAB QUICK PATIENT PROFILE FROSTED SHEET */}
       {quickProfile && (() => {
         const qa = quickProfile.appointment;
-        const qPat = patients.find(
-          (p) =>
-            (qa.patientId && p.id === qa.patientId) ||
-            p.fullName.trim() === qa.patientName.trim()
-        );
+        const qPat = qa.patientId
+          ? patients.find((p) => p.id === qa.patientId)
+          : patients.find((p) => p.fullName.trim() === qa.patientName.trim());
         const matchP = (pid?: string, pname?: string) =>
-          (qa.patientId && pid === qa.patientId) ||
-          (pname && pname.trim() === qa.patientName.trim());
+          qa.patientId
+            ? pid === qa.patientId
+            : Boolean(!pid && pname && pname.trim() === qa.patientName.trim());
         const qTrts = treatments.filter((t) => matchP(t.patientId, t.patientName));
         const qFins = financials.filter((f) => matchP(f.patientId, f.patientName));
         const qLabs = labOrders.filter((l) => matchP(l.patientId, l.patientName));

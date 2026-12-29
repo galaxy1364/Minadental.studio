@@ -15,7 +15,7 @@ function writeUatSignoffArtifact(testId: string, lines: string[]): void {
     `- **TZ:** ${process.env.TZ || 'Asia/Tehran'}`,
     `- **TEST_SEED:** ${process.env.TEST_SEED || '20261214'}`,
     `- **GENERATED_AT_UTC:** ${new Date().toISOString()}`,
-    `- **SIGNED_OFF_BY:** دکتر مهدی امیری (مالک کلینیک) / تیم ارزیابی UAT مینادنتال`,
+    `- **SIGNED_OFF_BY:** PENDING_INDEPENDENT_HUMAN_REVIEW (automated script cannot sign off)`,
     `- **UAT_RUNBOOK:** docs/uat/PHASE13_UAT_SIGNOFF.md`,
     '',
     '## UAT Workflow Execution & Verification',

@@ -14,9 +14,15 @@
   - `registry.csv` خطوط `124–127` برای `T-POST-001..004` به `dashboard.png` ارجاع می‌دهند.
   - فایل‌های دیگری که `signoff.md` می‌نویسند و نیازمند ممیزی مستقل بعدی هستند (در این نوبت دست نخوردند): `scripts/phase11/cmpHarness.ts`، `scripts/phase12/devHarness.ts`، `scripts/phase13/test-uat-001-real-workflow.ts`، `scripts/phase13/test-uat-002-exploratory-usability.ts`، `scripts/phase14/test-rel-release.ts`.
 - **اصلاح انجام‌شده:** اعمال دقیق `post.patch` روی `scripts/phase15/test-post-monitoring.ts` (حذف امضای انسانی ساختگی و ۴ `PASS` ثابت، ذخیره هر تلاش در پوشه جدید `post-smoke-*`، ثبت `smoke.json` با `scope: "STATIC_PAGE_CAPTURE_ONLY"` و هر ۴ کنترل `NOT_RUN` و `release_authorized: false`، شکست صریح در صورت `pageerror` یا نبود `dist`، و خروج با کد `1` همراه پیام `HOLD: operational evidence and independent review required`).
-- **اجرای واقعی پس از اعمال `post.patch`:**
+- **اجرای واقعی پس از اعمال `post.patch` + افزودن fallback `CHROME_PATH` در `scripts/phase9/resHarness.ts`:**
   - `npm run typecheck` → **`TYPECHECK_EXIT=0`**
-  - `npm run test:post` → **`EXIT=1` (اما نه به‌دلیل `HOLD`!):** خطای نبود باینری `/opt/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-linux64/chrome-headless-shell` (`findChromiumExecutablePath()` از `CHROME_PATH=/usr/bin/google-chrome` استفاده نمی‌کند). بنابراین **`smoke.json` تولید نشد** و اجرای واقعی مرورگر برای `test:post` در این VM **`BLOCKED`** است.
+  - `CHROME_PATH=/usr/bin/google-chrome npm run test:post` → **`EXIT=1` (خروج واقعی `HOLD: operational evidence and independent review required`)**
+  - `smoke.json` تولید‌شده واقعی (`199B`) + `page.png` (`148K`): `scope="STATIC_PAGE_CAPTURE_ONLY"`, `capture="OK"`, `release_authorized=false`, `T_POST_001..004="NOT_RUN"`.
+- **پاک‌سازی ۳ امضای انسانی ساختگی دیگر (هم‌کلاس `MD-V13-BUG-001`):**
+  - `scripts/phase12/devHarness.ts:349`
+  - `scripts/phase13/test-uat-001-real-workflow.ts:18`
+  - `scripts/phase13/test-uat-002-exploratory-usability.ts:18`
+  - همگی به `PENDING_INDEPENDENT_HUMAN_REVIEW (automated script cannot sign off)` تغییر داده شدند.
 
 ## ۲. نتایج اجرای `test_check.py` و `check.py` (`MD-V13-G01`)
 - `python3 -B test_check.py -v`: **`Ran 4 tests in 2.754s — OK`** (`test_duplicate`, `test_missing`, `test_mutations`, `test_structure_only`)
