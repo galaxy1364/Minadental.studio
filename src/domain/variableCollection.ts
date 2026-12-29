@@ -107,6 +107,14 @@ export function getInstallmentPaidAmount(item: Pick<FinancialItem, 'amount' | 's
   return 0;
 }
 
+/** Authoritative remaining TOMAN for one installment row (handles partial allocations). */
+export function getPlanRowRemaining(
+  row: Pick<FinancialItem, 'amount' | 'status' | 'installmentAllocatedAmount'>
+): number {
+  const scheduled = Number.isSafeInteger(row.amount) && row.amount > 0 ? row.amount : 0;
+  return Math.max(0, scheduled - getInstallmentPaidAmount(row));
+}
+
 /** Sort installment rows deterministically: oldest dueDateKey first, then id ASC. */
 export function sortPlanInstallments<T extends Pick<FinancialItem, 'id' | 'dueDateKey'>>(rows: readonly T[]): T[] {
   return [...rows].sort((a, b) => {

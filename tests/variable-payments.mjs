@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { planBalance } from '../src/domain/planBalance.ts';
 import { projectPlan } from '../src/domain/planEvents.ts';
 import { applyCollection } from '../src/domain/collection.ts';
+import { getInstallmentPaidAmount, getPlanRowRemaining } from '../src/domain/variableCollection.ts';
 
 const scope = { clinic: 'minadental_main', patient: 'p-var-1', plan: 'plan-60m' };
 const dates = ['1405-01-15', '1405-02-15', '1405-03-15', '1405-04-15', '1405-05-15', '1405-06-15'];
@@ -174,4 +175,28 @@ test('variable payment edge cases: duplicate id, reversal, cheque bounce/replace
       /INVALID_FINANCIAL_DATA/
     );
   }
+});
+
+test('P0-01/P0-02 partial installment display totals preserve scheduled = allocated + remaining invariant', () => {
+  const schedule = makeSchedule();
+  schedule[0] = { ...schedule[0], installmentAllocatedAmount: 5_000_000, status: 'pending' };
+
+  const totalAmount = schedule.reduce((s, x) => s + x.amount, 0);
+  const paidAmount = schedule.reduce((s, x) => s + getInstallmentPaidAmount(x), 0);
+  const remainingAmount = schedule.reduce((s, x) => s + getPlanRowRemaining(x), 0);
+  const paidSteps = schedule.filter((x) => getPlanRowRemaining(x) === 0).length;
+  const partialSteps = schedule.filter((x) => {
+    const p = getInstallmentPaidAmount(x);
+    return p > 0 && getPlanRowRemaining(x) > 0;
+  }).length;
+  const nextDue = schedule.find((x) => getPlanRowRemaining(x) > 0);
+
+  assert.equal(totalAmount, 48_000_000);
+  assert.equal(paidAmount, 5_000_000);
+  assert.equal(remainingAmount, 43_000_000);
+  assert.equal(totalAmount, paidAmount + remainingAmount);
+  assert.equal(paidSteps, 0);
+  assert.equal(partialSteps, 1);
+  assert.equal(nextDue?.id, 'inst-1');
+  assert.equal(getPlanRowRemaining(nextDue), 3_000_000);
 });

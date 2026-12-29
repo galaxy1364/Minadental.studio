@@ -70,10 +70,13 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
   const [paymentMethod, setPaymentMethod] = useState<VariablePaymentMethod>('cash');
   const [paidDateKey, setPaidDateKey] = useState<string>(getTodayJalaliKey());
   const [notes, setNotes] = useState<string>('');
+  const [excessConfirmed, setExcessConfirmed] = useState<boolean>(false);
+  const [balanceChangedMsg, setBalanceChangedMsg] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [committed, setCommitted] = useState<VariableCollectionClientResult | null>(null);
 
+  const userEditedAmountRef = useRef<boolean>(false);
   const submitLockRef = useRef<boolean>(false);
   const idempotencyKeyRef = useRef<string>(securePrefixedId('vp'));
 
@@ -83,26 +86,42 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
     try {
       const state = await fetchVariablePlanStateApi(planId);
       setPlanRevision(state.planRevision);
-      setServerRows(
-        state.installments.map((inst) => ({
-          id: inst.id,
-          patientId: state.patientId,
-          patientName,
-          doctorName: focusedInstallment.doctorName,
-          toothPalmer: focusedInstallment.toothPalmer,
-          kind: 'installment',
-          title: inst.title,
-          amount: inst.scheduledAmount,
-          dueDateKey: inst.dueDateKey,
-          status: inst.status,
-          installmentPlanId: state.planId,
-          installmentAllocatedAmount: inst.allocatedAmount,
-          bankName: '',
-          checkNumber: '',
-          reminderDaysBefore: focusedInstallment.reminderDaysBefore,
-          notes: '',
-        }))
+      const mapped: FinancialItem[] = state.installments.map((inst) => ({
+        id: inst.id,
+        patientId: state.patientId,
+        patientName,
+        doctorName: focusedInstallment.doctorName,
+        toothPalmer: focusedInstallment.toothPalmer,
+        kind: 'installment',
+        title: inst.title,
+        amount: inst.scheduledAmount,
+        dueDateKey: inst.dueDateKey,
+        status: inst.status,
+        installmentPlanId: state.planId,
+        installmentAllocatedAmount: inst.allocatedAmount,
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: focusedInstallment.reminderDaysBefore,
+        notes: '',
+      }));
+      setServerRows(mapped);
+      const serverFocused = mapped.find((x) => x.id === focusedInstallment.id);
+      const serverRem = serverFocused
+        ? Math.max(0, serverFocused.amount - getInstallmentPaidAmount(serverFocused))
+        : 0;
+      const localRem = Math.max(
+        0,
+        focusedInstallment.amount - getInstallmentPaidAmount(focusedInstallment)
       );
+      if (serverRem !== localRem) {
+        setBalanceChangedMsg(
+          `ماندهٔ این قسط روی سرور تغییر کرده است: ${fmtToman(serverRem)} تومان (قبلاً ${fmtToman(localRem)} تومان).`
+        );
+      }
+      if (!userEditedAmountRef.current) {
+        setAmountInput(serverRem > 0 ? String(serverRem) : '');
+        setExcessConfirmed(false);
+      }
     } catch (err) {
       setRevisionError(
         navigator.onLine
@@ -114,7 +133,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
     } finally {
       setLoadingRevision(false);
     }
-  }, [planId, patientName, focusedInstallment.doctorName, focusedInstallment.toothPalmer, focusedInstallment.reminderDaysBefore]);
+  }, [planId, patientName, focusedInstallment]);
 
   useEffect(() => {
     void loadAuthoritativeState();
@@ -274,7 +293,9 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
                 inputMode="numeric"
                 value={amountInput}
                 onChange={(e) => {
+                  userEditedAmountRef.current = true;
                   setAmountInput(e.target.value);
+                  setExcessConfirmed(false);
                   setErrorMsg('');
                 }}
                 placeholder="مثال: ۵,۰۰۰,۰۰۰"
@@ -282,6 +303,11 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
                 disabled={submitting}
                 required
               />
+              {balanceChangedMsg && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 font-bold">
+                  {balanceChangedMsg}
+                </p>
+              )}
               {parsedAmount.ok && (
                 <p className="text-[11px] opacity-75">
                   معادل دقیق: {fmtToman(parsedAmount.amount)} تومان ({fmtToman(parsedAmount.amount * 10)} ریال)
@@ -365,8 +391,19 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
                   <span>{fmtToman(preview.outstandingAfter)} تومان</span>
                 </div>
                 {preview.excessCredit > 0 && (
-                  <div className="rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 px-2.5 py-1.5 text-[11px] font-bold">
-                    اعتبار مازاد بیمار: {fmtToman(preview.excessCredit)} تومان (به حساب بستانکاری منظور می‌شود)
+                  <div className="rounded-lg bg-amber-500/15 text-amber-800 dark:text-amber-300 px-2.5 py-2 text-[11px] font-bold space-y-1.5">
+                    <div>
+                      اعتبار مازاد بیمار: {fmtToman(preview.excessCredit)} تومان (به حساب بستانکاری منظور می‌شود)
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={excessConfirmed}
+                        onChange={(e) => setExcessConfirmed(e.target.checked)}
+                        className="rounded border-amber-600"
+                      />
+                      <span>ثبت مبلغ مازاد به‌عنوان اعتبار/بستانکاری بیمار را تأیید می‌کنم.</span>
+                    </label>
                   </div>
                 )}
               </div>
@@ -382,7 +419,14 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
-                disabled={submitting || loadingRevision || !planRevision || !parsedAmount.ok || !isDateValid}
+                disabled={
+                  submitting ||
+                  loadingRevision ||
+                  !planRevision ||
+                  !parsedAmount.ok ||
+                  !isDateValid ||
+                  Boolean(preview && preview.excessCredit > 0 && !excessConfirmed)
+                }
                 className="flex-1 min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5"
               >
                 {(submitting || loadingRevision) && <Loader2 className="w-4 h-4 animate-spin" />}

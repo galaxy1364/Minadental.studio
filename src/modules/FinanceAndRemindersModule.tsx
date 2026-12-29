@@ -1,4 +1,5 @@
 import { installmentStep } from '../domain/collection';
+import { getInstallmentPaidAmount, getPlanRowRemaining } from '../domain/variableCollection';
 import { resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
 import { DirectFlow } from './DirectFlow';
 import { VariableInstallmentModal } from '../components/VariableInstallmentModal';
@@ -1213,11 +1214,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       const sorted = [...items].sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey));
       const primary = sorted[0];
       const totalAmount = sorted.reduce((s, x) => s + x.amount, 0);
-      const paidAmount = sorted.filter((x) => x.status === 'paid').reduce((s, x) => s + x.amount, 0);
-      const remainingAmount = Math.max(0, totalAmount - paidAmount);
-      const paidSteps = sorted.filter((x) => x.status === 'paid').length;
-      const nextDueItem = sorted.find((x) => x.status !== 'paid') ?? null;
-      const hasOverdue = sorted.some((x) => x.status !== 'paid' && x.dueDateKey < today);
+      const paidAmount = sorted.reduce((s, x) => s + getInstallmentPaidAmount(x), 0);
+      const remainingAmount = sorted.reduce((s, x) => s + getPlanRowRemaining(x), 0);
+      const paidSteps = sorted.filter((x) => getPlanRowRemaining(x) === 0).length;
+      const nextDueItem = sorted.find((x) => getPlanRowRemaining(x) > 0) ?? null;
+      const hasOverdue = sorted.some((x) => getPlanRowRemaining(x) > 0 && x.dueDateKey < today);
       groups.push({
         id: planId,
         isPlanGroup: true,
@@ -3311,7 +3312,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             isCompleted
                               ? 'تمام اقساط این طرح تسویه شد (در صورت وجود چک ضمانت، قابل عودت است)'
                               : nextInst
-                              ? `قدم بعد: پرداخت قسط ${toPersianDigits(grp.paidSteps + 1)} از ${toPersianDigits(grp.totalSteps)} (${shortToman(nextInst.amount)})`
+                              ? `قدم بعد: پرداخت قسط ${toPersianDigits(grp.paidSteps + 1)} از ${toPersianDigits(grp.totalSteps)} (${shortToman(grp.isPlanGroup ? getPlanRowRemaining(nextInst) : installmentStep(nextInst).amount)})`
                               : undefined
                           }
                         />
@@ -3340,7 +3341,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             <div className="flex items-center justify-between">
                               <span className="text-slate-500 dark:text-slate-400">قسط بعدی · {formatJalaliDisplay(nextInst.dueDateKey)}</span>
                               <span className={`font-black ${nextInst.dueDateKey < today ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                                {shortToman(nextInst.amount)}
+                                {shortToman(grp.isPlanGroup ? getPlanRowRemaining(nextInst) : installmentStep(nextInst).amount)}
                               </span>
                             </div>
                           )}
@@ -3356,7 +3357,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         {grp.isPlanGroup && (
                           <div className="space-y-1.5">
                             {grp.items.map((step, sIdx) => {
-                              const stepDone = step.status === 'paid';
+                              const stepPaidAmt = getInstallmentPaidAmount(step);
+                              const stepRemAmt = getPlanRowRemaining(step);
+                              const stepDone = stepRemAmt === 0;
+                              const stepPartial = !stepDone && stepPaidAmt > 0;
                               const stepOverdue = !stepDone && step.dueDateKey < today;
                               return (
                                 <div
@@ -3368,7 +3372,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                       قسط {toPersianDigits(sIdx + 1)} · {formatJalaliDisplay(step.dueDateKey)}
                                     </span>
                                     <span className="font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-                                      {shortToman(step.amount)}
+                                      {stepPartial
+                                        ? `${shortToman(step.amount)} (پرداخت‌شده: ${shortToman(stepPaidAmt)} · مانده: ${shortToman(stepRemAmt)})`
+                                        : shortToman(step.amount)}
                                     </span>
                                   </div>
                                   {stepDone ? (
