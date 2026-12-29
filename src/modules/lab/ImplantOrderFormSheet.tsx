@@ -848,7 +848,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                             .filter(
                               (t) =>
                                 t.patientId === rp.id ||
-                                t.patientName.trim() === rp.fullName.trim()
+                                (!t.patientId && t.patientName.trim() === rp.fullName.trim())
                             )
                             .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0];
                           if (latest?.toothPalmer && !impTooth) setImpTooth(latest.toothPalmer);
