@@ -7246,6 +7246,114 @@ export function reportRial(raw: bigint, unitOverride?: string): bigint {
   }
 }
 
+const cashReportCte = `WITH tagged AS (
+  SELECT *, CASE WHEN strpos(notes, chr(10)||'[MINADENTAL_FIN_META]:') > 0
+    THEN substring(notes FROM strpos(notes, chr(10)||'[MINADENTAL_FIN_META]:')
+      + length(chr(10)||'[MINADENTAL_FIN_META]:'))::jsonb ->> 'subType'
+    ELSE NULL END AS subtype_tag
+  FROM financial_items WHERE clinic_id = $1
+), cash_view AS (
+  SELECT *, CASE
+    WHEN kind = 'installment' OR subtype_tag IN ('credit_usage','shift_close','pos_transfer') THEN NULL
+    WHEN subtype_tag = 'refund' THEN 'refund'
+    ELSE kind END AS cash_kind
+  FROM tagged
+)`;
+
+export interface DueDocumentReconciliationResult {
+  scope: 'FINANCIAL_DOCUMENT_DUE_DATE';
+  dateKey: string;
+  currency: 'IRR';
+  status: 'MATCHED_DOCUMENTS' | 'MISMATCH' | 'NOT_COMPARED';
+  documentCount: string;
+  mismatchCount: string;
+  mismatchIds: string[];
+  unresolvedClinicCashLines: string;
+  expectedRial: string;
+  actualRial: string;
+  differenceRial: string;
+}
+
+// Reconcile current effects of financial documents selected by due date (MD-FIN-RECON-001).
+// Not a settlement-day statement. A transaction can post after its document's due date.
+export async function reconcileDueDocumentsSql(
+  dateKey: string
+): Promise<DueDocumentReconciliationResult> {
+  const day = toAsciiDigits(String(dateKey ?? '').trim());
+  if (!isValidJalaliKey(day)) throw new Error('INVALID_REPORT_DATE');
+  const factor = reportRial(1n);
+  const result = await pool.query<{
+    docs: string;
+    bad: string;
+    unresolved: string;
+    expected: string;
+    actual: string;
+    problems: string[] | null;
+  }>(
+    `${cashReportCte},
+  docs AS (
+    SELECT id, patient_id,
+      CASE WHEN status='paid' AND cash_kind IN ('payment','check') THEN amount::numeric
+           WHEN status='paid' AND cash_kind IN ('refund','expense') THEN -amount::numeric
+           ELSE 0 END AS expected,
+      CASE WHEN status='paid' AND cash_kind='expense' THEN amount::numeric ELSE 0 END AS expense
+    FROM cash_view WHERE due_date_key=$2 AND archived_at IS NULL
+  ), lines AS (
+    SELECT l.*, debit_rial::numeric-credit_rial::numeric AS movement
+    FROM ledger_entries l WHERE clinic_id=$1
+  ), tx AS (
+    SELECT d.id, l.transaction_id,
+      SUM(CASE WHEN account_code='1010' THEN movement ELSE 0 END) AS cash,
+      SUM(CASE WHEN account_code='1200' THEN movement ELSE 0 END) AS ar,
+      SUM(CASE WHEN account_code='5010' THEN movement ELSE 0 END) AS expense,
+      SUM(movement)<>0 OR bool_or(
+        l.patient_id<>d.patient_id OR account_code NOT IN ('1010','1200','5010')
+        OR transaction_id='' OR debit_rial<0 OR credit_rial<0
+        OR NOT ((entry_type='debit' AND debit_rial>0 AND credit_rial=0)
+             OR (entry_type='credit' AND credit_rial>0 AND debit_rial=0))
+      ) AS invalid
+    FROM docs d JOIN lines l ON l.financial_item_id=d.id
+    GROUP BY d.id,l.transaction_id
+  ), compared AS (
+    SELECT d.id,d.expected,COALESCE(SUM(t.cash),0) AS actual,
+      COALESCE(bool_or(t.invalid),false)
+      OR COALESCE(SUM(t.cash),0)<>d.expected
+      OR COALESCE(SUM(t.expense),0)<>d.expense
+      OR COALESCE(SUM(t.ar),0)<>-d.expected-d.expense AS mismatch
+    FROM docs d LEFT JOIN tx t ON d.id=t.id GROUP BY d.id,d.expected,d.expense
+  )
+  SELECT count(*)::text AS docs, count(*) FILTER(WHERE mismatch)::text AS bad,
+    COALESCE(sum(expected),0)::text AS expected, COALESCE(sum(actual),0)::text AS actual,
+    ARRAY(SELECT id FROM compared WHERE mismatch ORDER BY id LIMIT 100) AS problems,
+    (SELECT count(*)::text FROM lines l WHERE account_code='1010' AND NOT EXISTS (
+      SELECT 1 FROM financial_items f WHERE f.clinic_id=$1 AND f.id=l.financial_item_id
+        AND f.archived_at IS NULL AND f.due_date_key<>'')) AS unresolved
+  FROM compared`,
+    [CLINIC_ID, day]
+  );
+  const r = result.rows[0];
+  const expected = BigInt(r.expected) * factor;
+  const actual = BigInt(r.actual) * factor;
+  return {
+    scope: 'FINANCIAL_DOCUMENT_DUE_DATE',
+    dateKey: day,
+    currency: 'IRR',
+    status:
+      r.bad !== '0'
+        ? 'MISMATCH'
+        : r.docs === '0' || r.unresolved !== '0'
+        ? 'NOT_COMPARED'
+        : 'MATCHED_DOCUMENTS',
+    documentCount: r.docs,
+    mismatchCount: r.bad,
+    mismatchIds: r.problems ?? [],
+    unresolvedClinicCashLines: r.unresolved,
+    expectedRial: expected.toString(),
+    actualRial: actual.toString(),
+    differenceRial: (expected - actual).toString(),
+  };
+}
+
 export async function getDailyCashboxZReportSql(dateKey?: string): Promise<DailyCashboxZReport> {
   const cleanDate = dateKey == null ? null : toAsciiDigits(String(dateKey).trim());
   if (cleanDate !== null && !isValidJalaliKey(cleanDate)) {
@@ -7279,15 +7387,16 @@ export async function getDailyCashboxZReportSql(dateKey?: string): Promise<Daily
     pending_rial: string;
     guarantee_rial: string;
   }>(
-    `SELECT
+    `${cashReportCte} SELECT
        COUNT(*)::BIGINT::TEXT AS cnt,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND (kind IN ('payment', 'check') OR (kind = 'installment' AND COALESCE(notes,'') NOT LIKE '%"lastInstallmentReceiptId":%')) THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'refund' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS refund_rial,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'expense' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS expense_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND cash_kind IN ('payment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND cash_kind = 'refund' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS refund_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND cash_kind = 'expense' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS expense_rial,
        COALESCE(SUM(CASE WHEN status IN ('pending', 'overdue') AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS pending_rial,
        COALESCE(SUM(CASE WHEN status = 'held_guarantee' AND kind IN ('guarantee_check', 'promissory_note') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS guarantee_rial
-     FROM financial_items
+     FROM cash_view
      WHERE clinic_id = $1
+       AND archived_at IS NULL
        AND ($2::TEXT IS NULL OR due_date_key = $2)`,
     [CLINIC_ID, cleanDate]
   );
@@ -7776,7 +7885,7 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
     fin_refund: string;
     ledger_ar: string;
   }>(
-    `SELECT
+    `${cashReportCte} SELECT
        p.id AS patient_id,
        p.full_name,
        COALESCE((
@@ -7786,13 +7895,13 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
        ), 0)::BIGINT::TEXT AS trt_final,
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
-         FROM financial_items f
-         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND (f.kind IN ('payment', 'check') OR (f.kind = 'installment' AND COALESCE(f.notes,'') NOT LIKE '%"lastInstallmentReceiptId":%'))
+         FROM cash_view f
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.archived_at IS NULL AND f.status = 'paid' AND f.cash_kind IN ('payment', 'check')
        ), 0)::BIGINT::TEXT AS fin_paid,
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
-         FROM financial_items f
-         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND f.kind = 'refund'
+         FROM cash_view f
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.archived_at IS NULL AND f.status = 'paid' AND f.cash_kind = 'refund'
        ), 0)::BIGINT::TEXT AS fin_refund,
        COALESCE((
          SELECT SUM(l.debit_rial - l.credit_rial)
