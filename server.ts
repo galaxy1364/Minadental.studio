@@ -94,6 +94,7 @@ import {
   getCanonicalDbStateHashSql,
   getDailyCashboxZReportSql,
   getFullReconciliationSql,
+  directFlowByDaySql,
   getMoadianLedgerReconciliationSql,
   isPhoneSmsOptedOutSql,
   listDsarRequestsSql,
@@ -1428,7 +1429,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     const receiptMode = req.header('x-md-receipt-mode');
     if (receiptMode !== undefined) {
       if (
-        receiptMode !== 'direct-v1' ||
+        !['direct-v1', 'adjustment-v1'].includes(receiptMode) ||
         entityType !== 'financial' ||
         !idemKey ||
         (req.header('idempotency-key') &&
@@ -1448,6 +1449,17 @@ export async function createClinicApiApp(): Promise<express.Express> {
         });
         return;
       }
+      const adjustment = receiptMode === 'adjustment-v1' ? req.body?.adjustment : undefined;
+      if (
+        (receiptMode === 'adjustment-v1' && !adjustment) ||
+        (receiptMode === 'direct-v1' && req.body?.adjustment !== undefined)
+      ) {
+        res.status(400).json({
+          code: 'INVALID_RECEIPT_ADJUSTMENT',
+          error: 'مرجع اصلاح رسید معتبر نیست.',
+        });
+        return;
+      }
       try {
         // Never use the generic response cache to authorize or replay a receipt (MD-RC03D-D20/D22).
         const result = await upsertEntitySql({
@@ -1457,7 +1469,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
           ctx,
           actorUid: req.user.uid,
           actorEmail: req.user.email.toLowerCase(),
-          receiptOperation: { id: idemKey },
+          receiptOperation: { id: idemKey, adjustment },
         });
         if (result.receiptReplayed) {
           res.setHeader('X-Idempotent-Replayed', 'true');
@@ -3320,6 +3332,27 @@ export async function createClinicApiApp(): Promise<express.Express> {
   });
 
   // Phase 10: Independent Full Reconciliation (Cashbox + Per-Patient Receivables + Double-Entry Ledger)
+  app.get('/api/sql/direct-flow', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({ error: 'دسترسی مالی لازم است.' });
+      return;
+    }
+    if (process.env.MD_DIRECT_RECEIPTS !== 'enabled') {
+      res.status(503).json({ error: 'گزارش فعال نیست.' });
+      return;
+    }
+    try {
+      res.json(await directFlowByDaySql(typeof req.query.day === 'string' ? req.query.day : ''));
+    } catch (err) {
+      res
+        .status(err instanceof Error && err.message === 'INVALID_REPORT_DATE' ? 400 : 500)
+        .json({ error: 'گزارش قابل دریافت نیست.' });
+    }
+  });
+
   app.get('/api/sql/reconciliation/full', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;

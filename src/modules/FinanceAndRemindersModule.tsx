@@ -1,5 +1,6 @@
 import { installmentStep } from '../domain/collection';
 import { resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
+import { DirectFlow } from './DirectFlow';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import {
@@ -2704,6 +2705,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         </div>
       )}
 
+      {mode === 'finance' &&
+        activeChip === 'cash_register' &&
+        (canManageFinance || isAdminUser) &&
+        import.meta.env.VITE_MD_DIRECT_RECEIPTS === 'enabled' && (
+          <DirectFlow key={today} day={today} />
+        )}
       {/* ==================== EXTENDED FINANCE TABS ==================== */}
       {mode === 'finance' &&
         (activeChip === 'cash_register' ||

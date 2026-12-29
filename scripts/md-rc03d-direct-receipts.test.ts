@@ -67,6 +67,12 @@ test('MD-RC03-D: D01 through D16 atomic direct receipts on live isolated PG16', 
     );
     await pool.query(migrationSql);
     await pool.query(
+      fs.readFileSync(
+        path.join(process.cwd(), 'supabase/proposals/rc03e_md_receipt_adjustments.sql'),
+        'utf8'
+      )
+    );
+    await pool.query(
       `INSERT INTO patients (id, clinic_id, full_name, phone, file_number)
        VALUES ('rc03d_A', $1, 'بیمار آزمون D', '', 'RC03D-1'),
               ('rc03d_B', $1, 'بیمار آزمون D', '', 'RC03D-2')
@@ -212,6 +218,6 @@ test('MD-RC03-D: D17-D22 server.ts direct-v1 route contract guards', () => {
   assert.ok(src.includes("process.env.MD_DIRECT_RECEIPTS !== 'enabled'"), 'Must be disabled by default (D17)');
   assert.ok(src.includes("code: 'RECEIPTS_DISABLED'"), 'Must return 503 RECEIPTS_DISABLED when disabled (D17)');
   assert.ok(src.includes("code: 'INVALID_RECEIPT_REQUEST'"), 'Must reject malformed/mismatched headers (D18)');
-  assert.ok(src.includes('receiptOperation: { id: idemKey }'), 'Must route directly to upsertEntitySql bypassing response cache (D20/D22)');
+  assert.ok(src.includes('receiptOperation: { id: idemKey, adjustment }'), 'Must route directly to upsertEntitySql bypassing response cache (D20/D22)');
   assert.ok(src.includes("res.setHeader('X-Idempotent-Replayed', 'true')"), 'Must mark replayed responses (D21)');
 });

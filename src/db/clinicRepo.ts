@@ -1707,7 +1707,10 @@ export type ClinicEntityType =
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
-  receiptOperation?: { id: string };
+  receiptOperation?: {
+    id: string;
+    adjustment?: { kind: 'refund' | 'reversal'; originalId: string; reason: string };
+  };
   expectedUpdatedAt?: string;
   actorUid: string;
   actorEmail: string;
@@ -1723,6 +1726,14 @@ export async function upsertEntitySql(params: {
   try {
     const savedUpdatedAtIso = await db.transaction(async (tx) => {
       const op = params.receiptOperation;
+      if (
+        entityType === 'financial' &&
+        !op &&
+        process.env.MD_DIRECT_RECEIPTS === 'enabled' &&
+        (record.subType === 'refund' || record.kind === 'refund')
+      ) {
+        throw new Error('INVALID_RECEIPT_ORIGIN_REQUIRED');
+      }
       let receipt:
         | {
             key: string;
@@ -1736,6 +1747,7 @@ export async function upsertEntitySql(params: {
           }
         | undefined;
       if (op !== undefined) {
+        await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`);
         if (entityType !== 'financial' || !hasStaffPermission(ctx, 'finance_manage')) {
           throw new Error('FORBIDDEN_PERMISSION');
         }
@@ -1745,6 +1757,23 @@ export async function upsertEntitySql(params: {
         const account = f.bankAccountId ?? '';
         const ref = f.transferRef ?? '';
         const token = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(v);
+        const adjustment = op?.adjustment;
+        const kind = adjustment?.kind ?? 'receipt';
+        if (adjustment !== undefined) {
+          if (!adminActor) throw new Error('FORBIDDEN_RECEIPT_ADJUSTMENT');
+          if (
+            !adjustment ||
+            !['refund', 'reversal'].includes(kind) ||
+            !token(adjustment.originalId) ||
+            adjustment.originalId === id ||
+            typeof adjustment.reason !== 'string' ||
+            !adjustment.reason.trim() ||
+            adjustment.reason.length > 240 ||
+            f.subType !== 'refund'
+          ) {
+            throw new Error('INVALID_RECEIPT_ADJUSTMENT');
+          }
+        }
         if (
           !op ||
           !token(op.id) ||
@@ -1754,7 +1783,7 @@ export async function upsertEntitySql(params: {
           !f.patientId ||
           f.kind !== 'payment' ||
           f.status !== 'paid' ||
-          (f.subType && f.subType !== 'standard') ||
+          (!adjustment && f.subType && f.subType !== 'standard') ||
           f.installmentPlanId ||
           !Number.isSafeInteger(f.amount) ||
           f.amount <= 0 ||
@@ -1791,6 +1820,7 @@ export async function upsertEntitySql(params: {
               ref,
               paidAt,
               rial.toString(),
+              ...(adjustment ? [kind, adjustment.originalId, adjustment.reason.trim()] : []),
             ])
           )
           .digest('hex');
@@ -1827,6 +1857,47 @@ export async function upsertEntitySql(params: {
           )
           .for('share');
         if (!patient.length) throw new Error('INVALID_RECEIPT_PATIENT');
+        if (adjustment) {
+          // Serialize competing adjustments on the original receipt. Read committed
+          // balance in a separate statement after acquiring its row lock.
+          const origin = await tx.execute(
+            sql`SELECT patient_id, method, account_id, amount_rial::text AS total,
+                       (paid_at <= ${paidAt}::timestamptz) AS chronological, event_kind
+                  FROM md_receipt_events
+                 WHERE clinic_id = ${CLINIC_ID} AND document_id = ${adjustment.originalId}
+                 FOR UPDATE`
+          );
+          const first = origin.rows[0] as
+            | {
+                patient_id?: string;
+                method?: string;
+                account_id?: string;
+                total?: string;
+                chronological?: boolean;
+                event_kind?: string;
+              }
+            | undefined;
+          if (
+            !first ||
+            first.event_kind !== 'receipt' ||
+            first.patient_id !== f.patientId ||
+            first.method !== method ||
+            first.account_id !== account ||
+            !first.chronological
+          ) {
+            throw new Error('CONFLICT_RECEIPT_ORIGIN');
+          }
+          const prior = await tx.execute(
+            sql`SELECT COALESCE(SUM(amount_rial), 0)::text AS used
+                  FROM md_receipt_events
+                 WHERE clinic_id = ${CLINIC_ID} AND original_document = ${adjustment.originalId}`
+          );
+          const total = BigInt(String(first.total));
+          const used = BigInt(String((prior.rows[0] as { used?: string } | undefined)?.used ?? '0'));
+          if (used + rial > total || (kind === 'reversal' && (used !== 0n || rial !== total))) {
+            throw new Error('CONFLICT_RECEIPT_LIMIT');
+          }
+        }
         receipt = { key: op.id, method, account, ref, paidAt, day, digest, rial };
       }
       const tableMap = {
@@ -2541,13 +2612,17 @@ export async function upsertEntitySql(params: {
             await tx.insert(ledgerEntries).values(rowsToInsert);
             if (receipt) {
               const r = receipt;
+              const adjustment = op?.adjustment;
               const inserted = await tx.execute(
                 sql`INSERT INTO md_receipt_events
                     (clinic_id, operation_id, document_id, actor_uid, patient_id, method, account_id, bank_ref,
-                     amount_rial, paid_at, paid_day, ledger_tx, document_version, request_digest)
+                     amount_rial, paid_at, paid_day, ledger_tx, document_version, request_digest,
+                     event_kind, original_document, reason)
                     VALUES (${CLINIC_ID}, ${r.key}, ${id}, ${actorUid}, ${finPayload.patientId},
                             ${r.method}, ${r.account}, ${r.ref}, ${r.rial.toString()}, ${r.paidAt}, ${r.day},
-                            ${txId}, ${finPayload.updatedAt.toISOString()}, ${r.digest})
+                            ${txId}, ${finPayload.updatedAt.toISOString()}, ${r.digest},
+                            ${adjustment?.kind ?? 'receipt'}, ${adjustment?.originalId ?? null},
+                            ${adjustment?.reason.trim() ?? null})
                     ON CONFLICT DO NOTHING
                     RETURNING operation_id`
               );
@@ -2766,6 +2841,12 @@ export async function upsertEntitySql(params: {
       error && typeof error === 'object' && 'cause' in error
         ? (error as { cause?: { code?: string; constraint?: string } }).cause
         : undefined;
+    if (
+      pgCause?.code === '23514' &&
+      (pgCause as { message?: string }).message === 'POSTED_RECEIPT_IMMUTABLE'
+    ) {
+      throw new Error('CONFLICT_RECEIPT_IMMUTABLE');
+    }
     if (pgCause?.code === '23505' && pgCause?.constraint === 'patients_clinic_national_id_unique') {
       throw new Error('CONFLICT_DUPLICATE_NATIONAL_ID:بیمار دیگری با این کد ملی در کلینیک ثبت شده است.');
     }
@@ -7421,13 +7502,53 @@ export interface DueDocumentReconciliationResult {
   differenceRial: string;
 }
 
+// Direct flow only. Does not include expenses, cheques, legacy or opening cash.
+export async function directFlowByDaySql(dayKey: string) {
+  const day = toAsciiDigits(String(dayKey ?? '').trim());
+  if (!isValidJalaliKey(day)) throw new Error('INVALID_REPORT_DATE');
+  const result = await pool.query<{
+    method: string;
+    gross: string;
+    refunds: string;
+    reversals: string;
+  }>(
+    `SELECT method,
+       COALESCE(SUM(amount_rial) FILTER (WHERE event_kind = 'receipt'), 0)::text AS gross,
+       COALESCE(SUM(amount_rial) FILTER (WHERE event_kind = 'refund'), 0)::text AS refunds,
+       COALESCE(SUM(amount_rial) FILTER (WHERE event_kind = 'reversal'), 0)::text AS reversals
+     FROM md_receipt_events WHERE clinic_id = $1 AND paid_day = $2 GROUP BY method`,
+    [CLINIC_ID, day]
+  );
+  const channels = ['cash', 'pos', 'transfer'].map((method) => {
+    const r = result.rows.find((x) => x.method === method);
+    const gross = r?.gross ?? '0';
+    const refunds = r?.refunds ?? '0';
+    const reversals = r?.reversals ?? '0';
+    return {
+      method,
+      gross,
+      refunds,
+      reversals,
+      net: (BigInt(gross) - BigInt(refunds) - BigInt(reversals)).toString(),
+    };
+  });
+  return {
+    day,
+    currency: 'IRR' as const,
+    scope: 'DIRECT_EVENTS_ONLY' as const,
+    channels,
+    netRial: channels.reduce((a, c) => a + BigInt(c.net), 0n).toString(),
+    cashboxClosed: false,
+  };
+}
+
 // Gross direct receipts only. Never infer settlement from due dates or include legacy rows.
 export async function directReceiptsByDaySql(dayKey: string) {
   const day = toAsciiDigits(String(dayKey ?? '').trim());
   if (!isValidJalaliKey(day)) throw new Error('INVALID_REPORT_DATE');
   const res = await pool.query<{ method: string; total: string; count: string }>(
     `SELECT method, sum(amount_rial)::text AS total, count(*)::text AS count
-       FROM md_receipt_events WHERE clinic_id = $1 AND paid_day = $2
+       FROM md_receipt_events WHERE clinic_id = $1 AND paid_day = $2 AND event_kind = 'receipt'
        GROUP BY method ORDER BY method`,
     [CLINIC_ID, day]
   );

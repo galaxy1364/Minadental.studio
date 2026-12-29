@@ -1416,6 +1416,26 @@ export async function triggerRemoteWipeSqlApi(payload: {
   });
 }
 
+export type DailyDirectFlow = {
+  day: string;
+  currency: 'IRR';
+  scope: 'DIRECT_EVENTS_ONLY';
+  netRial: string;
+  channels: Array<{
+    method: 'cash' | 'pos' | 'transfer';
+    gross: string;
+    refunds: string;
+    reversals: string;
+    net: string;
+  }>;
+};
+
+export function fetchDailyDirectFlow(day: string) {
+  return sqlFetch<DailyDirectFlow>(`/api/sql/direct-flow?day=${encodeURIComponent(day)}`, {
+    cache: 'no-store',
+  });
+}
+
 
 
 
