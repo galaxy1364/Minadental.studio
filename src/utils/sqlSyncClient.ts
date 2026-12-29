@@ -453,7 +453,9 @@ export async function upsertSqlEntity(
       : undefined;
   delete recObj.updatedAtIso;
   const resolvedExpectedUpdatedAt =
-    expectedUpdatedAt || inlineUpdatedAt || entityUpdatedAtCache.get(`${entityType}:${safeId}`);
+    expectedUpdatedAt ||
+    inlineUpdatedAt ||
+    (entityType === 'financial' ? undefined : entityUpdatedAtCache.get(`${entityType}:${safeId}`));
 
   const autoKey =
     idempotencyKey ||

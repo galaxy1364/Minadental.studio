@@ -3281,7 +3281,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const capturedExpectedUpdatedAt = sqlType
         ? (typeof data.updatedAtIso === 'string' && data.updatedAtIso.trim()
             ? data.updatedAtIso.trim()
-            : getRecordedEntityUpdatedAt(sqlType, id))
+            : sqlType === 'financial' ? undefined : getRecordedEntityUpdatedAt(sqlType, id))
         : undefined;
       if (!firebaseUser || !firebaseUser.emailVerified) {
         if (sqlType) {

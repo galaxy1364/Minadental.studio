@@ -1750,10 +1750,11 @@ export async function upsertEntitySql(params: {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
 
-      // Optimistic concurrency guard: prevent silent lost updates when two devices edit the same record
+      // Optimistic concurrency guard: prevent silent lost updates when two devices edit the same record.
+      // Finance checks the locked full row below (including exact no-op replay).
       let occChecked = false;
       let occWarning = false;
-      if (existingMeta?.updatedAt) {
+      if (entityType !== 'financial' && existingMeta?.updatedAt) {
         const currentIso = existingMeta.updatedAt.toISOString();
         if (expectedUpdatedAt) {
           occChecked = true;
@@ -2236,20 +2237,18 @@ export async function upsertEntitySql(params: {
         }
         const nextFinStatus = String(f.status || 'pending');
         const prevFin = await tx
-          .select({
-            patientId: financialItems.patientId,
-            status: financialItems.status,
-            amount: financialItems.amount,
-            kind: financialItems.kind,
-            notes: financialItems.notes,
-          })
+          .select()
           .from(financialItems)
-          .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, String(f.id))))
-          .limit(1);
-        if (prevFin[0] && prevFin[0].patientId !== String(f.patientId || '')) {
+          .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, id)))
+          .limit(1)
+          .for('update');
+        const current = prevFin[0];
+        if (current?.archivedAt) throw new Error('CONFLICT_FINANCIAL_ARCHIVED');
+        if (!current && expectedUpdatedAt !== undefined) throw new Error('CONFLICT_FINANCIAL_MISSING');
+        if (current && current.patientId !== String(f.patientId || '')) {
           throw new Error('CONFLICT_FINANCIAL_OWNER');
         }
-        const finFsm = validateStateTransition('financial', prevFin[0]?.status, nextFinStatus, {
+        const finFsm = validateStateTransition('financial', current?.status, nextFinStatus, {
           allowAdminOverride: adminActor,
         });
         if (!finFsm.ok) {
@@ -2271,29 +2270,47 @@ export async function upsertEntitySql(params: {
           checkNumber: String(f.checkNumber || ''),
           reminderDaysBefore: Number(f.reminderDaysBefore ?? 3),
           notes: packFinancialNotesForSql(f),
-          updatedAt: new Date(),
+          updatedAt: new Date(Math.max(Date.now(), (current?.updatedAt.getTime() ?? 0) + 1)),
         };
-        await tx
-          .insert(financialItems)
-          .values(finPayload)
-          .onConflictDoUpdate({
-            target: financialItems.id,
-            set: {
-              patientName: finPayload.patientName,
-              doctorName: finPayload.doctorName,
-              toothPalmer: finPayload.toothPalmer,
-              kind: finPayload.kind,
-              title: finPayload.title,
-              amount: finPayload.amount,
-              dueDateKey: finPayload.dueDateKey,
-              status: finPayload.status,
-              bankName: finPayload.bankName,
-              checkNumber: finPayload.checkNumber,
-              reminderDaysBefore: finPayload.reminderDaysBefore,
-              notes: finPayload.notes,
-              updatedAt: finPayload.updatedAt,
-            },
-          });
+        if (current) {
+          const version = current.updatedAt.toISOString();
+          if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== version) {
+            throw new Error(`CONFLICT_STALE_VERSION:${version}`);
+          }
+          const unchanged = (Object.keys(finPayload) as Array<keyof typeof finPayload>).every(
+            (key) => key === 'updatedAt' || current[key] === finPayload[key]
+          );
+          if (unchanged) {
+            return {
+              savedUpdatedAtIso: version,
+              occChecked: expectedUpdatedAt === version,
+              occWarning: false,
+            };
+          }
+          if (!expectedUpdatedAt) {
+            throw new Error(`CONFLICT_STALE_VERSION:${version}`);
+          }
+          occChecked = true;
+          const changed = await tx
+            .update(financialItems)
+            .set(finPayload)
+            .where(
+              and(
+                eq(financialItems.id, id),
+                eq(financialItems.clinicId, CLINIC_ID),
+                isNull(financialItems.archivedAt)
+              )
+            )
+            .returning({ id: financialItems.id });
+          if (changed.length !== 1) throw new Error('CONFLICT_FINANCIAL_WRITE');
+        } else {
+          const added = await tx
+            .insert(financialItems)
+            .values(finPayload)
+            .onConflictDoNothing({ target: financialItems.id })
+            .returning({ id: financialItems.id });
+          if (added.length !== 1) throw new Error('CONFLICT_FINANCIAL_ID');
+        }
 
         const ledgerDeltaPairs = (
           kind: string,
@@ -2626,9 +2643,13 @@ export async function upsertEntitySql(params: {
     if (pgCause?.code === '23505' && pgCause?.constraint === 'patients_clinic_national_id_unique') {
       throw new Error('CONFLICT_DUPLICATE_NATIONAL_ID:بیمار دیگری با این کد ملی در کلینیک ثبت شده است.');
     }
-    const errText = error instanceof Error ? error.message : String(error);
-    console.error('Database upsertEntity failed:', redactPiiText(errText));
-    throw new Error('خطا در ذخیره اطلاعات در پایگاه داده ابری', { cause: error });
+    // Database error messages may include full SQL parameters (MD-RC03C-C09).
+    const code = pgCause?.code;
+    console.error(
+      'Database upsertEntity failed:',
+      code && /^[0-9A-Z]{5}$/.test(code) ? code : 'DB_WRITE_FAILED'
+    );
+    throw new Error('خطا در ذخیره اطلاعات در پایگاه داده ابری');
   }
 }
 

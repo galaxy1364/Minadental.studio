@@ -20,8 +20,8 @@ const repoSrc = fs.readFileSync('src/db/clinicRepo.ts', 'utf8');
 const finSrc = fs.readFileSync('src/utils/financeEngine.ts', 'utf8');
 
 test('MD-F03-005', 'Financial upsert rejects changing patientId owner of an existing financial row', () => {
-  assert.match(repoSrc, /patientId: financialItems\.patientId,/);
-  assert.match(repoSrc, /if \(prevFin\[0\] && prevFin\[0\]\.patientId !== String\(f\.patientId \|\| ''\)\)/);
+  assert.match(repoSrc, /\.for\('update'\)/);
+  assert.match(repoSrc, /if \(current && current\.patientId !== String\(f\.patientId \|\| ''\)\)/);
   assert.match(repoSrc, /throw new Error\('CONFLICT_FINANCIAL_OWNER'\)/);
 });
 
