@@ -32,6 +32,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/clinical-integrity.mjs
+      - run: node --test tests/variable-payments.mjs
       - run: python3 tests/clinical-callbacks.py
       - run: node tests/clinical-sqlite.mjs
       - name: Install deterministically without lifecycle scripts
@@ -120,4 +121,21 @@ jobs:
           createdb -h 127.0.0.1 -U postgres md_qa_domain
           psql -h 127.0.0.1 -U postgres -d md_qa_domain -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
           ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_domain"
+          psql -h 127.0.0.1 -U postgres -d md_qa_domain -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO clinics (clinic_id, clinic_name, owner_email, reminder_prefs_json)
+          VALUES ('minadental_main', 'QA Domain Clinic', 'mehdi.amiri19851364@gmail.com', '{"securityLock":{"strictAdminOnlyEdit":false}}')
+          ON CONFLICT (clinic_id) DO NOTHING;
+          INSERT INTO staff_members (id, clinic_id, name, email, role, share_model, permissions_json)
+          VALUES
+            ('st-admin', 'minadental_main', 'دکتر مهدی امیری', 'mehdi.amiri19851364@gmail.com', 'admin', 'percent', '["patients_write","appointments_write","treatments_write","finance_manage","backup_manage","doctor_shares_view"]'),
+            ('st-doc-1', 'minadental_main', 'دکتر کریمی', 'dr.karimi.dental@gmail.com', 'doctor', 'percent', '["patients_write","treatments_write"]'),
+            ('st-sec-1', 'minadental_main', 'منشی پذیرش', 'reception.minadental@gmail.com', 'secretary', 'percent', '["patients_write","appointments_write"]')
+          ON CONFLICT (id) DO NOTHING;
+          INSERT INTO patients (id, clinic_id, file_number, full_name, phone, national_id)
+          SELECT 'qa-dom-p-' || g, 'minadental_main', LPAD((2000 + g)::text, 4, '0'),
+                 'بیمار آزمون دامنه ' || g, '09000001' || LPAD(g::text, 3, '0'),
+                 ''
+          FROM generate_series(1, 15) AS g
+          ON CONFLICT (id) DO NOTHING;
+          SQL
           npm run test:audit

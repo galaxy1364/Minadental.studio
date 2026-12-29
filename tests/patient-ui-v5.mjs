@@ -1,8 +1,7 @@
 // Disposable PostgreSQL only. Real application routes, staff cookies and browser IndexedDB.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {stripTypeScriptTypes} from 'node:module';
-import {readFileSync} from 'node:fs';
+import {build} from 'esbuild';
 import {once} from 'node:events';
 const env=process.env;
 assert.equal(env.MD_DISPOSABLE_QA,'yes');
@@ -43,7 +42,17 @@ try {
   app.use((await import('express')).default.static('dist'));
   server=app.listen(0,'127.0.0.1');await once(server,'listening');
   const url='http://127.0.0.1:'+server.address().port;
-  const code=stripTypeScriptTypes(readFileSync('src/utils/clinicIndexedDb.ts','utf8'));
+  const bundleResult=await build({
+    entryPoints:['src/utils/clinicIndexedDb.ts'],
+    bundle:true,
+    write:false,
+    format:'esm',
+    platform:'browser',
+    target:'es2022',
+    sourcemap:'inline',
+    logLevel:'silent'
+  });
+  const code=bundleResult.outputFiles[0].text;
   browser=await chromium.launch(opts);
   async function session(role){
     const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
