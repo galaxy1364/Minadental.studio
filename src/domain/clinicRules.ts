@@ -196,7 +196,11 @@ export function isSamePatientIdentity(
 ): boolean {
   const idA = String(a.patientId || '').trim();
   const idB = String(b.patientId || '').trim();
-  if (idA && idB && idA === idB) return true;
+  // Provisional booking identifiers cannot establish a distinct patient yet.
+  if (idA && idB && !/(^|[-_])temp($|[-_])/i.test(idA) && !/(^|[-_])temp($|[-_])/i.test(idB)) {
+    return idA === idB;
+  }
+  if (idA && idA === idB) return true;
 
   const phoneA = normalizeClinicPhoneSuffix(a.patientPhone);
   const phoneB = normalizeClinicPhoneSuffix(b.patientPhone);
@@ -552,7 +556,10 @@ export function validateFinancialDomainRules(input: DomainFinancialCandidate): F
       message: 'تاریخ سررسید شمسی نامعتبر است.',
     };
   }
-  const sayadi = toAsciiDigitsPure(String(input.sayadiId || '').trim()).replace(/[^\d]/g, '');
+  if (kind === 'payment' && input.subType !== 'shift_close' && amount === 0) {
+    return { ok: false, code: 'INVALID_FINANCIAL_DATA', message: 'مبلغ دریافت باید مثبت باشد.' };
+  }
+  const sayadi = toAsciiDigitsPure(String(input.sayadiId || '').trim()).replace(/[\s-]/g, '');
   if (sayadi.length > 0 && (sayadi.length !== 16 || /^(\d)\1{15}$/.test(sayadi))) {
     return {
       ok: false,
@@ -670,6 +677,7 @@ export interface DomainPatientCandidate {
   phone?: string;
   fileNumber?: string;
   nationalId?: string;
+  idType?: 'iranian' | 'foreign' | 'infant';
 }
 
 export type PatientRuleResult =
@@ -704,7 +712,24 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
       message: 'شماره موبایل معتبر ۱۱ رقمی ایرانی (شروع با ۰۹) الزامی است.',
     };
   }
-  const natAscii = toAsciiDigitsPure(String(input.nationalId || '')).trim();
+  return validatePatientDocument(input.idType, input.nationalId);
+}
+
+/** Never invent a different ID by stripping invalid characters from user input.
+ * Quick registration can omit a national ID. Full reception requires it for Iranian adults.
+ */
+export function validatePatientDocument(
+  idType: DomainPatientCandidate['idType'],
+  raw: string | undefined,
+  fullRegistration = false
+): {ok: true; value: string} | Extract<PatientRuleResult, {ok:false}> {
+  const natAscii = toAsciiDigitsPure(String(raw ?? '')).trim();
+  if (idType === 'foreign') {
+    return /^[A-Za-z0-9]{6,16}$/.test(natAscii)
+      ? {ok:true, value:natAscii.toUpperCase()}
+      : {ok:false, code:'INVALID_PATIENT_DATA', message:'شناسه اتباع یا گذرنامه باید ۶ تا ۱۶ رقم یا حرف انگلیسی باشد.'};
+  }
+  if (!natAscii && (!fullRegistration || idType === 'infant')) return {ok:true, value:''};
   if (natAscii.length > 0 && !/^[\d\s-]+$/.test(natAscii)) {
     return {
       ok: false,
@@ -713,7 +738,7 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
     };
   }
   const natRaw = natAscii.replace(/[\s-]/g, '');
-  if (natRaw.length > 0 && !/^\d{10}$/.test(natRaw)) {
+  if (!/^\d{10}$/.test(natRaw)) {
     return {
       ok: false,
       code: 'INVALID_PATIENT_DATA',
@@ -743,7 +768,7 @@ export function validatePatientDomainRules(input: DomainPatientCandidate): Patie
       };
     }
   }
-  return { ok: true };
+  return { ok: true, value: natRaw };
 }
 
 export interface DomainImplantCandidate {

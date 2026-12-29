@@ -1,0 +1,89 @@
+name: Clinical integrity QA
+on:
+  push:
+    branches: ['qa/clinical-integrity-2627885']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    env:
+      TZ: Asia/Tehran
+      TEST_SEED: '2627885'
+      MINADENTAL_NO_AUTO_START: '1'
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: qa_only
+          POSTGRES_DB: md_qa
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d md_qa"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/clinical-integrity.mjs
+      - run: python3 tests/clinical-callbacks.py
+      - run: node tests/clinical-sqlite.mjs
+      - name: Install without lifecycle scripts
+        run: |
+          if test -f package-lock.json; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm install --ignore-scripts --no-audit --no-fund
+          fi
+      - name: V5 registries and compiled PWA
+        run: |
+          node scripts/v5-quality.mjs
+          node scripts/generate-tooth-icons.mjs
+          ./node_modules/.bin/vite build
+          test -s dist/sw.js
+          test -s dist/manifest.webmanifest
+      - name: Test collection and restore in separate disposable databases
+        env:
+          MD_DISPOSABLE_QA: 'yes'
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: '5432'
+          SQL_USER: postgres
+          SQL_PASSWORD: qa_only
+          PGPASSWORD: qa_only
+        run: |
+          set -eu
+          createdb -h 127.0.0.1 -U postgres md_qa_restore
+          createdb -h 127.0.0.1 -U postgres md_qa_api
+          for db in md_qa md_qa_restore md_qa_api; do
+            export SQL_DB_NAME="$db"
+            psql -h 127.0.0.1 -U postgres -d "$db" -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_trgm"
+            ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/$db"
+            if [ "$db" = md_qa_api ]; then
+              ./node_modules/.bin/playwright install chromium
+              node --import tsx tests/clinical-api.mjs
+            else
+              node --import tsx tests/clinical-postgres.mjs
+            fi
+          done
+          export SQL_DB_NAME=md_qa_ui
+          for drop in 0 1; do
+            createdb -h 127.0.0.1 -U postgres md_qa_ui
+            psql -h 127.0.0.1 -U postgres -d md_qa_ui -v ON_ERROR_STOP=1 -c "CREATE EXTENSION pg_trgm"
+            ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_ui"
+            MD_UI_DROP="$drop" node --import tsx tests/patient-ui-v5.mjs
+            dropdb -h 127.0.0.1 -U postgres md_qa_ui
+          done
+      - name: Offline browser integration with isolated HTTP fixtures
+        if: success() || failure()
+        run: |
+          ./node_modules/.bin/playwright install chromium
+          node tests/clinical-browser.mjs
+      - run: npm run typecheck
+        if: success() || failure()
+      - name: Domain regressions without production connections
+        if: success() || failure()
+        run: npm run test:audit

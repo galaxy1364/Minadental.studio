@@ -8,13 +8,38 @@ declare global {
 
 export const createPool = () => {
   if (!global._postgresPool) {
+    const connectionString = process.env.DATABASE_URL?.trim() || undefined;
+    const targetHost = process.env.SQL_HOST || connectionString || '';
+    const isLocalHost =
+      targetHost === 'localhost' ||
+      targetHost === '127.0.0.1' ||
+      targetHost.includes('@localhost') ||
+      targetHost.includes('@127.0.0.1') ||
+      targetHost.startsWith('/');
+    const wantsSsl =
+      process.env.SQL_SSL === 'true' ||
+      process.env.PGSSLMODE === 'require' ||
+      (Boolean(connectionString) && !isLocalHost);
+    const isSupabasePooler = targetHost.includes('pooler.supabase.com');
+    const configuredMax = process.env.SQL_POOL_MAX ? Number(process.env.SQL_POOL_MAX) : NaN;
+    const poolMax =
+      Number.isFinite(configuredMax) && configuredMax >= 1 && configuredMax <= 100
+        ? Math.floor(configuredMax)
+        : isSupabasePooler
+        ? 10
+        : 20;
     global._postgresPool = new Pool({
-      host: process.env.SQL_HOST,
-      port: process.env.SQL_PORT ? Number(process.env.SQL_PORT) : undefined,
-      user: process.env.SQL_USER,
-      password: process.env.SQL_PASSWORD,
-      database: process.env.SQL_DB_NAME,
-      max: 20,
+      ...(connectionString
+        ? { connectionString }
+        : {
+            host: process.env.SQL_HOST,
+            port: process.env.SQL_PORT ? Number(process.env.SQL_PORT) : undefined,
+            user: process.env.SQL_USER,
+            password: process.env.SQL_PASSWORD,
+            database: process.env.SQL_DB_NAME,
+          }),
+      ...(wantsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+      max: poolMax,
       idleTimeoutMillis: 15000,
       connectionTimeoutMillis: 20000,
       statement_timeout: 15000,

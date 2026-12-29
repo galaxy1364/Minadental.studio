@@ -82,7 +82,11 @@ test('V4-REQ-013: Engineering quality reader loads real registries without fabri
   assert.equal(report.modules.total, 18);
   // Real blockers (NO_GIT_REPO, RLS=0, physical devices pending) MUST keep operational verdict HOLD
   assert.equal(report.overallOperationalVerdict, 'RED_HOLD_REAL_DATA');
-  assert.ok(report.openBlockers.includes('NO_GIT_REPO'));
+  if (fs.existsSync(path.resolve(process.cwd(), '.git'))) {
+    assert.ok(!report.openBlockers.includes('NO_GIT_REPO'));
+  } else {
+    assert.ok(report.openBlockers.includes('NO_GIT_REPO'));
+  }
   assert.ok(report.openBlockers.includes('DB_RLS_NOT_ACTIVE'));
 
   // Verify admin-only route & admin-only UI binding exist

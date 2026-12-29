@@ -346,7 +346,7 @@ export function writeDevSignoffArtifact(testId: string, lines: string[]): void {
     `- **TZ:** ${tz}`,
     `- **TEST_SEED:** ${seed}`,
     `- **GENERATED_AT_UTC:** ${new Date().toISOString()}`,
-    `- **SIGNED_OFF_BY:** دکتر مهدی امیری (مالک کلینیک) / تیم QA موبایل مینادنتال`,
+    `- **SIGNED_OFF_BY:** PENDING_INDEPENDENT_HUMAN_REVIEW (automated script cannot sign off)`,
     `- **QA_RUNBOOK:** docs/device-qa/PHASE12_DEVICE_QA_SIGNOFF.md`,
     '',
     '## Device Verification Checks',

@@ -1047,7 +1047,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         setFeedback('اطلاعات مطب با موفقیت بازیابی شد.');
       } catch (err) {
         if (err instanceof Error && err.message === 'CANCELLED_BY_USER') return;
-        setErrorFeedback('فایل انتخاب‌شده معتبر نیست یا امکان پردازش آن وجود ندارد.');
+        setErrorFeedback(restoreFailureText(err));
       }
     };
     reader.readAsText(file);
@@ -2250,9 +2250,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   backupCreateLockRef.current = true;
                   setCreatingBackupBusy(true);
                   try {
-                    await createBackup(backupLabel.trim() || 'پشتیبان دستی مطب');
-                    triggerHaptic('success');
-                    setFeedback('پشتیبان در حافظه دستگاه و سرور ثبت شد.');
+                    const receipt = await createBackup(backupLabel.trim() || 'پشتیبان دستی مطب');
+                    if (receipt.serverConfirmed && receipt.localVerified) {
+                      triggerHaptic('success');
+                      setFeedback('نسخهٔ دستگاه بازخوانی شد و سرور ثبت پشتیبان را تأیید کرد.');
+                    } else {
+                      setErrorFeedback(receipt.localVerified
+                        ? 'فقط نسخهٔ محلی تأیید شد. ثبت پشتیبان کامل روی سرور تأیید نشد.'
+                        : receipt.serverConfirmed ? 'سرور ثبت را تأیید کرد. نسخهٔ دستگاه تأیید نشد.'
+                        : 'ذخیرهٔ پشتیبان روی دستگاه یا سرور تأیید نشد.');
+                    }
                   } catch (err) {
                     if (!(err instanceof Error && err.message === 'CANCELLED')) {
                       setErrorFeedback('ثبت پشتیبان فوری تکمیل نشد. لطفاً دوباره تلاش کنید.');
@@ -2567,8 +2574,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         message: `اطلاعات به نسخه «${b.label}» برگردانده شود؟`,
                         confirmLabel: 'بازیابی',
                         onConfirm: async () => {
-                          await restoreFromBackupPayload(parsed);
-                          setFeedback(`نسخه «${b.label}» بازیابی شد.`);
+                          try {
+                            await restoreFromBackupPayload(parsed);
+                            setFeedback(`نسخه «${b.label}» بازیابی شد.`);
+                          } catch (err) {
+                            if (err instanceof Error && err.message === 'CANCELLED') return;
+                            setErrorFeedback(restoreFailureText(err));
+                          }
                         },
                       });
                     } catch {
@@ -4542,3 +4554,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     </ModulePageShell>
   );
 };
+
+function restoreFailureText(err: unknown): string {
+  const reason = err instanceof Error ? err.message : '';
+  if (reason === 'RESTORED_SERVER_ONLY') return 'سرور بازیابی شد. همگام‌سازی کامل نشد. بازیابی را تکرار نکنید.';
+  if (reason === 'RESTORE_PENDING_EDITS') return 'ابتدا صف آفلاین و تعارض‌های باز را بررسی کنید.';
+  if (reason === 'BACKUP_NOT_CONFIRMED') return 'پشتیبان پیش از بازیابی تأیید نشد. بازیابی متوقف شد.';
+  if (reason === 'RESTORE_REQUIRES_SERVER') return 'برای بازیابی باید به سرور متصل باشید.';
+  if (reason.startsWith('نسخه ناقص')) return reason;
+  return 'بازیابی تأیید نشد. پیش از تلاش مجدد، وضعیت سرور و فایل را بررسی کنید.';
+}

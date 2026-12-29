@@ -1038,6 +1038,8 @@ export interface FinancialItem {
   guarantorPhone?: string;
   installmentTotalCount?: number;
   installmentPaidCount?: number;
+  lastInstallmentReceiptId?: string;
+  receiptForInstallmentId?: string;
   installmentAmountEach?: number;
   installmentPlanId?: string;
   expenseCategory?: ClinicExpenseCategory;
@@ -1189,6 +1191,9 @@ export interface ClinicBackup {
   summary: string;
   driveFileId?: string;
   payloadJson: string;
+  captureSource?: 'local_state' | 'server_full';
+  serverConfirmed?: boolean;
+  localVerified?: boolean;
 }
 
 export interface AutoBackupStatus {

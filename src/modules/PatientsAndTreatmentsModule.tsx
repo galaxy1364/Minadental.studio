@@ -53,7 +53,7 @@ import {
   mapWriteOutcomeToTrustState,
   OperationTrustState,
 } from '../domain/operationTrust';
-import { findSimilarPatientCandidates } from '../domain/clinicRules';
+import { findSimilarPatientCandidates, validatePatientDocument } from '../domain/clinicRules';
 import { GlassBottomSheet, SheetDrillRow } from '../components/GlassBottomSheet';
 import { IOS27ChipBar } from '../components/IOS27ChipBar';
 import { IOSWheelPickerModal } from '../components/IOSWheelPickerModal';
@@ -122,9 +122,7 @@ import {
   calculateJalaliAge,
   IRAN_BASE_INSURANCES,
   IRAN_SUPPLEMENTARY_INSURANCES,
-  isValidForeignId,
   isValidIranianMobile,
-  isValidIranianNationalId,
   normalizeIranianMobile,
   PATIENT_REFERRAL_SOURCES,
 } from '../utils/iranValidation';
@@ -395,7 +393,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     Array<{ inventoryItemId: string; itemName: string; quantityPieces: number; unitName?: string }>
   >([]);
   const [feedbackMsg, setFeedbackMsg] = useState('');
-  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
+  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error' | 'pending'>('success');
   const setSuccessFeedback = (msg: string) => {
     setFeedbackTone('success');
     setFeedbackMsg(msg);
@@ -581,8 +579,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       }
       const matchedPat = patients.find(
         (p) =>
-          (payload.patientId && p.id === payload.patientId) ||
-          (payload.patientName && p.fullName.trim() === payload.patientName.trim())
+          Boolean(payload.patientId && p.id === payload.patientId)
       );
       if (matchedPat) {
         setSelectedPatientId(matchedPat.id);
@@ -679,13 +676,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     p: Patient,
     rec: { patientId?: string; patientName?: string; patientPhone?: string }
   ) => {
-    if (rec.patientId && rec.patientId === p.id) return true;
-    const pName = p.fullName.trim();
-    if (pName && rec.patientName && rec.patientName.trim() === pName) return true;
-    const pPhone = toEnglishDigits(p.phone || '').replace(/\D/g, '');
-    const rPhone = toEnglishDigits(rec.patientPhone || '').replace(/\D/g, '');
-    if (pPhone && rPhone && pPhone === rPhone) return true;
-    return false;
+    return Boolean(p.id && rec.patientId === p.id);
   };
 
   const activeWorkflowCount =
@@ -1078,6 +1069,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setPatientSheetOpen(true);
   };
 
+  const patientDocument = validatePatientDocument(idType, nationalId, true);
+
   const handleSavePatient = async (e: React.FormEvent) => {
     e.preventDefault();
     if (patientSubmitLockRef.current) return;
@@ -1090,10 +1083,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     const cleanName = fullName.trim();
     const cleanPhone = normalizeIranianMobile(phone);
     const cleanSecondary = toEnglishDigits(secondaryPhone.trim()).replace(/[\s\-()]/g, '');
-    const cleanNat =
-      idType === 'foreign'
-        ? toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
-        : toEnglishDigits(nationalId.trim()).replace(/\D/g, '');
+
     const cleanFileNo = toEnglishDigits(fileNumber.trim()).toUpperCase();
     const cleanBirth = toEnglishDigits(birthYear.trim()).replace(/\D/g, '');
 
@@ -1107,19 +1097,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setPatientFormError('شماره موبایل معتبر ۱۱ رقمی با شروع ۰۹ وارد کنید (مثلاً 09123456789).');
       return;
     }
-    if (idType === 'iranian') {
-      if (!isValidIranianNationalId(cleanNat)) {
-        setPatientTrustState('VALIDATION_ERROR');
-        setPatientFormError('کد ملی واردشده نامعتبر است (باید ۱۰ رقم و دارای رقم کنترلی صحیح باشد).');
-        return;
-      }
-    } else if (idType === 'foreign') {
-      if (!isValidForeignId(cleanNat)) {
-        setPatientTrustState('VALIDATION_ERROR');
-        setPatientFormError('کد فراگیر اتباع یا شماره گذرنامه معتبر (حداقل ۶ کاراکتر) وارد کنید.');
-        return;
-      }
+    if (!patientDocument.ok) {
+      setPatientTrustState('VALIDATION_ERROR');
+      setPatientFormError(patientDocument.message);
+      return;
     }
+    const cleanNat = patientDocument.value;
     if (!cleanFileNo) {
       setPatientTrustState('VALIDATION_ERROR');
       setPatientFormError('شماره پرونده بیمار الزامی است.');
@@ -1239,6 +1222,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setIsSavingPatient(true);
     setPatientTrustState('SUBMITTING');
     try {
+      let confirmed = false;
+      let pendingAppointments = 0;
       const saved = await upsertPatient({
         id: editingPatientId,
         fileNumber: cleanFileNo,
@@ -1271,7 +1256,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         recallDateKey: recallDateKey || undefined,
         recallMonths: recallDateKey ? recallMonths : undefined,
         notes: patientNotes.trim(),
-      });
+      }, { onSaved: result => { confirmed = result === 'ok'; } });
       // Cascade updated name / phone to active future appointments so SMS reminders stay accurate
       let syncedApts = 0;
       if (
@@ -1290,19 +1275,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           try {
             await upsertAppointment(
               { ...apt, patientName: saved.fullName, patientPhone: saved.phone },
-              { skipConfirmation: true }
+              { skipConfirmation: true, onSaved: result => {
+                if (result === 'ok') syncedApts += 1;
+                else pendingAppointments += 1;
+              } }
             );
-            syncedApts += 1;
           } catch {
-            // Best-effort secondary sync; do not block patient save
+            pendingAppointments += 1;
           }
         }
       }
-      setPatientTrustState(
-        typeof navigator !== 'undefined' && !navigator.onLine
-          ? mapWriteOutcomeToTrustState('offline_queued')
-          : 'LOCAL_COMMITTED'
-      );
+      setPatientTrustState(confirmed ? 'SERVER_CONFIRMED' : mapWriteOutcomeToTrustState('offline_queued'));
       setPatientSheetOpen(false);
       setSelectedPatientId(saved.id);
       setLastSavedTrtHandoff(null);
@@ -1312,7 +1295,13 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         phone: saved.phone,
         fileNumber: saved.fileNumber,
       });
-      setSuccessFeedback(
+      if (!confirmed || pendingAppointments > 0) {
+        setFeedbackTone('pending');
+        setFeedbackMsg([
+          confirmed ? 'پرونده در سرور ثبت شد.' : 'پرونده روی دستگاه ذخیره شد و در صف همگام‌سازی است. دوباره ثبت نکنید.',
+          pendingAppointments ? 'تغییرات ' + toPersianDigits(pendingAppointments) + ' نوبت هنوز تأیید نشده است.' : '',
+        ].filter(Boolean).join(' '));
+      } else setSuccessFeedback(
         syncedApts > 0
           ? `پرونده ${saved.fullName} (شماره ${toPersianDigits(saved.fileNumber)}) ذخیره و ${toPersianDigits(syncedApts)} نوبت فعال همگام‌سازی شد.`
           : `پرونده ${saved.fullName} (شماره ${toPersianDigits(saved.fileNumber)}) ذخیره شد.`
@@ -1991,6 +1980,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           className={`mb-3 rounded-2xl border px-3.5 py-2.5 text-xs font-bold space-y-2 ${
             feedbackTone === 'error'
               ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+              : feedbackTone === 'pending'
+              ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-700 text-amber-950 dark:text-amber-100'
               : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
           }`}
         >
@@ -4313,7 +4304,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                       )}
                     </div>
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
+                      <label htmlFor="patient-document" className="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">
                         {idType === 'foreign' ? (
                           <>کد فراگیر / گذرنامه <span className="text-rose-600">*</span></>
                         ) : idType === 'infant' ? (
@@ -4328,47 +4319,32 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                         autoComplete="off"
                         required={idType !== 'infant'}
                         inputMode={idType === 'foreign' ? 'text' : 'numeric'}
-                        maxLength={idType === 'foreign' ? 16 : 10}
+                        id="patient-document"
+                        aria-invalid={Boolean(nationalId.trim() && !patientDocument.ok)}
+                        aria-describedby={nationalId.trim() ? 'patient-document-result' : undefined}
                         value={nationalId}
                         onChange={(e) => setNationalId(e.target.value)}
                         dir={nationalId ? 'ltr' : 'rtl'}
                         placeholder={idType === 'foreign' ? 'کد فراگیر / گذرنامه' : 'مثلاً ۰۰۱۲۳۴۵۶۷۸'}
                         className={`w-full rounded-2xl border bg-slate-50 dark:bg-slate-800/80 px-3 py-2.5 text-sm tabular-nums text-right text-slate-900 dark:text-slate-100 ${
-                          (nationalId.trim() &&
-                            idType === 'iranian' &&
-                            !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))) ||
-                          (nationalId.trim() &&
-                            idType === 'foreign' &&
-                            !isValidForeignId(
-                              toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
-                            ))
+                          nationalId.trim() && !patientDocument.ok
                             ? 'border-rose-400'
                             : 'border-slate-200 dark:border-slate-700'
                         }`}
                       />
-                      {nationalId.trim() && idType !== 'infant' && (() => {
-                        const ok =
-                          idType === 'iranian'
-                            ? isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
-                            : isValidForeignId(
-                                toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
-                              );
-                        return (
-                          <p
-                            className={`mt-1 text-[11px] font-bold ${
-                              ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {ok
-                              ? idType === 'iranian'
-                                ? '✓ کد ملی معتبر است'
-                                : '✓ شناسه معتبر است'
-                              : idType === 'iranian'
-                              ? 'کد ملی ۱۰ رقمی معتبر نیست'
-                              : 'حداقل ۶ کاراکتر معتبر وارد کنید'}
-                          </p>
-                        );
-                      })()}
+                      {nationalId.trim() && (
+                        <p
+                          id="patient-document-result"
+                          role="status"
+                          className={`mt-1 text-[11px] font-bold ${
+                            patientDocument.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {patientDocument.ok
+                            ? 'قالب شناسه درست است'
+                            : patientDocument.message}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1">
@@ -4621,18 +4597,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   if (!isValidIranianMobile(normalizeIranianMobile(phone))) {
                     missing.push('موبایل معتبر');
                   }
-                  if (
-                    idType === 'iranian' &&
-                    !isValidIranianNationalId(toEnglishDigits(nationalId.trim()).replace(/\D/g, ''))
-                  ) {
-                    missing.push('کد ملی معتبر');
-                  } else if (
-                    idType === 'foreign' &&
-                    !isValidForeignId(
-                      toEnglishDigits(nationalId.trim()).toUpperCase().replace(/[^A-Z0-9]/g, '')
-                    )
-                  ) {
-                    missing.push('کد فراگیر معتبر');
+                  if (!patientDocument.ok) {
+                    missing.push(idType === 'foreign' ? 'شناسه اتباع یا گذرنامه معتبر' : 'کد ملی معتبر');
                   }
                   if (!fileNumber.trim()) missing.push('شماره پرونده');
                   if (!gender) missing.push('جنسیت');

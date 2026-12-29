@@ -58,10 +58,14 @@ export const auth={currentUser:{uid:'fixture-mounted-actor',email:'fixture@examp
 export const db=null,CLINIC_ID='fixture-only',OWNER_EMAIL='owner@example.invalid',HAS_FIRESTORE_DB=false,SCOPES=[];
 export const OperationType={WRITE:'write',READ:'read',GET:'get',LIST:'list',UPDATE:'update',DELETE:'delete',CREATE:'create'};
 export const getCurrentClinicActorUid=()=>auth.currentUser?.uid??null;
+export const getCurrentFirebaseAuthUser=()=>auth.currentUser??null;
 export const getFirebaseIdToken=async()=> 'fixture-only-token';
 export const getDriveAccessToken=()=>null;
 export const getStaffPasswordSessionUser=()=>null;
 export const getStaffLogoutWarning=()=> '';
+export const loadFirestoreRuntime=async()=>null;
+export const restoreStaffPasswordSession=async()=>null;
+export const subscribeFirebaseAuthState=cb=>{cb(auth.currentUser??null);return()=>{};};
 export const subscribeStaffPasswordSession=cb=>{cb(null);return()=>{};};
 export const testConnection=async()=>true;
 export const handleFirestoreError=e=>{throw e;};

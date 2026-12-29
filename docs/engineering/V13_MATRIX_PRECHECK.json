@@ -1,0 +1,60 @@
+{
+  "directive": "MD-MED-V13-001",
+  "checker": "MinaDental-V13-Kit/check.py",
+  "matrix": "docs/engineering/V12_COVERAGE.csv",
+  "verdict": "HOLD",
+  "release_authorized": false,
+  "commit": "295bad14b2c275ebfe0ee074e9d39754cc043c0f",
+  "build": "PRECHECK-NO-RC",
+  "unique_rows": 987,
+  "states": {
+    "NOT_RUN": 987
+  },
+  "counts": {
+    "NOT_ACCEPTED": 987,
+    "UNASSESSED": 969
+  },
+  "issue_count": 1956,
+  "sample_issues": [
+    [
+      "MD-V12-COV-M01",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M02",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M03",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M04",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M05",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M06",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M07",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M08",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M09",
+      "NOT_ACCEPTED"
+    ],
+    [
+      "MD-V12-COV-M10",
+      "NOT_ACCEPTED"
+    ]
+  ]
+}

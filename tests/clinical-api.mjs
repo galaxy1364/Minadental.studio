@@ -1,0 +1,95 @@
+// Disposable PostgreSQL only. Real application routes, staff cookies and browser IndexedDB.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {stripTypeScriptTypes} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {once} from 'node:events';
+const env=process.env;
+assert.equal(env.MD_DISPOSABLE_QA,'yes');
+assert.equal(env.SQL_HOST,'127.0.0.1');
+assert.equal(env.SQL_DB_NAME,'md_qa_api');
+assert.equal(env.SQL_PORT,env.MD_LOCAL_PG==='temporary'?'55447':'5432');
+assert.equal(env.SQL_PASSWORD,'qa_only');
+assert.equal(env.MINADENTAL_NO_AUTO_START,'1');
+const {chromium}=await import(env.MD_PACKAGED_CHROME?'playwright-core':'playwright');
+const opts={};
+if(env.MD_PACKAGED_CHROME){
+  const {default:c}=await import('@sparticuz/chromium');
+  opts.args=c.args.filter(x=>x!=='--single-process');opts.executablePath=await c.executablePath();
+}
+const {pool}=await import('../src/db/index.ts');
+const {CLINIC_ID,setStaffPasswordSql}=await import('../src/db/clinicRepo.ts');
+const {createClinicApiApp}=await import('../server.ts');
+const {isImplantCoveredByTreatment,getStandaloneActiveImplants}=await import('../src/utils/financeEngine.ts');
+const im={patientName:'بیمار تست',patientId:'p',toothPalmer:'UR 6',stage:'placed'};
+const treatment={...im,patientId:'other',title:'ایمپلنت'};
+assert.equal(isImplantCoveredByTreatment(im,[treatment]),false);
+assert.equal(getStandaloneActiveImplants([im],[treatment]).length,1);
+assert.equal(getStandaloneActiveImplants([im],[{...treatment,patientId:'p'}]).length,0);
+let server,browser;
+try {
+  assert.equal((await pool.query('select 1 from clinics')).rowCount,0);
+  await pool.query("insert into clinics(clinic_id,clinic_name,owner_email,reminder_prefs_json) values($1,'QA','owner@example.invalid',$2)",
+    [CLINIC_ID,JSON.stringify({securityLock:{strictAdminOnlyEdit:false}})]);
+  const password=randomUUID();
+  for(const [role,permissions] of [['secretary',['patients_write','appointments_write']],['doctor',['patients_write','treatments_write']],['accountant',['finance_manage']]]){
+    await pool.query("insert into staff_members(id,clinic_id,name,email,role,share_model,permissions_json) values($1,$2,$1,$3,$1,'percent',$4)",
+      [role,CLINIC_ID,role+'@example.invalid',JSON.stringify(permissions)]);
+    await setStaffPasswordSql({staffId:role,newPassword:password,actorUid:'qa',actorEmail:'owner@example.invalid',ctx:{isOwner:true,staff:{role:'admin'}}});
+  }
+  const app=await createClinicApiApp();
+  server=app.listen(0,'127.0.0.1');await once(server,'listening');
+  const url='http://127.0.0.1:'+server.address().port;
+  const code=stripTypeScriptTypes(readFileSync('src/utils/clinicIndexedDb.ts','utf8'));
+  browser=await chromium.launch(opts);
+  async function session(role){
+    const ctx=await browser.newContext();
+    const page=await ctx.newPage();
+    await page.route(url+'/qa-client',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>QA</title>'}));
+    await page.goto(url+'/qa-client');
+    await page.route(url+'/qa-db.js',route=>route.fulfill({contentType:'text/javascript',body:code}));
+    await page.evaluate(async()=>{window.db=await import('/qa-db.js')});
+    const status=await page.evaluate(async data=>(await fetch('/api/auth/staff-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).status,{identifier:role+'@example.invalid',password});
+    assert.equal(status,200,role+' login '+status);
+    return page;
+  }
+  const a=await session('secretary'),b=await session('doctor'),c=await session('accountant');
+  console.log('3 independent browser profiles signed in');
+  const write=(page,record,key=randomUUID(),version,entityType='patient')=>page.evaluate(async args=>{
+    const r=await fetch('/api/sql/entity',{method:'POST',headers:{'Content-Type':'application/json','X-Idempotency-Key':args.key},
+      body:JSON.stringify({entityType:args.entityType,record:args.record,expectedUpdatedAt:args.version})});
+    const data=await r.json();
+    return {status:r.status,replayed:r.headers.get('X-Idempotent-Replayed'),code:data.code,updated:data.entityUpdatedAtIso,ok:data.ok};
+  },{record,key,version,entityType});
+  const boot=page=>page.evaluate(async()=>{const r=await fetch('/api/sql/bootstrap');if(!r.ok)throw Error(String(r.status));return r.json()});
+  const patient={id:'qa-p',fileNumber:'1051',phone:'09000000001',fullName:'بیمار تست'};
+  await a.context().setOffline(true);
+  assert.ok(await a.evaluate(payload=>db.idbEnqueueOutbox({id:'qa',method:'UPSERT',entityType:'patient',ownerUid:'staff:secretary',payload,createdAt:Date.now()}),patient));
+  assert.equal(await b.evaluate(async()=>(await db.idbReadOutbox(true)).length),0);
+  await a.context().setOffline(false);
+  const row=await a.evaluate(async()=>(await db.idbReadOutbox(true))[0]);
+  const first=await write(a,row.payload,row.idempotencyKey);
+  assert.equal(first.status,200,JSON.stringify(first));assert.ok(first.updated&&first.ok);
+  const replay=await write(a,row.payload,row.idempotencyKey);
+  assert.equal(replay.replayed,'true');assert.equal(replay.updated,first.updated);
+  assert.ok(await a.evaluate(x=>db.acknowledgeOutboxItem(x),row));
+  assert.equal((await boot(b)).patients.find(x=>x.id===patient.id).fileNumber,'1051');
+  const edit=await write(b,{...patient,fullName:'ویرایش پزشک'},randomUUID(),first.updated);
+  assert.equal(edit.status,200,JSON.stringify(edit));
+  const stale=await write(a,{...patient,fullName:'ویرایش قبلی'},randomUUID(),first.updated);
+  assert.equal(stale.status,409,JSON.stringify(stale));assert.equal(stale.code,'CONFLICT_STALE_VERSION');
+  assert.equal((await boot(a)).patients.find(x=>x.id===patient.id).fullName,'ویرایش پزشک');
+  console.log('offline record, HTTP replay, cross-profile read and stale version passed');
+  const due={id:'qa-due',patientId:patient.id,patientName:patient.fullName,kind:'installment',title:'قسط',amount:8000000,dueDateKey:'1405-10-07',status:'pending'};
+  assert.equal((await write(a,due,randomUUID(),undefined,'financial')).status,403);
+  assert.equal((await write(c,due,randomUUID(),undefined,'financial')).status,200);
+  assert.equal((await boot(a)).financials.length,0);
+  assert.equal((await boot(c)).financials.length,1);
+  assert.equal((await write(c,{...patient,id:'forbidden',fileNumber:'1052'})).status,403);
+  assert.equal((await pool.query('select 1 from patients')).rowCount,1);
+  console.log('role permissions, financial visibility and patient count passed');
+}finally{
+  await browser?.close();
+  server?.closeAllConnections();server?.close();
+  await pool.end();
+}

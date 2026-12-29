@@ -241,7 +241,10 @@ test('M04-M05-REG-001: Arabic/ZWNJ implant deduplication and pos_transfer exclus
     paidAmount: 0,
     notes: '',
   };
-  assert.equal(isImplantCoveredByTreatment(im, [trt]), true);
+  // V5 strict identity: different patientIds sharing identical normalized Arabic/Persian names MUST NOT merge
+  assert.equal(isImplantCoveredByTreatment(im, [trt]), false);
+  // Same immutable patientId matches properly
+  assert.equal(isImplantCoveredByTreatment({ ...im, patientId: trt.patientId }, [trt]), true);
 
   // BigInt 64-bit Rial precision check
   const bigSum = addMoneyBigInt([600_000_000n, 480_000_000n, 1_200_000_000_000n]);

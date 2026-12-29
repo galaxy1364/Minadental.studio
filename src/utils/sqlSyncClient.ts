@@ -453,7 +453,9 @@ export async function upsertSqlEntity(
       : undefined;
   delete recObj.updatedAtIso;
   const resolvedExpectedUpdatedAt =
-    expectedUpdatedAt || inlineUpdatedAt || entityUpdatedAtCache.get(`${entityType}:${safeId}`);
+    expectedUpdatedAt ||
+    inlineUpdatedAt ||
+    (entityType === 'financial' ? undefined : entityUpdatedAtCache.get(`${entityType}:${safeId}`));
 
   const autoKey =
     idempotencyKey ||
@@ -463,7 +465,7 @@ export async function upsertSqlEntity(
     revision: string;
     serverTime: string;
     entityUpdatedAtIso?: string;
-  }>('/api/sql/entity', {
+  }>(entityType === 'financial' && recObj.collectionRequest ? '/api/sql/collect-installment' : '/api/sql/entity', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': autoKey },
     body: JSON.stringify({
@@ -1411,6 +1413,26 @@ export async function triggerRemoteWipeSqlApi(payload: {
   return sqlFetch('/api/security/remote-wipe', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export type DailyDirectFlow = {
+  day: string;
+  currency: 'IRR';
+  scope: 'DIRECT_EVENTS_ONLY';
+  netRial: string;
+  channels: Array<{
+    method: 'cash' | 'pos' | 'transfer';
+    gross: string;
+    refunds: string;
+    reversals: string;
+    net: string;
+  }>;
+};
+
+export function fetchDailyDirectFlow(day: string) {
+  return sqlFetch<DailyDirectFlow>(`/api/sql/direct-flow?day=${encodeURIComponent(day)}`, {
+    cache: 'no-store',
   });
 }
 

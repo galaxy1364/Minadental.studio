@@ -1,0 +1,9 @@
+asset_id,name,owner,environment,classification,dependencies,recovery_priority,backup_policy,controls,version,known_risks
+MD-AST-001,galaxy1364/Minadental.studio GitHub Repo,Owner,Source,Internal/Confidential,GitHub,P1,Git distributed history,PR review + branch checks,fb1495b,V10-CI-MOUNTED
+MD-AST-002,Supabase PostgreSQL 17 (kpyvkewtbevtxxhbjofz),Owner/Infra,Staging/Cloud,Restricted PHI & Financial,Pooler aws-1-us-west-2,P0,Manual SQL bootstrap verified; offsite PITR NOT_RUN,27/27 RLS + 21 triggers + 31 FKs + SSL,PG 17.12,V10-SEC-ROTATE;V10-DR-OFFSITE;BUG-P1-007
+MD-AST-003,Local Docker PG16 Audit DB (minadental-pg-audit),QA/Dev,Isolated Test,Synthetic Only,Docker 127.0.0.1:5432,P3,pg_dump restore drill PASS (123974B RTO=3.13s),Isolated network + qa_only pwd,PG 16,None (test only)
+MD-AST-004,Express API Server (server.ts),Codex,App Runtime,Restricted PHI & Financial,PostgreSQL + staffSession,P0,Stateless; git rebuildable,CSRF + CSP + HSTS + no-store + express@4.22.3,4.22.3,BUG-P1-004
+MD-AST-005,Staff Session Signing Key (STAFF_SESSION_SECRET),Infra/Owner,Runtime Secret,Authentication Secret,Express server.ts,P0,Secret Manager (must not be in Git),HMAC-SHA256 + kid rotation + jti revocation,mdk-v1,BUG-P1-004
+MD-AST-006,PWA Client & IndexedDB Outbox,Antigravity,Browser/Mobile,Restricted PHI (Local),Service Worker + IDB,P1,Sync outbox (ack.ok gated),ack.ok dequeue + strict patientId + no-store API,vite@8.4.6,V10-MOB-001
+MD-AST-007,Firebase Integration (firestore.rules),Owner/AI Studio,Cloud (External),Restricted PHI,Google AI Studio,P1,Managed by Firebase (not mounted in VM),firebase@13.5.1 (0 high CVEs),13.5.1,VM lacks FIREBASE_TOKEN
+MD-AST-008,Supply Chain SBOM (V10_SBOM.json),Codex,Build Artifact,Internal,package.json / node_modules,P2,Versioned in Git,CycloneDX 1.5 (45 direct deps),1.3.0,V10-DEP-001 (8 build-only moderates)
