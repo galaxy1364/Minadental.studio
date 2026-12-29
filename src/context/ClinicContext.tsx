@@ -90,6 +90,7 @@ import {
   Treatment,
 } from '../types/clinic';
 import {
+  captureClinicVaultGuard,
   computeOutboxRetryDecision,
   getOutboxActiveOwnerUid,
   idbBlockOutboxItem,
@@ -632,7 +633,12 @@ function mapPatientDoc(id: string, d: Record<string, unknown>): Patient {
   });
 }
 
-export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const ClinicProvider: React.FC<{
+  children: React.ReactNode;
+  actorUid?: string;
+  cacheScope?: string;
+  authorizedStaff?: StaffMember;
+}> = ({ children, actorUid: _actorUidProp, cacheScope: cacheScopeProp, authorizedStaff: _authorizedStaffProp }) => {
   const initial = useMemo(() => loadLegacyLocalSnapshot(), []);
   const [clinicName, setClinicName] = useState(initial.clinicName);
   const [services, setServices] = useState<ServiceCatalogItem[]>(initial.services);
@@ -2944,11 +2950,22 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ) {
         return null;
       }
+      let vaultGuard: (() => boolean) | null = null;
+      if (cacheScopeProp) {
+        try {
+          vaultGuard = captureClinicVaultGuard(cacheScopeProp);
+        } catch {
+          return null;
+        }
+      }
       const { requests, cache } = dossierSession;
       const token = Symbol();
       requests.set(cleanId, token);
       const isCurrent = () =>
-        dossierSession.active && isActorConsistent() && requests.get(cleanId) === token;
+        dossierSession.active &&
+        isActorConsistent() &&
+        (!vaultGuard || vaultGuard()) &&
+        requests.get(cleanId) === token;
       try {
         const before = await idbReadOutboxSnapshot();
         if (!isCurrent() || before.pending || before.blocked || before.unassigned) {
@@ -3029,7 +3046,7 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     },
-    [firebaseUser, dossierSession]
+    [firebaseUser, dossierSession, cacheScopeProp]
   );
 
   const hasPermission = useCallback(

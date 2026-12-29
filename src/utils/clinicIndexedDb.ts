@@ -1,4 +1,11 @@
 import type { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
+import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
+import { isLeaseFresh, canRenewLease } from '../lib/clinicSessionLease.mjs';
+import {
+  createVaultHeader,
+  unlockVaultHeader,
+  deriveVaultIndexKey,
+} from '../lib/clinicVault.mjs';
 
 const LEGACY_DB_NAME = 'minadental_idb_v2';
 const DB_NAME = 'minadental_idb_v3';
@@ -1441,4 +1448,158 @@ export async function assertNoPendingRecoveryWork(): Promise<void> {
       else resolve();
     };
   });
+}
+
+// =====================================================================
+// Scoped Vault & Cache-Lease API (restored from 8f06f6e for C2A/ClinicAccessBoundary)
+// Additive on top of minadental_idb_v3 without breaking DB01-DB10 or RC02/RC03.
+// =====================================================================
+type CacheGrant = { actorUid: string; scope: string; verifiedAt: number };
+type VaultGrant = { scope: string; key: CryptoKey; indexKey: CryptoKey };
+const VAULT_HEADER_KEY = '__vault_header_v1__';
+let cacheGrant: CacheGrant | null = null;
+let vaultGrant: VaultGrant | null = null;
+let registeredActorReader: (() => string | null) | null = null;
+
+export function registerClinicActorReader(reader: (() => string | null) | null): void {
+  registeredActorReader = reader;
+}
+
+function readCurrentVaultActor(): string | null {
+  if (registeredActorReader) return registeredActorReader();
+  return typeof activeOutboxOwnerUid === 'string' ? activeOutboxOwnerUid : null;
+}
+
+function openScopedVaultDb(scope: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(scope, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
+        db.createObjectStore(SNAPSHOT_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('VAULT_OPEN_FAILED'));
+  });
+}
+
+function readVaultKv(db: IDBDatabase, key: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
+    const req = tx.objectStore(SNAPSHOT_STORE).get(key);
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error ?? new Error('VAULT_READ_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('VAULT_READ_FAILED'));
+  });
+}
+
+function writeVaultKv(db: IDBDatabase, key: string, value: unknown, createOnly = false): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+    const store = tx.objectStore(SNAPSHOT_STORE);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('VAULT_WRITE_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('VAULT_WRITE_FAILED'));
+    if (createOnly) store.add(value, key);
+    else store.put(value, key);
+  });
+}
+
+export function activateClinicCacheScope(actorUid: string, scope: string): void {
+  const active = readCurrentVaultActor();
+  if ((active !== null && active !== actorUid) || !scope.startsWith('minadental_cache_v4:')) {
+    throw new Error('CACHE_SCOPE_DENIED');
+  }
+  vaultGrant = null;
+  cacheGrant = { actorUid, scope, verifiedAt: Date.now() };
+  setOutboxActiveOwnerUid(actorUid);
+}
+
+export function clearClinicCacheScope(expected?: string): void {
+  if (!expected || cacheGrant?.scope === expected) {
+    cacheGrant = null;
+    vaultGrant = null;
+  }
+}
+
+export function getClinicCacheScope(): string | null {
+  if (!cacheGrant || !isLeaseFresh(cacheGrant.verifiedAt, Date.now())) {
+    clearClinicCacheScope();
+    return null;
+  }
+  const active = readCurrentVaultActor() ?? cacheGrant.actorUid;
+  const scope = cacheScopeForActor(cacheGrant, active);
+  if (!scope) clearClinicCacheScope();
+  return scope;
+}
+
+export function renewClinicCacheScope(actorUid: string, scope: string): boolean {
+  const current = cacheGrant;
+  const active = readCurrentVaultActor() ?? actorUid;
+  if (!current || active !== actorUid || !canRenewLease(current, actorUid, scope, Date.now())) {
+    return false;
+  }
+  current.verifiedAt = Date.now();
+  return true;
+}
+
+export function captureClinicVaultGuard(scope: string): () => boolean {
+  const capturedCache = cacheGrant;
+  const capturedVault = vaultGrant;
+  if (!scope || scope !== getClinicCacheScope() || capturedVault?.scope !== scope) {
+    throw new Error('VAULT_LOCKED');
+  }
+  return () =>
+    getClinicCacheScope() === scope &&
+    cacheGrant === capturedCache &&
+    vaultGrant === capturedVault;
+}
+
+export function isClinicVaultUnlocked(scope: string): boolean {
+  return Boolean(vaultGrant?.scope === scope && getClinicCacheScope() === scope);
+}
+
+export async function hasClinicVaultHeader(scope: string): Promise<boolean> {
+  const db = await openScopedVaultDb(scope);
+  try {
+    return (await readVaultKv(db, VAULT_HEADER_KEY)) !== undefined;
+  } finally {
+    db.close();
+  }
+}
+
+export async function unlockClinicVault(
+  scope: string,
+  passphrase: string,
+  create: boolean
+): Promise<void> {
+  const initialGrant = cacheGrant;
+  if (!initialGrant || getClinicCacheScope() !== scope) {
+    throw new Error('CACHE_SCOPE_CHANGED');
+  }
+  const db = await openScopedVaultDb(scope);
+  try {
+    let header = await readVaultKv(db, VAULT_HEADER_KEY);
+    let key: CryptoKey;
+    if (header === undefined) {
+      if (!create) throw new Error('VAULT_SETUP_REQUIRED');
+      const created = await createVaultHeader(passphrase, scope);
+      if (scope !== getClinicCacheScope() || cacheGrant !== initialGrant) {
+        throw new Error('CACHE_SCOPE_CHANGED');
+      }
+      await writeVaultKv(db, VAULT_HEADER_KEY, created.header, true);
+      header = created.header;
+      key = created.key;
+    } else {
+      key = await unlockVaultHeader(passphrase, scope, header);
+    }
+    const indexKey = await deriveVaultIndexKey(passphrase, (header as { salt: Uint8Array }).salt);
+    if (scope !== getClinicCacheScope() || cacheGrant !== initialGrant) {
+      throw new Error('CACHE_SCOPE_CHANGED');
+    }
+    vaultGrant = { scope, key, indexKey };
+  } finally {
+    db.close();
+  }
 }
