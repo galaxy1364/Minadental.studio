@@ -809,6 +809,17 @@ export function getOutboxActiveOwnerUid(): string | null | undefined {
   return activeOutboxOwnerUid;
 }
 
+function queueEpochKey(owner?: string | null): string {
+  return `queueEpoch:${owner ?? '__global__'}`;
+}
+
+function nextQueueEpochToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 export async function idbEnqueueOutbox(item: OutboxMutation): Promise<boolean> {
   try {
     // Reject stale cross-actor writes when an active actor scope is enforced (DB04)
@@ -836,7 +847,9 @@ export async function idbEnqueueOutbox(item: OutboxMutation): Promise<boolean> {
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+      // Tracks enqueue + acknowledgement even when both queue snapshots are empty (MD-RC02-D17).
+      tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), queueEpochKey(resolvedOwner));
       tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => {
@@ -890,16 +903,26 @@ export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<nu
   }
 }
 
-async function readAllDecryptedOutbox(strict = false): Promise<OutboxMutation[]> {
+async function readAllDecryptedOutboxWithEpoch(
+  strict = false,
+  ownerForEpoch?: string | null
+): Promise<{ items: OutboxMutation[]; epoch: string | null }> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
-    const rawItems = await new Promise<unknown[]>((resolve, reject) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readonly');
-      const req = tx.objectStore(OUTBOX_STORE).getAll();
-      tx.oncomplete = () => resolve(req.result);
-      tx.onabort = tx.onerror = () => reject(new Error('QUEUE_READ_FAILED'));
-    });
+    const { rawItems, epoch } = await new Promise<{ rawItems: unknown[]; epoch: string | null }>(
+      (resolve, reject) => {
+        const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readonly');
+        const marker = tx.objectStore(SNAPSHOT_STORE).get(queueEpochKey(ownerForEpoch));
+        const req = tx.objectStore(OUTBOX_STORE).getAll();
+        tx.oncomplete = () =>
+          resolve({
+            rawItems: req.result,
+            epoch: typeof marker.result === 'string' ? marker.result : null,
+          });
+        tx.onabort = tx.onerror = () => reject(new Error('QUEUE_READ_FAILED'));
+      }
+    );
     const decrypted = await Promise.all(
       rawItems.map(async (raw) => {
         const item = await decryptLocalRecordAesGcm<OutboxMutation>(raw, key);
@@ -909,11 +932,16 @@ async function readAllDecryptedOutbox(strict = false): Promise<OutboxMutation[]>
         return item;
       })
     );
-    return decrypted.filter((x): x is OutboxMutation => Boolean(x));
+    return { items: decrypted.filter((x): x is OutboxMutation => Boolean(x)), epoch };
   } catch {
     if (strict) throw new Error('QUEUE_READ_FAILED');
-    return [];
+    return { items: [], epoch: null };
   }
+}
+
+async function readAllDecryptedOutbox(strict = false): Promise<OutboxMutation[]> {
+  const { items } = await readAllDecryptedOutboxWithEpoch(strict, activeOutboxOwnerUid);
+  return items;
 }
 
 export async function idbReadOutbox(
@@ -959,7 +987,10 @@ async function changeQueuedVersion(
   try {
     const db = await openClinicDb();
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(conflict ? [OUTBOX_STORE, CONFLICTS_STORE] : OUTBOX_STORE, 'readwrite');
+      const stores = conflict
+        ? [OUTBOX_STORE, CONFLICTS_STORE, SNAPSHOT_STORE]
+        : [OUTBOX_STORE, SNAPSHOT_STORE];
+      const tx = db.transaction(stores, 'readwrite');
       const store = tx.objectStore(OUTBOX_STORE);
       let changed = false;
       tx.oncomplete = () => resolve(changed);
@@ -971,6 +1002,10 @@ async function changeQueuedVersion(
         if (conflict) tx.objectStore(CONFLICTS_STORE).add(conflict);
         if (replacement) store.put({id: item.id, ...replacement});
         else store.delete(item.id);
+        tx.objectStore(SNAPSHOT_STORE).put(
+          nextQueueEpochToken(),
+          queueEpochKey(item.ownerUid ?? activeOutboxOwnerUid)
+        );
         changed = true;
       };
     });
@@ -1018,13 +1053,17 @@ export async function idbRemoveOutboxItem(target: string | OutboxMutation): Prom
       if (decrypted && decrypted.ownerUid !== activeOutboxOwnerUid) return false;
       // Bare string delete when active actor is set must NOT delete unversioned conflicts blindly
       return await new Promise<boolean>((resolve) => {
-        const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+        const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
         let changed = false;
         const req = tx.objectStore(OUTBOX_STORE).get(target);
         req.onsuccess = () => {
           const row = req.result;
           if (!isEncryptedLocalEnvelope(raw) || !isEncryptedLocalEnvelope(row) || row.iv !== raw.iv) return;
           tx.objectStore(OUTBOX_STORE).delete(target);
+          tx.objectStore(SNAPSHOT_STORE).put(
+            nextQueueEpochToken(),
+            queueEpochKey(decrypted?.ownerUid ?? activeOutboxOwnerUid)
+          );
           changed = true;
         };
         tx.oncomplete = () => resolve(changed);
@@ -1032,8 +1071,9 @@ export async function idbRemoveOutboxItem(target: string | OutboxMutation): Prom
       });
     }
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
+      const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
       tx.objectStore(OUTBOX_STORE).delete(target);
+      tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), queueEpochKey(undefined));
       tx.oncomplete = () => resolve(true);
       tx.onabort = tx.onerror = () => resolve(false);
     });
@@ -1136,9 +1176,17 @@ export async function idbReadOutboxSnapshot(): Promise<{
   unassigned: number;
   generation: string | null;
 }> {
-  const items = await idbReadOutbox();
+  const effectiveOwner = activeOutboxOwnerUid;
+  if (effectiveOwner === null) {
+    return { pending: 0, blocked: 0, unassigned: 0, generation: null };
+  }
+  const { items: all, epoch } = await readAllDecryptedOutboxWithEpoch(false, effectiveOwner);
+  const items =
+    typeof effectiveOwner === 'string'
+      ? all.filter((item) => item.ownerUid === effectiveOwner)
+      : all;
   const counts = summarizeOutboxItems(items);
-  return { ...counts, generation: computeOutboxGeneration(items) };
+  return { ...counts, generation: epoch ?? computeOutboxGeneration(items) };
 }
 
 export async function idbReadOutboxStatus(): Promise<{

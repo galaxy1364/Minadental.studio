@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -90,12 +91,14 @@ import {
 } from '../types/clinic';
 import {
   computeOutboxRetryDecision,
+  getOutboxActiveOwnerUid,
   idbBlockOutboxItem,
   idbEnqueueOutbox,
   idbLookupCallerByPhone,
   idbReadBackups,
   idbReadConflicts,
   idbReadOutbox,
+  idbReadOutboxSnapshot,
   idbRemoteWipeAll,
   idbRemoveConflict,
   acknowledgeOutboxItem,
@@ -685,10 +688,29 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const sqlPatientsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlTreatmentsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
   const sqlFinancialsCursorRef = useRef<{ updatedAtIso: string; id: string } | null>(null);
-  const hydratedDossierAtRef = useRef<Map<string, number>>(new Map());
-  const hydratedDossierCountsRef = useRef<
-    Map<string, { attachmentsCount?: number; consentsCount?: number }>
-  >(new Map());
+  const dossierSession = useMemo(
+    () => ({
+      active: false,
+      requests: new Map<string, symbol>(),
+      cache: new Map<
+        string,
+        {
+          at: number;
+          epoch: string | null;
+          counts: { attachmentsCount?: number; consentsCount?: number };
+        }
+      >(),
+    }),
+    [firebaseUser]
+  );
+  useLayoutEffect(() => {
+    dossierSession.active = true;
+    return () => {
+      dossierSession.active = false;
+      dossierSession.requests.clear();
+      dossierSession.cache.clear();
+    };
+  }, [dossierSession]);
   const lastSqlRevisionRef = useRef<string>('');
   const lastSqlSyncTimeRef = useRef<string>('');
   const autoDriveBackupDateRef = useRef<string>('');
@@ -2908,17 +2930,67 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       patientId: string
     ): Promise<{ attachmentsCount?: number; consentsCount?: number } | null> => {
       const cleanId = patientId.trim();
-      if (!cleanId || !firebaseUser || !firebaseUser.emailVerified) return null;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
+      const owner = firebaseUser?.uid;
+      const isActorConsistent = () => {
+        const activeOwner = getOutboxActiveOwnerUid();
+        return activeOwner !== null && (activeOwner === undefined || activeOwner === owner);
+      };
+      if (
+        !cleanId ||
+        !owner ||
+        !firebaseUser.emailVerified ||
+        !dossierSession.active ||
+        !isActorConsistent()
+      ) {
+        return null;
       }
-      const lastFetched = hydratedDossierAtRef.current.get(cleanId) || 0;
-      if (Date.now() - lastFetched < 12000) {
-        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
-      }
-      hydratedDossierAtRef.current.set(cleanId, Date.now());
+      const { requests, cache } = dossierSession;
+      const token = Symbol();
+      requests.set(cleanId, token);
+      const isCurrent = () =>
+        dossierSession.active && isActorConsistent() && requests.get(cleanId) === token;
       try {
+        const before = await idbReadOutboxSnapshot();
+        if (!isCurrent() || before.pending || before.blocked || before.unassigned) {
+          return null;
+        }
+        const prior = cache.get(cleanId);
+        if (prior && prior.epoch === before.generation && Date.now() - prior.at < 12000) {
+          return prior.counts;
+        }
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          return null;
+        }
         const dossier = await fetchPatientDossierSql(cleanId);
+        if (!isCurrent() || dossier.patient?.id !== cleanId) {
+          return null;
+        }
+        const groups = [
+          dossier.appointments,
+          dossier.treatments,
+          dossier.financials,
+          dossier.labOrders,
+          dossier.implants,
+        ];
+        if (
+          groups.some(
+            (rows) =>
+              !Array.isArray(rows) ||
+              rows.some((row) => !row?.id || row.patientId !== cleanId)
+          )
+        ) {
+          return null;
+        }
+        const after = await idbReadOutboxSnapshot();
+        if (
+          !isCurrent() ||
+          after.pending ||
+          after.blocked ||
+          after.unassigned ||
+          after.generation !== before.generation
+        ) {
+          return null;
+        }
         if (dossier.patient) {
           setPatients((prev) => mergeById(prev, [unpackPatientItem(dossier.patient)]));
         }
@@ -2942,21 +3014,22 @@ export const ClinicProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (dossier.implants.length) {
           setImplants((prev) => mergeById(prev, dossier.implants));
         }
-        if (dossier.messages.length) {
-          setMessages((prev) => mergeById(prev, dossier.messages));
-        }
+        // D20: Do not merge phone-only dossier messages until messages have an explicit patientId link.
         const counts = {
           attachmentsCount: dossier.attachmentsCount,
           consentsCount: dossier.consentsCount,
         };
-        hydratedDossierCountsRef.current.set(cleanId, counts);
+        cache.set(cleanId, { at: Date.now(), epoch: after.generation, counts });
         return counts;
       } catch {
-        // silently ignore offline/unavailable dossier hydration
-        return hydratedDossierCountsRef.current.get(cleanId) ?? null;
+        return null;
+      } finally {
+        if (requests.get(cleanId) === token) {
+          requests.delete(cleanId);
+        }
       }
     },
-    [firebaseUser]
+    [firebaseUser, dossierSession]
   );
 
   const hasPermission = useCallback(

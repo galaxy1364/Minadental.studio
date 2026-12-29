@@ -1382,7 +1382,7 @@ export async function getPatientDossierSql(patientId: string) {
   const patRow = patRows[0];
   if (!patRow) return null;
 
-  const [aptRows, trtRows, finRows, labRows, impRows, msgRows, attCountRows, conCountRows] = await Promise.all([
+  const [aptRows, trtRows, finRows, labRows, impRows, attCountRows, conCountRows] = await Promise.all([
     db
       .select()
       .from(appointments)
@@ -1413,14 +1413,6 @@ export async function getPatientDossierSql(patientId: string) {
       .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId), isNull(implantCases.archivedAt)))
       .orderBy(desc(implantCases.updatedAt))
       .limit(100),
-    patRow.phone
-      ? db
-          .select()
-          .from(clinicMessages)
-          .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone), isNull(clinicMessages.archivedAt)))
-          .orderBy(desc(clinicMessages.updatedAt))
-          .limit(100)
-      : Promise.resolve([]),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(patientAttachments)
@@ -1465,7 +1457,8 @@ export async function getPatientDossierSql(patientId: string) {
       ...unpackImplantCaseItem(r as unknown as ImplantCase),
       updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
     })),
-    messages: msgRows,
+    // A phone number can be shared. Require a patient link before exposing messages (MD-RC02-D20).
+    messages: [],
     attachmentsCount: attCountRows[0]?.count ?? 0,
     consentsCount: conCountRows[0]?.count ?? 0,
   };
