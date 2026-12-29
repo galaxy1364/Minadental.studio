@@ -161,3 +161,23 @@ jobs:
             ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/$db"
             node --import tsx tests/variable-payments-e2e.mjs
           done
+      - name: Mixed collection, Jalali, stale revision, and lock safety (MD-RC05-B)
+        if: success() || failure()
+        env:
+          MD_DISPOSABLE_QA: 'yes'
+          SQL_HOST: 127.0.0.1
+          SQL_PORT: '5432'
+          SQL_USER: postgres
+          SQL_PASSWORD: qa_only
+          PGPASSWORD: qa_only
+          SQL_DB_NAME: md_qa_mixed
+          SQL_SSL: 'false'
+          DATABASE_URL: ''
+          MINADENTAL_NO_AUTO_START: '1'
+        run: |
+          set -euo pipefail
+          dropdb -h 127.0.0.1 -U postgres --if-exists md_qa_mixed
+          createdb -h 127.0.0.1 -U postgres md_qa_mixed
+          psql -h 127.0.0.1 -U postgres -d md_qa_mixed -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
+          ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_mixed"
+          node --import tsx tests/variable-payments-mixed.mjs

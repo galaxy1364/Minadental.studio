@@ -80,6 +80,7 @@ import {
   checkDatabaseReadinessSql,
   CLINIC_ID,
   collectVariableInstallmentPlanSql,
+  getVariablePlanStateSql,
   type ClinicEntityType,
   correctOrCancelTaxInvoiceSql,
   createConsentRequestSql,
@@ -1686,6 +1687,30 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/sql/plan-state/:planId', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const state = await getVariablePlanStateSql({
+        planId: String(req.params.planId || ''),
+        ctx,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(state);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ code: 'FORBIDDEN_PERMISSION', error: 'دسترسی مجاز نیست.' });
+        return;
+      }
+      if (msg.startsWith('INVALID_')) {
+        res.status(404).json({ code: msg.split(':')[0], error: msg.includes(':') ? msg.slice(msg.indexOf(':') + 1) : msg });
+        return;
+      }
+      res.status(500).json({ code: 'PLAN_STATE_FAILED', error: 'دریافت وضعیت برنامه اقساط با خطا مواجه شد.' });
     }
   });
 

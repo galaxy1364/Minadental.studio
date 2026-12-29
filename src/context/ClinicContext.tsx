@@ -4612,6 +4612,7 @@ export const ClinicProvider: React.FC<{
       const collectionRequest = installment && {
         id: installment.id, paidCount: installment.installmentPaidCount ?? 0,
         dueDateKey: installment.dueDateKey, amount: installment.amount,
+        ...(installment.installmentPlanId ? { allocatedAmount: installment.installmentAllocatedAmount ?? 0 } : {}),
       };
       const nextInstallment = installment && collectionRequest
         ? applyCollection(installment, record, collectionRequest) : undefined;

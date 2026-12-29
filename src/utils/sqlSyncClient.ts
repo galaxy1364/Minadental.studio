@@ -522,6 +522,31 @@ export async function collectVariableInstallmentPlanApi(payload: {
   });
 }
 
+export interface VariablePlanStateClientResult {
+  ok: true;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  principalTotal: number;
+  outstandingTotal: number;
+  installments: Array<{
+    id: string;
+    title: string;
+    dueDateKey: string;
+    scheduledAmount: number;
+    allocatedAmount: number;
+    remainingAmount: number;
+    status: 'pending' | 'paid';
+  }>;
+}
+
+export async function fetchVariablePlanStateApi(planId: string): Promise<VariablePlanStateClientResult> {
+  return sqlFetch<VariablePlanStateClientResult>(
+    `/api/sql/plan-state/${encodeURIComponent(planId)}`,
+    { cache: 'no-store' }
+  );
+}
+
 export async function fetchRemindersSummarySqlApi(): Promise<{
   totalActive: number;
   overdueCount: number;

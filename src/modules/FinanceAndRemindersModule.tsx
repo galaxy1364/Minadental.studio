@@ -2036,6 +2036,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     installmentPayLockRef.current = true;
     try {
       if (f.installmentPlanId) {
+        const dueRemaining = installmentStep(f).amount;
         const createdPay = await upsertFinancial(
           {
             patientId: f.patientId,
@@ -2044,7 +2045,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             toothPalmer: f.toothPalmer || '',
             kind: 'payment',
             title: `پرداخت ${f.title}`,
-            amount: f.amount,
+            amount: dueRemaining,
             issueDateKey: today,
             dueDateKey: today,
             status: 'paid',
@@ -2056,7 +2057,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           },
           { collect: f }
         );
-        await syncClearedFinancialToImplant(f, f.amount, createdPay.id, createdPay.paymentMethod);
+        await syncClearedFinancialToImplant(f, dueRemaining, createdPay.id, createdPay.paymentMethod);
         setFeedback('درخواست ثبت قسط انجام شد. وضعیت همگام‌سازی سند را بررسی کنید.');
         return;
       }
@@ -3226,7 +3227,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                 پرداخت قسط (
                                 {shortToman(
                                   grp.isPlanGroup
-                                    ? nextInst.amount
+                                    ? Math.max(0, nextInst.amount - (nextInst.installmentAllocatedAmount ?? 0))
                                     : nextInst.installmentAmountEach ??
                                         Math.round(nextInst.amount / Math.max(1, grp.totalSteps))
                                 )}

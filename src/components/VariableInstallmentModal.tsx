@@ -1,18 +1,20 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import type { FinancialItem } from '../types/clinic';
 import {
   computeVariablePlanAllocation,
   getInstallmentPaidAmount,
+  normalizeJalaliDateKey,
   parseVariableAmountToman,
   sortPlanInstallments,
   type VariablePaymentMethod,
 } from '../domain/variableCollection';
 import {
   collectVariableInstallmentPlanApi,
+  fetchVariablePlanStateApi,
   type VariableCollectionClientResult,
 } from '../utils/sqlSyncClient';
-import { formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '../utils/jalali';
+import { formatJalaliDisplay, getTodayJalaliKey, isValidJalaliKey, toPersianDigits } from '../utils/jalali';
 import { securePrefixedId } from '../utils/secureId';
 
 interface VariableInstallmentModalProps {
@@ -45,9 +47,19 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
   onClose,
   onCommitted,
 }) => {
-  const ordered = useMemo(() => sortPlanInstallments(planInstallments), [planInstallments]);
-  const focusedPaid = getInstallmentPaidAmount(focusedInstallment);
-  const focusedRemaining = Math.max(0, focusedInstallment.amount - focusedPaid);
+  const [serverRows, setServerRows] = useState<FinancialItem[] | null>(null);
+  const [planRevision, setPlanRevision] = useState<string | null>(null);
+  const [loadingRevision, setLoadingRevision] = useState<boolean>(true);
+  const [revisionError, setRevisionError] = useState<string>('');
+
+  const effectiveInstallments = serverRows ?? planInstallments;
+  const ordered = useMemo(() => sortPlanInstallments(effectiveInstallments), [effectiveInstallments]);
+  const effectiveFocused = useMemo(
+    () => ordered.find((x) => x.id === focusedInstallment.id) ?? focusedInstallment,
+    [ordered, focusedInstallment]
+  );
+  const focusedPaid = getInstallmentPaidAmount(effectiveFocused);
+  const focusedRemaining = Math.max(0, effectiveFocused.amount - focusedPaid);
   const totalOutstanding = useMemo(
     () =>
       ordered.reduce((sum, row) => sum + Math.max(0, row.amount - getInstallmentPaidAmount(row)), 0),
@@ -65,6 +77,49 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
   const submitLockRef = useRef<boolean>(false);
   const idempotencyKeyRef = useRef<string>(securePrefixedId('vp'));
 
+  const loadAuthoritativeState = useCallback(async () => {
+    setLoadingRevision(true);
+    setRevisionError('');
+    try {
+      const state = await fetchVariablePlanStateApi(planId);
+      setPlanRevision(state.planRevision);
+      setServerRows(
+        state.installments.map((inst) => ({
+          id: inst.id,
+          patientId: state.patientId,
+          patientName,
+          doctorName: focusedInstallment.doctorName,
+          toothPalmer: focusedInstallment.toothPalmer,
+          kind: 'installment',
+          title: inst.title,
+          amount: inst.scheduledAmount,
+          dueDateKey: inst.dueDateKey,
+          status: inst.status,
+          installmentPlanId: state.planId,
+          installmentAllocatedAmount: inst.allocatedAmount,
+          bankName: '',
+          checkNumber: '',
+          reminderDaysBefore: focusedInstallment.reminderDaysBefore,
+          notes: '',
+        }))
+      );
+    } catch (err) {
+      setRevisionError(
+        navigator.onLine
+          ? err instanceof Error
+            ? err.message
+            : 'دریافت آخرین وضعیت برنامه اقساط ناموفق بود.'
+          : 'برای ثبت دریافت متغیر اقساط، اتصال اینترنت و تأیید سرور الزامی است.'
+      );
+    } finally {
+      setLoadingRevision(false);
+    }
+  }, [planId, patientName, focusedInstallment.doctorName, focusedInstallment.toothPalmer, focusedInstallment.reminderDaysBefore]);
+
+  useEffect(() => {
+    void loadAuthoritativeState();
+  }, [loadAuthoritativeState]);
+
   const parsedAmount = useMemo(() => {
     if (!amountInput.trim()) return { ok: false as const, amount: 0, error: '' };
     try {
@@ -80,6 +135,9 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
     }
   }, [amountInput]);
 
+  const normalizedDate = useMemo(() => normalizeJalaliDateKey(paidDateKey), [paidDateKey]);
+  const isDateValid = useMemo(() => isValidJalaliKey(normalizedDate), [normalizedDate]);
+
   const preview = useMemo(() => {
     if (!parsedAmount.ok || parsedAmount.amount <= 0) return null;
     try {
@@ -92,8 +150,20 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitLockRef.current || submitting || committed) return;
+    if (!navigator.onLine) {
+      setErrorMsg('برای ثبت دریافت متغیر اقساط، اتصال اینترنت و تأیید سرور الزامی است.');
+      return;
+    }
+    if (!planRevision) {
+      setErrorMsg('نسخهٔ معتبر برنامه اقساط از سرور دریافت نشده است. لطفاً مجدداً تلاش کنید.');
+      return;
+    }
     if (!parsedAmount.ok) {
       setErrorMsg(parsedAmount.error || 'لطفاً مبلغ دریافتی معتبر وارد کنید.');
+      return;
+    }
+    if (!isDateValid) {
+      setErrorMsg('تاریخ دریافت شمسی نامعتبر است.');
       return;
     }
     setErrorMsg('');
@@ -106,16 +176,23 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
         amount: parsedAmount.amount,
         currencyUnit: 'TOMAN',
         paymentMethod,
-        paidDateKey: paidDateKey.trim(),
+        paidDateKey: normalizedDate,
         notes: notes.trim(),
+        expectedPlanRevision: planRevision,
         idempotencyKey: idempotencyKeyRef.current,
       });
       setCommitted(res);
+      setPlanRevision(res.planRevision);
       await onCommitted(res);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'ثبت دریافت انجام نشد.';
-      setErrorMsg(msg);
-      // Keep the same idempotencyKey if a transient network failure happened so retry is safe
+      if (msg.includes('CONFLICT_STALE_PLAN_REVISION')) {
+        setErrorMsg('برنامه اقساط توسط کاربر دیگری تغییر کرده است. مانده و تخصیص جدید بارگذاری شد؛ لطفاً پیش از تأیید مجدد بازبینی کنید.');
+        idempotencyKeyRef.current = securePrefixedId('vp');
+        await loadAuthoritativeState();
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setSubmitting(false);
       submitLockRef.current = false;
@@ -295,20 +372,20 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
               </div>
             )}
 
-            {errorMsg && (
+            {(errorMsg || revisionError) && (
               <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2.5 flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300 font-bold">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
+                <span>{errorMsg || revisionError}</span>
               </div>
             )}
 
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
-                disabled={submitting || !parsedAmount.ok}
+                disabled={submitting || loadingRevision || !planRevision || !parsedAmount.ok || !isDateValid}
                 className="flex-1 min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5"
               >
-                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                {(submitting || loadingRevision) && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>ثبت دریافت</span>
               </button>
               <button

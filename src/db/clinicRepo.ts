@@ -1,6 +1,8 @@
 import { applyCollection, type CollectionRequest } from '../domain/collection.ts';
 import {
   computeVariablePlanAllocation,
+  getInstallmentPaidAmount,
+  parseLockedFinanceMonths,
   sortPlanInstallments,
   toPersistedAllocations,
   validateVariableCollectionRequest,
@@ -2406,8 +2408,8 @@ export async function upsertEntitySql(params: {
           const current = unpackFinancialItem(stored as unknown as FinancialItem);
           const [clinic] = await tx.select({prefs:clinics.reminderPrefsJson}).from(clinics)
             .where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
-          const locked = JSON.parse(clinic?.prefs || '{}')?.lockedFinanceMonths ?? [];
-          if (!Array.isArray(locked) || [current.dueDateKey, f.dueDateKey].some(d => locked.includes(d.slice(0,7)))) {
+          const locked = parseLockedFinanceMonths(clinic?.prefs);
+          if ([current.dueDateKey, f.dueDateKey].some(d => locked.includes(d.slice(0,7)))) {
             throw new Error('INVALID_FINANCIAL_DATA:دورهٔ مالی قفل است.');
           }
           const updated = applyCollection(current, f, request);
@@ -9690,14 +9692,8 @@ export async function collectVariableInstallmentPlanSql(params: {
       .from(clinics)
       .where(eq(clinics.clinicId, CLINIC_ID))
       .limit(1);
-    const lockedMonths: unknown = (() => {
-      try {
-        return JSON.parse(clinicRow?.prefs || '{}')?.lockedFinanceMonths ?? [];
-      } catch {
-        return [];
-      }
-    })();
-    if (Array.isArray(lockedMonths) && lockedMonths.includes(req.paidDateKey.slice(0, 7))) {
+    const lockedMonths = parseLockedFinanceMonths(clinicRow?.prefs);
+    if (lockedMonths.includes(req.paidDateKey.slice(0, 7))) {
       throw new Error('INVALID_FINANCIAL_DATA:دورهٔ مالی قفل است.');
     }
 
@@ -9954,6 +9950,92 @@ export async function collectVariableInstallmentPlanSql(params: {
 
     return result;
   });
+}
+
+export interface VariablePlanStateSqlResult {
+  ok: true;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  principalTotal: number;
+  outstandingTotal: number;
+  installments: Array<{
+    id: string;
+    title: string;
+    dueDateKey: string;
+    scheduledAmount: number;
+    allocatedAmount: number;
+    remainingAmount: number;
+    status: 'pending' | 'paid';
+  }>;
+}
+
+export async function getVariablePlanStateSql(params: {
+  planId: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<VariablePlanStateSqlResult> {
+  if (!hasStaffPermission(params.ctx, 'finance_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  const cleanPlanId = String(params.planId || '').trim();
+  if (!cleanPlanId) throw new Error('INVALID_PLAN:شناسه برنامه اقساط نامعتبر است.');
+
+  const allInstRows = await db
+    .select()
+    .from(financialItems)
+    .where(
+      and(
+        eq(financialItems.clinicId, CLINIC_ID),
+        eq(financialItems.kind, 'installment'),
+        isNull(financialItems.archivedAt)
+      )
+    );
+
+  const planRows = allInstRows
+    .map((row) => ({
+      row,
+      item: unpackFinancialItem(row as unknown as FinancialItem),
+    }))
+    .filter(({ item }) => item.installmentPlanId === cleanPlanId);
+
+  if (!planRows.length) {
+    throw new Error('INVALID_PLAN:برنامه اقساط معتبر یافت نشد.');
+  }
+
+  const ordered = sortPlanInstallments(
+    planRows.map(({ row, item }) => ({ ...item, id: row.id, _dbRow: row }))
+  );
+  const planRevision = computePlanRevisionHash(
+    cleanPlanId,
+    ordered.map((x) => x._dbRow)
+  );
+  let principalTotal = 0;
+  let outstandingTotal = 0;
+  const installments = ordered.map((x) => {
+    const allocated = getInstallmentPaidAmount(x);
+    const remaining = Math.max(0, x.amount - allocated);
+    principalTotal += x.amount;
+    outstandingTotal += remaining;
+    return {
+      id: x.id,
+      title: x.title,
+      dueDateKey: x.dueDateKey,
+      scheduledAmount: x.amount,
+      allocatedAmount: allocated,
+      remainingAmount: remaining,
+      status: remaining === 0 ? ('paid' as const) : ('pending' as const),
+    };
+  });
+
+  return {
+    ok: true,
+    planId: cleanPlanId,
+    patientId: ordered[0].patientId,
+    planRevision,
+    principalTotal,
+    outstandingTotal,
+    installments,
+  };
 }
 
 

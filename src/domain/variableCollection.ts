@@ -1,4 +1,5 @@
 import type { FinancialItem, InstallmentAllocationEntry } from '../types/clinic';
+import { isValidJalaliKey } from '../utils/jalali.ts';
 
 export type VariablePaymentMethod = 'cash' | 'pos' | 'card_to_card' | 'transfer';
 
@@ -40,7 +41,6 @@ export interface VariableAllocationResult {
 }
 
 const VALID_METHODS = new Set<string>(['cash', 'pos', 'card_to_card', 'transfer']);
-const JALALI_DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 /** Convert Persian/Arabic digits to ASCII and strip grouping commas/spaces. */
 export function normalizeCurrencyDigits(raw: string): string {
@@ -48,6 +48,35 @@ export function normalizeCurrencyDigits(raw: string): string {
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[,٬،_\s\u200c]/g, '');
+}
+
+/** Normalize Jalali date input (Persian/Arabic/ASCII digits, slash or hyphen) to YYYY-MM-DD. */
+export function normalizeJalaliDateKey(raw: string): string {
+  return String(raw ?? '')
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .trim()
+    .replace(/\//g, '-');
+}
+
+/** Fail-closed parser for clinic lockedFinanceMonths configuration. */
+export function parseLockedFinanceMonths(prefsJson: string | null | undefined): string[] {
+  if (!prefsJson || !prefsJson.trim()) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(prefsJson);
+  } catch {
+    throw new Error('INVALID_FINANCIAL_DATA:پیکربندی قفل دورهٔ مالی نامعتبر است.');
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('INVALID_FINANCIAL_DATA:پیکربندی قفل دورهٔ مالی نامعتبر است.');
+  }
+  const locked = (parsed as Record<string, unknown>).lockedFinanceMonths;
+  if (locked === undefined) return [];
+  if (!Array.isArray(locked) || !locked.every((m) => typeof m === 'string')) {
+    throw new Error('INVALID_FINANCIAL_DATA:پیکربندی قفل دورهٔ مالی نامعتبر است.');
+  }
+  return locked;
 }
 
 /** Strict positive safe-integer TOMAN parser (rejects decimals, negatives, zero, overflow). */
@@ -174,7 +203,7 @@ export function validateVariableCollectionRequest(
   const patientId = String(raw.patientId ?? '').trim();
   const planId = String(raw.planId ?? '').trim();
   const idempotencyKey = String(raw.idempotencyKey ?? '').trim();
-  const paidDateKey = String(raw.paidDateKey ?? '').trim();
+  const paidDateKey = normalizeJalaliDateKey(String(raw.paidDateKey ?? ''));
   const paymentMethod = String(raw.paymentMethod ?? '').trim();
   const currencyUnit = String(raw.currencyUnit ?? '').trim();
   const amount = raw.amount;
@@ -190,7 +219,7 @@ export function validateVariableCollectionRequest(
   if (!VALID_METHODS.has(paymentMethod)) {
     throw new Error('INVALID_PAYMENT_METHOD:روش پرداخت نامعتبر است.');
   }
-  if (!JALALI_DATE_RE.test(paidDateKey)) {
+  if (!isValidJalaliKey(paidDateKey)) {
     throw new Error('INVALID_DATE:تاریخ دریافت نامعتبر است.');
   }
   if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= 0) {
