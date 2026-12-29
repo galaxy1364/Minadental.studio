@@ -7,16 +7,21 @@
 - تنها ۳ انطباق شامل ۲ regex مصنوعی داخل فایل‌های تست و رشته عمومی `pooler.supabase.com` در `src/db/index.ts` بودند.
 - **مانع باز `V10-SEC-ROTATE`:** رمز دیتابیس Supabase که در چت ارسال شده بود باید پس از پایان تست‌ها در داشبورد Supabase (`Reset database password`) تعویض شود.
 
-## ۲. ممیزی آسیب‌پذیری وابستگی‌های تولید (`MD-V10-046` / `npm audit --omit=dev`)
-| شدت | تعداد |
-|---|---:|
-| `critical` | **`1`** |
-| `high` | **`7`** |
-| `moderate` | **`9`** |
-| `low` / `info` | `0` |
-| **مجموع** | **`17`** |
+## ۲. ممیزی و اصلاح آسیب‌پذیری وابستگی‌های تولید (`MD-V10-046` / `npm audit --omit=dev`)
+| شدت | قبل از ارتقا | بعد از ارتقای ایمن (`express@4.22.3`, `vite@8.4.6`, `firebase@13.5.1`) |
+|---|---:|---:|
+| `critical` | `1` | **`0`** |
+| `high` | `7` | **`0`** |
+| `moderate` | `9` | **`8`** |
+| `low` / `info` | `0` | `0` |
+| **مجموع** | **`17`** | **`8`** |
 
-- **وضعیت:** **`OPEN` (`V10-DEP-001`)** — پیش از تولید نهایی باید با ارتقای کنترل‌شده و اجرای کامل رگرسیون بررسی و بسته شود.
+- **وضعیت:** **`PARTIALLY_CLOSED` (`V10-DEP-001`)** — تمام آسیب‌پذیری‌های `critical` و `high` رفع شدند. ۸ مورد `moderate` باقی‌مانده فقط مربوط به زنجیره ساخت (`drizzle-kit`, `vite-plugin-pwa`) هستند و اصلاح پیشنهادی npm نیازمند downgrade تخریبی (`0.18.1` / `1.1.0`) است که رد شد.
+- **تست‌های رگرسیون پس از ارتقا:**
+  - `npx tsx scripts/v10-security-invariants.test.ts` → **`6 passed, 0 failed`**
+  - `npx tsc --noEmit` + `npx vite build` (`vite v8.4.6`, PWA `121 entries`, `7936.23 KiB`) → **`PASS` (`2.25s`)**
+  - `run-domain-audit-tests.ts` (PG16 ایزوله `minadental_audit`) → **`76 passed, 0 failed`** (شامل ۵۰۰ تست fuzz)
+- **SBOM واقعی:** `docs/engineering/V10_SBOM.json` (`CycloneDX 1.5`، `45` وابستگی مستقیم واقعی)
 
 ## ۳. مانور واقعی بکاپ و بازیابی ایزوله (`MD-V10-038` / `MD-V10-040`)
 - **مقصد ایزوله:** `minadental-pg-audit` (`postgres:16-alpine`), پایگاه `minadental_audit` ← `md_v10_restore_drill` (با `ON_ERROR_STOP=1` و حذف پس از تطبیق).

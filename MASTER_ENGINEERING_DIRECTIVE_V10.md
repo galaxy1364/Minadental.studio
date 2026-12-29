@@ -8,13 +8,19 @@
 - **`BUG-P1-004`:** **باز** — `STAFF_SESSION_SECRET` باید روی سرور میزبان تولید تنظیم شود.
 - **`BUG-P1-007`:** **باز** — ستون‌های `integer` هسته در `src/db/schema.ts` (`117, 147–151, 244, 423`).
 - **`BUG-P1-009`:** شفاف‌سازی‌شده در دیتابیس توسعه قدیمی (۴ ردیف `pending` بدون وصول).
-- **`V10-DEP-001` (یافته جدید این نوبت):** **`npm audit --omit=dev`** → `17` آسیب‌پذیری تولید (`1 critical`, `7 high`, `9 moderate`). نیازمند بررسی دقیق و ارتقای کنترل‌شده با تست رگرسیون (بدون `audit fix --force` کورکورانه).
+- **`V10-DEP-001` (به‌روزرسانی‌شده):** ارتقای ایمن هم‌نسخه (`express@4.22.3`، `vite@8.4.6`، `firebase@13.5.1`) → کاهش از `17 (1C/7H/9M)` به **`8 (0 critical / 0 high / 8 moderate)`**. ۸ مورد باقی‌مانده فقط ابزارهای ساخت (`drizzle-kit`, `vite-plugin-pwa`) با پیشنهاد downgrade تخریبی هستند و عمداً downgrade نشدند.
 - **`V10-SEC-ROTATE`:** رمز دیتابیس Supabase که در چت قرار گرفته بود باید توسط مالک در داشبورد Supabase تعویض شود.
 - **`HUMAN_ACCEPTANCE` / تست دستگاه فیزیکی / حسابدار و متخصص امنیت مستقل:** **باز**.
 
 ## ۲. تصمیم دروازه انتشار V10
-- **دروازه انتشار V10:** **`BLOCKED`** تا بسته شدن `V10-DEP-001`، `V10-SEC-ROTATE`، `BUG-P1-004`، `BUG-P1-007`، تست دستگاه فیزیکی و پذیرش مستقل انسانی.
+- **دروازه انتشار V10:** **`BLOCKED`** تا بسته شدن `V10-SEC-ROTATE`، `BUG-P1-004`، `BUG-P1-007`، `V10-DR-OFFSITE`، تست دستگاه فیزیکی و پذیرش مستقل انسانی.
 - **`V11` تا پذیرش مستقل `V10` آغاز نمی‌شود.**
 
 ## ۳. شواهد واقعی اجراشده V10
-- [`docs/engineering/V10_SECURITY_AND_DR_EVIDENCE.md`](./docs/engineering/V10_SECURITY_AND_DR_EVIDENCE.md) (اسکن اسرار، `npm audit --omit=dev`، و مانور واقعی `pg_dump` → بازیابی ایزوله روی PG16).
+- [`docs/engineering/V10_SECURITY_AND_DR_EVIDENCE.md`](./docs/engineering/V10_SECURITY_AND_DR_EVIDENCE.md)
+- [`docs/engineering/V10_THREAT_MODEL.md`](./docs/engineering/V10_THREAT_MODEL.md)
+- [`docs/engineering/V10_RISK_REGISTER.md`](./docs/engineering/V10_RISK_REGISTER.md)
+- [`docs/engineering/V10_ASSET_REGISTRY.csv`](./docs/engineering/V10_ASSET_REGISTRY.csv)
+- [`docs/engineering/V10_RELEASE_GATE.md`](./docs/engineering/V10_RELEASE_GATE.md)
+- [`docs/engineering/V10_SBOM.json`](./docs/engineering/V10_SBOM.json) (`CycloneDX 1.5` — ۴۵ وابستگی مستقیم واقعی)
+- [`scripts/v10-security-invariants.test.ts`](./scripts/v10-security-invariants.test.ts) (`6 passed, 0 failed`)
