@@ -113,19 +113,22 @@ try {
   }
 
   async function dismissTourIfPresent(page) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const nextBtn = page.getByText('مرحله بعد', { exact: true }).first();
-      if (await nextBtn.isVisible({ timeout: 2500 }).catch(() => false)) {
-        for (let i = 0; i < 3; i++) {
-          if (await nextBtn.isVisible().catch(() => false)) {
-            await nextBtn.click();
-          }
-        }
-        const doneBtn = page.getByText('فهمیدم، دیگر نمایش نده', { exact: true }).first();
-        if (await doneBtn.isVisible().catch(() => false)) {
-          await doneBtn.click();
+    const nextBtn = page.getByText('مرحله بعد', { exact: true }).first();
+    try {
+      await nextBtn.waitFor({ state: 'visible', timeout: 4000 });
+      for (let i = 0; i < 4; i++) {
+        if (await nextBtn.isVisible().catch(() => false)) {
+          await nextBtn.click();
+          await page.waitForTimeout(150);
         }
       }
+      const doneBtn = page.getByText('فهمیدم، دیگر نمایش نده', { exact: true }).first();
+      await doneBtn.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+      if (await doneBtn.isVisible().catch(() => false)) {
+        await doneBtn.click();
+      }
+    } catch {
+      // Tour dialog did not appear
     }
   }
 
