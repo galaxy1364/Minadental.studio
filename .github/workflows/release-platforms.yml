@@ -33,8 +33,13 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies reliably
-        run: npm install --no-audit --no-fund
+      - name: Verify lockfile & install deterministically (MD-REL-003-A)
+        run: |
+          set -euo pipefail
+          PRE_LOCK_SHA="$(node scripts/phase0/check-lockfile-integrity.mjs | awk -F= '/^lockfile_sha256=/{print $2}')"
+          test -n "${PRE_LOCK_SHA}"
+          npm ci --no-audit --no-fund
+          node scripts/phase0/check-lockfile-integrity.mjs --expected-sha256 "${PRE_LOCK_SHA}"
 
       - name: Phase 0 Anti-Cheat Gates (Banned Patterns, Test Count & Threshold Ratchet, TZ/Seed)
         run: |
@@ -105,16 +110,21 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install dependencies reliably
-        run: npm install --no-audit --no-fund
+      - name: Verify lockfile & install deterministically (MD-REL-003-A)
+        run: |
+          set -euo pipefail
+          PRE_LOCK_SHA="$(node scripts/phase0/check-lockfile-integrity.mjs | awk -F= '/^lockfile_sha256=/{print $2}')"
+          test -n "${PRE_LOCK_SHA}"
+          npm ci --no-audit --no-fund
+          node scripts/phase0/check-lockfile-integrity.mjs --expected-sha256 "${PRE_LOCK_SHA}"
 
-      - name: Verify source integrity before build (MD-REL-001, MD-REL-003)
+      - name: Verify source integrity before build (MD-REL-001, MD-REL-003-A)
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
           echo "source_tree=$(git rev-parse HEAD^{tree})"
-          if [ -f package-lock.json ]; then echo "lockfile_sha256=$(sha256sum package-lock.json | awk '{print $1}')"; else echo "lockfile_status=MISSING_UNTRACKED"; fi
-          git diff --exit-code HEAD -- src server.ts scripts package.json index.html vite.config.ts tsconfig.json firestore.rules .github/workflows
+          node scripts/phase0/check-lockfile-integrity.mjs
+          git diff --exit-code HEAD -- src server.ts scripts package.json package-lock.json index.html vite.config.ts tsconfig.json firestore.rules .github/workflows
 
       - name: TypeScript strict typecheck
         run: npm run lint
@@ -184,11 +194,12 @@ jobs:
             exit 1
           fi
 
-      - name: Verify source integrity after build (MD-REL-001, MD-REL-003)
+      - name: Verify source integrity after build (MD-REL-001, MD-REL-003-A)
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
-          git diff --exit-code HEAD -- src server.ts scripts package.json index.html vite.config.ts tsconfig.json firestore.rules .github/workflows
+          node scripts/phase0/check-lockfile-integrity.mjs
+          git diff --exit-code HEAD -- src server.ts scripts package.json package-lock.json index.html vite.config.ts tsconfig.json firestore.rules .github/workflows
 
       - name: Extract Version Info
         id: version-info
@@ -252,23 +263,20 @@ jobs:
           name: minadental-signed-pwa-apk-ipa-bundle
           path: release-bundle/
 
-      - name: Extract Version Info & reject stale candidate (MD-REL-004)
+      - name: Extract Version Info & verify fail-closed against live + gh-pages (MD-REL-004-A)
         id: version-info
         run: |
           set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          CODE=$(node -p "require('./dist/version.json').versionCode || require('./public/version.json').versionCode || 0")
           OWNER="${GITHUB_REPOSITORY%%/*}"
           REPO="${GITHUB_REPOSITORY##*/}"
-          LIVE_CODE=0
-          PAGES_JSON=$(curl -fsSL "https://${OWNER}.github.io/${REPO}/version.json?t=$(date +%s)" 2>/dev/null || true)
-          if [ -n "$PAGES_JSON" ]; then
-            LIVE_CODE=$(echo "$PAGES_JSON" | node -e "try{const d=JSON.parse(require('fs').readFileSync(0,'utf8'));console.log(Number(d.versionCode)||0)}catch{console.log(0)}")
-          fi
-          if [ "${CODE:-0}" -le "${LIVE_CODE:-0}" ]; then
-            echo "ERROR: Stale candidate rejected — build_code=${CODE} <= live versionCode=${LIVE_CODE}." >&2
-            exit 1
-          fi
+          git fetch origin gh-pages --depth=1
+          git show FETCH_HEAD:version.json > /tmp/gh-pages-version.json
+          node scripts/phase0/check-release-version-guard.mjs \
+            --candidate ./dist/version.json \
+            --branch-json /tmp/gh-pages-version.json \
+            --pages-url "https://${OWNER}.github.io/${REPO}/version.json?t=$(date +%s)"
+          VERSION=$(node -p "require('./package.json').version")
+          CODE=$(node -p "require('./dist/version.json').versionCode")
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_code=${CODE}" >> "$GITHUB_OUTPUT"
