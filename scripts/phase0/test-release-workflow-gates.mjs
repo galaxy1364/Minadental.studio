@@ -105,15 +105,19 @@ const mockFetch = (status, body) => async () => ({
 const goodBranch = JSON.stringify({ versionCode: 10700 });
 const goodPages = JSON.stringify({ versionCode: 10700 });
 
-// T07: Network error / timeout
+// T07: Network error / real AbortSignal timeout
 await assert.rejects(
   verifyReleaseVersion({
     candidateJsonText: JSON.stringify({ versionCode: 10701 }),
     branchJsonText: goodBranch,
     pagesUrl: 'https://example.invalid/version.json',
-    fetchImpl: async () => { throw new Error('ETIMEDOUT'); },
+    timeoutMs: 30,
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(new Error('ABORTED_ON_TIMEOUT')), { once: true });
+      }),
   }),
-  /PAGES_FETCH_FAILED/
+  /PAGES_FETCH_FAILED:ABORTED_ON_TIMEOUT/
 );
 // T08: HTTP error
 await assert.rejects(

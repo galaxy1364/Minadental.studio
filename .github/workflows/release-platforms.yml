@@ -49,6 +49,7 @@ jobs:
           npx tsx scripts/phase0/check-test-count-ratchet.ts | tee ci-evidence/t-env-003.log
           npx tsx scripts/phase0/check-threshold-ratchet.ts | tee ci-evidence/t-env-004.log
           npx tsx scripts/phase0/check-tz-and-seed.ts | tee ci-evidence/t-env-010.log
+          node scripts/phase0/test-release-workflow-gates.mjs | tee ci-evidence/release-workflow-gates.log
 
       - name: Phase 0 Secret Scanning Gate (gitleaks)
         uses: gitleaks/gitleaks-action@v2
