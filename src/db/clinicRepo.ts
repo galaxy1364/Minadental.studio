@@ -2244,6 +2244,7 @@ export async function upsertEntitySql(params: {
         const nextFinStatus = String(f.status || 'pending');
         const prevFin = await tx
           .select({
+            patientId: financialItems.patientId,
             status: financialItems.status,
             amount: financialItems.amount,
             kind: financialItems.kind,
@@ -2252,6 +2253,9 @@ export async function upsertEntitySql(params: {
           .from(financialItems)
           .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, String(f.id))))
           .limit(1);
+        if (prevFin[0] && prevFin[0].patientId !== String(f.patientId || '')) {
+          throw new Error('CONFLICT_FINANCIAL_OWNER');
+        }
         const finFsm = validateStateTransition('financial', prevFin[0]?.status, nextFinStatus, {
           allowAdminOverride: adminActor,
         });
@@ -2305,11 +2309,19 @@ export async function upsertEntitySql(params: {
           subType?: string
         ): { cashEffect: bigint; arEffect: bigint; expEffect: bigint } => {
           if (status !== 'paid') return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
-          if (subType === 'pos_transfer' || subType === 'shift_close') {
+          if (
+            kind === 'installment' ||
+            subType === 'credit_usage' ||
+            subType === 'pos_transfer' ||
+            subType === 'shift_close'
+          ) {
             return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
           }
           const val = BigInt(Math.round(amt || 0));
-          if (kind === 'payment' || kind === 'installment' || kind === 'check') {
+          if (subType === 'refund') {
+            return { cashEffect: -val, arEffect: val, expEffect: 0n };
+          }
+          if (kind === 'payment' || kind === 'check') {
             return { cashEffect: val, arEffect: -val, expEffect: 0n };
           }
           if (kind === 'refund') {

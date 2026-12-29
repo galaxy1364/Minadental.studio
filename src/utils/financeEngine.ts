@@ -759,6 +759,11 @@ export function computeDoctorSharesReport(params: {
   });
 
   // Pre-group treatments by doctor ID and normalized doctor name in O(T)
+  const nameCount = new Map<string, number>();
+  for (const d of docs) {
+    const key = normalizePersianTextPure(d.name);
+    if (key) nameCount.set(key, (nameCount.get(key) ?? 0) + 1);
+  }
   const trtsByDocId = new Map<string, Treatment[]>();
   const trtsByDocName = new Map<string, Treatment[]>();
   for (const t of periodTreatmentsAll) {
@@ -771,7 +776,7 @@ export function computeDoctorSharesReport(params: {
       arr.push(t);
     }
     const dn = normalizePersianTextPure(t.doctorName);
-    if (dn) {
+    if (!t.doctorId && dn && nameCount.get(dn) === 1) {
       let arr = trtsByDocName.get(dn);
       if (!arr) {
         arr = [];
