@@ -31,6 +31,8 @@
 
 برای ادامهٔ V10 [دستور مهندسی امنیت و بازیابی نسخه ۱۰](./MASTER_ENGINEERING_DIRECTIVE_V10.md) و [شواهد امنیتی و DR](./docs/engineering/V10_SECURITY_AND_DR_EVIDENCE.md) نیز بررسی شوند.
 
+برای ادامهٔ V12 [مبنای G00](./docs/engineering/V12_BASELINE.md)، [گیت انتشار V12](./docs/engineering/V12_RELEASE_GATE.md) و [ماتریس ۹۸۷ ردیفی پوشش](./docs/engineering/V12_COVERAGE.csv) نیز بررسی شوند (`V11` ناموجود و `V12` فعلاً `BLOCKED`).
+
 
 
 
