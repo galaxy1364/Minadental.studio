@@ -29,6 +29,9 @@
 
 برای ادامهٔ V9 [دستور مهندسی مالی نسخه ۹](./MASTER_ENGINEERING_DIRECTIVE_V9.md) و [اینواریانت‌های مالی](./docs/engineering/V9_FINANCIAL_INVARIANTS.md) نیز بررسی شوند.
 
+برای ادامهٔ V10 [دستور مهندسی امنیت و بازیابی نسخه ۱۰](./MASTER_ENGINEERING_DIRECTIVE_V10.md) و [شواهد امنیتی و DR](./docs/engineering/V10_SECURITY_AND_DR_EVIDENCE.md) نیز بررسی شوند.
+
+
 
 
 
