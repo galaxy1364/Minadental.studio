@@ -32,7 +32,6 @@ jobs:
         with:
           node-version: '24'
       - run: node --test tests/clinical-integrity.mjs
-      - run: node --test tests/variable-payments.mjs
       - run: python3 tests/clinical-callbacks.py
       - run: node tests/clinical-sqlite.mjs
       - name: Install deterministically without lifecycle scripts
@@ -42,6 +41,7 @@ jobs:
           test -n "${PRE_LOCK_SHA}"
           npm ci --ignore-scripts --no-audit --no-fund
           node scripts/phase0/check-lockfile-integrity.mjs --expected-sha256 "${PRE_LOCK_SHA}"
+      - run: node --test tests/variable-payments.mjs
       - name: V5 registries and compiled PWA
         run: |
           node scripts/v5-quality.mjs
