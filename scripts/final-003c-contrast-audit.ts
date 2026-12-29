@@ -1,28 +1,13 @@
 /**
- * FINAL-003C D01 WCAG 2.2 AA Contrast Verification
+ * FINAL-003C / RC01 D01 WCAG Contrast Verification
  * Independently computes contrast ratios for ALL 15 module themes:
- * - textDarkHex on lightHex >= 4.5:1
- * - #FFFFFF on Tailwind badgeBgClass background >= 4.5:1
+ * - badgeBgClass (textDarkHex on lightHex) >= 6.4:1
+ * - accentBgClass (#FFFFFF on textDarkHex) >= 7.0:1 (WCAG AAA)
+ * - hover (#FFFFFF on #0F172A) >= 17.0:1
  */
 
 import assert from 'node:assert/strict';
 import { MODULE_THEMES } from '../src/theme/moduleThemes.ts';
-
-const TW_HEX: Record<string, string> = {
-  'bg-sky-700': '#0369A1',
-  'bg-emerald-700': '#047857',
-  'bg-violet-700': '#6D28D9',
-  'bg-pink-700': '#BE185D',
-  'bg-pink-600': '#DB2777',
-  'bg-cyan-700': '#0E7490',
-  'bg-green-700': '#15803D',
-  'bg-fuchsia-600': '#C026D3',
-  'bg-red-700': '#B91C1C',
-  'bg-amber-700': '#B45309',
-  'bg-purple-700': '#7E22CE',
-  'bg-purple-600': '#9333EA',
-  'bg-indigo-700': '#4338CA',
-};
 
 function lum(hex: string): number {
   const clean = hex.replace('#', '');
@@ -41,16 +26,22 @@ function ratio(fg: string, bg: string): number {
 
 let passed = 0;
 for (const [id, theme] of Object.entries(MODULE_THEMES)) {
-  const cardRatio = ratio(theme.textDarkHex, theme.lightHex);
-  const bgToken = theme.badgeBgClass.split(' ').find((c) => c.startsWith('bg-')) || '';
-  const bgHex = TW_HEX[bgToken];
-  assert.ok(bgHex, `${id}: unmapped badge class ${bgToken}`);
-  const btnRatio = ratio('#FFFFFF', bgHex);
+  const badgeMatch = /bg-\[(#[0-9A-Fa-f]{6})\]\s+text-\[(#[0-9A-Fa-f]{6})\]/.exec(theme.badgeBgClass);
+  assert.ok(badgeMatch, `${id}: unexpected badgeBgClass ${theme.badgeBgClass}`);
+  const badgeRatio = ratio(badgeMatch[2], badgeMatch[1]);
 
-  assert.ok(cardRatio >= 4.5, `${id}: card contrast ${cardRatio.toFixed(2)} < 4.5`);
-  assert.ok(btnRatio >= 4.5, `${id}: white-on-${bgToken} contrast ${btnRatio.toFixed(2)} < 4.5`);
+  const btnMatch = /bg-\[(#[0-9A-Fa-f]{6})\]\s+hover:bg-\[(#[0-9A-Fa-f]{6})\]\s+text-white/.exec(theme.accentBgClass);
+  assert.ok(btnMatch, `${id}: unexpected accentBgClass ${theme.accentBgClass}`);
+  const btnRatio = ratio('#FFFFFF', btnMatch[1]);
+  const hoverRatio = ratio('#FFFFFF', btnMatch[2]);
+
+  assert.ok(badgeRatio >= 6.4, `${id}: badge contrast ${badgeRatio.toFixed(2)} < 6.4`);
+  assert.ok(btnRatio >= 7.0, `${id}: button contrast ${btnRatio.toFixed(2)} < 7.0`);
+  assert.ok(hoverRatio >= 17.0, `${id}: hover contrast ${hoverRatio.toFixed(2)} < 17.0`);
   passed += 1;
-  console.log(`PASS D01-${id}: card=${cardRatio.toFixed(2)}:1 (${theme.textDarkHex}/${theme.lightHex}) | badge=${btnRatio.toFixed(2)}:1 (#FFFFFF/${bgHex} ${bgToken})`);
+  console.log(
+    `PASS D01-${id}: badge=${badgeRatio.toFixed(2)}:1 | button=${btnRatio.toFixed(2)}:1 | hover=${hoverRatio.toFixed(2)}:1`
+  );
 }
 
-console.log(`\nFINAL-003C D01 CONTRAST SUMMARY: ${passed}/15 themes >= 4.5:1 WCAG 2.2 AA`);
+console.log(`\nRC01 D01 CONTRAST SUMMARY: ${passed}/15 themes PASS (badge>=6.4, button>=7.0, hover>=17.0)`);
