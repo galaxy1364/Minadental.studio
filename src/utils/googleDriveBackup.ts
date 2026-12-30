@@ -103,10 +103,12 @@ export async function uploadBackupToGoogleDrive(
 }
 
 export async function listGoogleDriveBackups(
-  accessToken: string
+  accessToken: string,
+  encryptedArchives = false
 ): Promise<GoogleDriveBackupFile[]> {
   const folderId = await ensureDriveBackupFolder(accessToken);
-  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+  const filter = encryptedArchives ? "name contains 'MinaDental-Archive-'" : "not name contains 'MinaDental-Archive-'";
+  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false and ${filter}`);
   const data = await driveJsonFetch<{ files?: GoogleDriveBackupFile[] }>(
     `${DRIVE_FILES_API}?q=${q}&orderBy=modifiedTime desc&pageSize=25&fields=files(id,name,size,modifiedTime,webViewLink)`,
     accessToken
