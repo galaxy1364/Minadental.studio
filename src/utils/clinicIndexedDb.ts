@@ -843,12 +843,11 @@ export async function idbWriteBackups(backups: ClinicBackup[], actor = deviceAct
 // undefined = legacy unscoped callers; null = signed-out; string = active actor UID.
 let activeOutboxOwnerUid: string | null | undefined = undefined;
 
+let outboxSessionEpoch = 0;
+
 export function setOutboxActiveOwnerUid(ownerUid: string | null | undefined): void {
-  if (ownerUid === undefined) {
-    activeOutboxOwnerUid = undefined;
-    return;
-  }
-  const normalized = ownerUid === null ? null : String(ownerUid).trim() || null;
+  const normalized = ownerUid === undefined ? undefined : ownerUid?.trim() || null;
+  if (normalized !== activeOutboxOwnerUid) outboxSessionEpoch++;
   activeOutboxOwnerUid = normalized;
 }
 
@@ -886,6 +885,8 @@ export async function idbEnqueueOutbox(
     return enqueueVaultOutbox(item, resolved, activeGrant.scope);
   }
   try {
+    if (activeOutboxOwnerUid === null) return false;
+    const session = outboxSessionEpoch;
     // Reject stale cross-actor writes when an active actor scope is enforced (DB04)
     if (
       typeof activeOutboxOwnerUid === 'string' &&
@@ -910,11 +911,17 @@ export async function idbEnqueueOutbox(
       idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
+    if (session !== outboxSessionEpoch) return false;
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
       // Tracks enqueue + acknowledgement even when both queue snapshots are empty (MD-RC02-D17).
-      tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), queueEpochKey(resolvedOwner));
-      tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
+      try {
+        tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), queueEpochKey(resolvedOwner));
+        tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
+      } catch {
+        tx.abort();
+        return resolve(false);
+      }
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => {
         console.warn('[idb] Failed to persist offline outbox item:', tx.error?.message || item.id);
@@ -932,7 +939,10 @@ export async function idbEnqueueOutbox(
 }
 
 export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<number> {
-  if (!items.length) return 0;
+  if (!items.length || activeOutboxOwnerUid === null) return 0;
+  const session = outboxSessionEpoch;
+  const owner = activeOutboxOwnerUid;
+  if (owner && items.some(item => item.ownerUid != null && item.ownerUid !== owner)) return 0;
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -952,14 +962,19 @@ export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<nu
       );
       encryptedEntries.push(...encChunk);
     }
+    if (session !== outboxSessionEpoch) return 0;
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      const store = tx.objectStore(OUTBOX_STORE);
-      for (const entry of encryptedEntries) {
-        store.put(entry);
-      }
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Outbox batch enqueue failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('Outbox batch aborted'));
+      try {
+        const store = tx.objectStore(OUTBOX_STORE);
+        for (const entry of encryptedEntries) store.put(entry);
+      } catch (error) {
+        // A synchronous put failure must also roll back earlier queued requests.
+        tx.abort();
+        reject(error);
+      }
     });
     return encryptedEntries.length;
   } catch {
