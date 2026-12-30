@@ -1,3 +1,4 @@
+import { mappedColumns, readinessQuery } from './readiness.ts';
 import { applyCollection, type CollectionRequest } from '../domain/collection.ts';
 import {
   computeVariablePlanAllocation,
@@ -7353,7 +7354,9 @@ export async function checkDatabaseReadinessSql(timeoutMs = 2000): Promise<{
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      pool.query('SELECT 1'),
+      pool.query(readinessQuery, [mappedColumns]).then(({ rows }) => {
+        if (rows[0]?.ready !== true) throw new Error('DB_SCHEMA_NOT_READY');
+      }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('DB_READINESS_TIMEOUT')), timeoutMs);
       }),
@@ -7374,7 +7377,8 @@ export async function checkDatabaseReadinessSql(timeoutMs = 2000): Promise<{
       poolTotal: pool.totalCount,
       poolIdle: pool.idleCount,
       poolWaiting: pool.waitingCount,
-      error: err instanceof Error ? err.message : 'DB_READINESS_FAILED',
+      error: err instanceof Error && ['DB_SCHEMA_NOT_READY', 'DB_READINESS_TIMEOUT'].includes(err.message)
+        ? err.message : 'DB_READINESS_FAILED',
     };
   } finally {
     if (timer) clearTimeout(timer);
