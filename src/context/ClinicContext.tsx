@@ -2433,13 +2433,12 @@ export const ClinicProvider: React.FC<{
       await flushOfflineOutboxToSql();
       const rev = await fetchSqlRevision();
       if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
-      const pending = await idbReadOutbox(true);
       if (!lastSqlRevisionRef.current || (rev.revision && rev.revision !== lastSqlRevisionRef.current)) {
         const boot = await fetchSqlBootstrap({
           patientsLimit: LIVE_WINDOW_LIMIT,
           since: lastSqlSyncTimeRef.current || undefined, offlineDirectory: true,
         });
-        applySqlBootstrap(boot, pending);
+        applySqlBootstrap(boot, await idbReadOutbox(true));
       }
       if (HAS_FIRESTORE_DB) {
         const rt = await loadFirestoreRuntime();
@@ -2530,11 +2529,11 @@ export const ClinicProvider: React.FC<{
         if (cancelled) return;
         if (rev.activeStaff) setSqlActiveStaff(rev.activeStaff);
         if (rev.revision && rev.revision !== lastSqlRevisionRef.current) {
-          const pending = await idbReadOutbox(true);
           const boot = await fetchSqlBootstrap({
             patientsLimit: LIVE_WINDOW_LIMIT,
             since: lastSqlSyncTimeRef.current || undefined, offlineDirectory: true,
           });
+          const pending = await idbReadOutbox(true);
           if (!cancelled) applySqlBootstrap(boot, pending);
         }
       } catch (err) {
@@ -3392,7 +3391,7 @@ export const ClinicProvider: React.FC<{
               showSecurityAlert(err.message);
               // Pull authoritative state from PostgreSQL so rejected/conflicting local state rolls back cleanly
               void fetchSqlBootstrap({offlineDirectory: true})
-                .then((freshBoot) => applySqlBootstrap(freshBoot, []))
+                .then(async (freshBoot) => applySqlBootstrap(freshBoot, await idbReadOutbox(true)))
                 .catch(() => {});
               setHasPendingCloudWrites(false);
               return 'forbidden';
@@ -5453,7 +5452,7 @@ export const ClinicProvider: React.FC<{
         if (err instanceof SqlForbiddenError) {
           showSecurityAlert(err.message);
           void fetchSqlBootstrap({offlineDirectory: true})
-            .then((freshBoot) => applySqlBootstrap(freshBoot, []))
+            .then(async (freshBoot) => applySqlBootstrap(freshBoot, await idbReadOutbox(true)))
             .catch(() => {});
           return;
         }
