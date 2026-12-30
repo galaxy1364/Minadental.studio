@@ -132,6 +132,87 @@ const result=await target.evaluate(async({archive,password})=>{
 assert.deepEqual(result,[true,1801,5007]);
 await clean.close();
 console.log('MD14 actor separation, quota, abort, wrong password, fresh device recovery passed');
+
+// Stop Chromium's renderer after the snapshot put, before the patient index commits.
+if (engine === chromium) {
+  const isolated = await browser.newContext();
+  try {
+    await isolated.route('https://test.invalid/**', serve);
+    const writer = await isolated.newPage();
+    await writer.goto('https://test.invalid/');
+    assert.equal(await writer.evaluate(async () => {
+      window.db = await import('/src/utils/db.js');
+      db.setDeviceCacheActor('crash-test');
+      return db.idbWriteSnapshot({clinicName:'committed',patients:[{id:'old',phone:'9000000011'}]});
+    }), true);
+    const queue = await writer.evaluate(async () => {
+      db.activateClinicCacheScope('crash-test', 'minadental_cache_v4:queue');
+      const item = { id:'probe', createdAt:1, method:'POST', payload:{}, ownerUid:'crash-test' };
+      const put = IDBObjectStore.prototype.put;
+      let count = 0;
+      IDBObjectStore.prototype.put = function(...args) {
+        if (this.name === 'sync_outbox' && ++count === 2) throw new DOMException('fixture','QuotaExceededError');
+        return put.apply(this,args);
+      };
+      let written;
+      try {
+        written = await db.idbEnqueueOutboxBatch([item, {...item,id:'probe2'}]);
+      } finally { IDBObjectStore.prototype.put = put; }
+      const stored = await new Promise((resolve,reject) => {
+        const req = indexedDB.open('minadental_idb_v3');
+        req.onsuccess = () => {
+          const read = req.result.transaction('sync_outbox').objectStore('sync_outbox').count();
+          read.onsuccess = () => resolve(read.result);
+          read.onerror = () => reject(read.error);
+          req.result.close();
+        };
+        req.onerror = () => reject(req.error);
+      });
+      if (await db.idbEnqueueOutboxBatch([{...item,ownerUid:'other'}])) throw Error('CROSS_OWNER');
+      if (!await db.idbEnqueueOutbox({...item,id:'valid-single'})) throw Error('SINGLE_FAILED');
+      if (await db.idbEnqueueOutboxBatch([{...item,id:'valid-batch'}]) !== 1) throw Error('BATCH_FAILED');
+      const pendingBatch = db.idbEnqueueOutboxBatch([item]);
+      const pendingSingle = db.idbEnqueueOutbox(item);
+      db.clearClinicCacheScope();
+      if (await pendingBatch || await pendingSingle) throw Error("STALE_QUEUE_WRITE");
+      const single = await db.idbEnqueueOutbox(item);
+      const batch = await db.idbEnqueueOutboxBatch([item]);
+      return {count, written, stored, single, batch};
+    });
+    assert.deepEqual(queue, {count:2, written:0, stored:0, single:false, batch:0});
+    const session = await isolated.newCDPSession(writer);
+    const pending = writer.waitForEvent('console', {predicate: msg => msg.text() === 'MD14_TX_PENDING', timeout: 10000});
+    const interrupted = writer.evaluate(async () => {
+      db.setDeviceCacheActor('crash-test');
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function interruptPatientPut(...args) {
+        if (this.name === 'patients_idx') {
+          const keepOpen = () => { this.get('__probe__').onsuccess = keepOpen; };
+          keepOpen();
+          console.log('MD14_TX_PENDING');
+        }
+        return put.apply(this, args);
+      };
+      return db.idbWriteSnapshot({clinicName:'partial',patients:[{id:'new',phone:'9000000022'}]});
+    }).then(() => 'finished', () => 'interrupted');
+    const status = await Promise.race([pending.then(() => 'pending'), interrupted]);
+    assert.equal(status, 'pending');
+    const crashed = writer.waitForEvent('crash', {timeout:10000});
+    void session.send('Page.crash').catch(() => {});
+    await crashed;
+    await writer.close();
+    const reader = await isolated.newPage();
+    await reader.goto('https://test.invalid/');
+    const state = await reader.evaluate(async () => {
+      const db = await import('/src/utils/db.js');
+      db.setDeviceCacheActor('crash-test');
+      return [await db.idbReadSnapshot(), (await db.idbLookupCallerByPhone('9000000011')).map(p=>p.id),
+        await db.idbLookupCallerByPhone('9000000022')];
+    });
+    assert.deepEqual(state, [{clinicName:'committed',patients:[{id:'old',phone:'9000000011'}]},['old'],[]]);
+    console.log('MD14 renderer crash: committed snapshot and caller index preserved');
+  } finally { await isolated.close(); }
+}
 } finally {await browser.close()}
 
 }
