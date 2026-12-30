@@ -5766,6 +5766,26 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }, 6 * 60 * 60 * 1000).unref();
   }
 
+  app.get('/api/sql/backups/capacity', requireAuth, async (req: AuthRequest, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) return void res.status(403).json({ ok: false });
+    try {
+      const { rows } = await pool.query(`
+        SELECT sampled_at, db_bytes::float8 AS db_bytes, file_bytes::float8 AS file_bytes,
+               db_level, file_level, unknown_files > 0 AS incomplete,
+               verified_day::text, coalesce(verified_day >=
+                 ((now() AT TIME ZONE 'Asia/Tehran') - interval '23 hours 58 minutes')::date,false) AS verified
+        FROM md_daily.capacity_status
+        WHERE singleton AND sampled_at BETWEEN now() - interval '5 hours' AND now()`);
+      if (rows.length === 1) return void res.json(rows[0]);
+    } catch {
+      // Older deployments may not have the private monitoring schema.
+    }
+    res.status(503).json({ ok: false });
+  });
+
   app.get('/api/sql/backups/auto-status', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;

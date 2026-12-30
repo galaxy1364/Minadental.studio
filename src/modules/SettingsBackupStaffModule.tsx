@@ -1,3 +1,4 @@
+import { CloudCapacity } from './CloudCapacity';
 import React, { useEffect, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import { copyTextSafely } from '../utils/clipboard';
@@ -2166,6 +2167,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     ? `آخرین نسخه: ${formatPersianTimeHHMM(autoBackupStatus.cloud.lastAtIso)} (${toPersianDigits(autoBackupStatus.cloud.totalBackups)} نسخه)`
                     : 'با ثبت هر تغییر ذخیره می‌شود'}
                 </p>
+                {isAdminUser && <CloudCapacity key={firebaseUser?.uid ?? 'staff'} />}
                 {autoBackupStatus.cloud.error && (
                   <p className="text-xs text-rose-600 dark:text-rose-400">{autoBackupStatus.cloud.error}</p>
                 )}
