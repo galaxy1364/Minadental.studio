@@ -27,6 +27,7 @@
   },
   "exclude": [
     "dist",
+    "supabase/functions",
     "release-bundle",
     "docs",
     "tests",

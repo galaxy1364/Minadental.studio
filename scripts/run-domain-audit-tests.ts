@@ -534,17 +534,14 @@ async function main() {
     assert.equal(normalizeIdempotencyKey('bad key with spaces; DROP TABLE'), null);
   });
 
-  await test('MD-TC-SEC-02', 'Static scan confirms zero hardcoded private API keys in src/ and server.ts', () => {
-    const secretRegex = /(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|-----BEGIN PRIVATE KEY-----)/;
-    const scanFiles = [
-      path.resolve('server.ts'),
-      path.resolve('src/domain/clinicRules.ts'),
-      path.resolve('src/utils/sqlSyncClient.ts'),
-    ];
-    for (const f of scanFiles) {
-      const content = fs.readFileSync(f, 'utf8');
-      assert.equal(secretRegex.test(content), false, `Secret pattern detected in ${f}`);
-    }
+  await test('MD-TC-SEC-02', 'Comprehensive tracked-file secret scan (MD-009) with synthetic canary self-tests and redacted findings', async () => {
+    const { runScannerSelfTest, scanTrackedFiles } = await import('./phase0/check-secrets.ts');
+    const selfTest = runScannerSelfTest();
+    assert.equal(selfTest.failed, 0, `Secret scanner self-test failed: ${selfTest.details.join('; ')}`);
+    const { scannedCount, findings } = scanTrackedFiles(process.cwd());
+    assert.ok(scannedCount >= 50, `Expected comprehensive tracked-file scan (>=50 files), got ${scannedCount}`);
+    const redacted = findings.map((f) => `${f.file}:${f.line}:${f.ruleId}`).join(', ');
+    assert.equal(findings.length, 0, `Potential secret pattern(s) detected (values redacted): ${redacted}`);
   });
 
   // 5. Formal Finite State Machines (FSM)
@@ -4895,7 +4892,7 @@ async function main() {
       'dossierActionLockRef',
       'runDossierAction',
       "role={sheetActionTone === 'error' ? 'alert' : 'status'}",
-      'ثبت پرداخت قسط تکمیل نشد؛ لطفاً اتصال را بررسی کنید و دوباره تلاش کنید.',
+      'وصول کامل تأیید نشد. پیش از تکرار، قسط و سند دریافت را بررسی کنید.',
       'حذف رسید پرداخت انجام نشد',
       'حذف پرونده ایمپلنت انجام نشد',
       'حذف یادآور انجام نشد',
@@ -4960,10 +4957,10 @@ async function main() {
       'قابل خرج‌کرد نیست.',
       '!Number.isInteger(settleAmount)',
       'مبلغ تسویه باید عدد صحیح و بزرگ‌تر از صفر باشد.',
-      "setErrorFeedback('ثبت وصول قسط تکمیل نشد. لطفاً دوباره تلاش کنید.');",
+      'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.',
       "setErrorFeedback('لطفاً نام گیرنده یا لابراتوار مقصد چک را وارد کنید.');",
       "setErrorFeedback('چک خرج شد ولی همگام‌سازی وضعیت پرداخت لابراتوار انجام نشد.');",
-      "setErrorFeedback('ثبت خرج‌کرد چک تکمیل نشد. لطفاً دوباره تلاش کنید.');",
+      'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.',
       "setErrorFeedback('سفارش لابراتواری برای صدور صورت‌حساب ثبت نشده است.');",
       "setErrorFeedback('ثبت تسویه پزشک تکمیل نشد. لطفاً دوباره تلاش کنید.');",
       "setErrorFeedback('لطفاً عنوان، بخش و اولویت یادآوری را انتخاب کنید.');",

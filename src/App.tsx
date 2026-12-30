@@ -1,3 +1,5 @@
+import { getCurrentFirebaseAuthUser, getStaffPasswordSessionUser, subscribeFirebaseAuthState, subscribeStaffPasswordSession } from './firebase';
+import { setDeviceCacheActor } from './utils/clinicIndexedDb';
 import React, { Suspense, lazy, startTransition, useEffect, useRef, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ClinicSplashScreen } from './components/ClinicSplashScreen';
@@ -624,6 +626,26 @@ const MinaDentalShell: React.FC = () => {
   );
 };
 
+// Remount the entire clinic on identity changes so old in-memory data cannot
+// seed a second user's encrypted snapshot or briefly appear in their UI.
+function DeviceClinic() {
+  const [actor, setActor] = useState('');
+  React.useLayoutEffect(() => {
+    const update = () => {
+      const fb = getCurrentFirebaseAuthUser();
+      const staff = getStaffPasswordSessionUser();
+      const uid = fb ? (fb.emailVerified && (!staff || fb.uid === staff.uid) ? fb.uid : '') : staff?.uid ?? '';
+      setDeviceCacheActor(uid || null);
+      setActor(uid);
+    };
+    const offFirebase = subscribeFirebaseAuthState(update);
+    const offStaff = subscribeStaffPasswordSession(update);
+    update();
+    return () => { offFirebase(); offStaff(); setDeviceCacheActor(null); };
+  }, []);
+  return <ClinicProvider key={actor} actorUid={actor}><MinaDentalShell /></ClinicProvider>;
+}
+
 export default function App() {
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
@@ -683,9 +705,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ErrorBoundary>
-        <ClinicProvider>
-          <MinaDentalShell />
-        </ClinicProvider>
+        <DeviceClinic />
       </ErrorBoundary>
     </MotionConfig>
   );

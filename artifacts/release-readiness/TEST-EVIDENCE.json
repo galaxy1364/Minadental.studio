@@ -1,0 +1,61 @@
+{
+  "sha": "6ef60849a9a3e7d40e34db71ece5d0c72c294809",
+  "rcBranch": "rc/md-prod-rc1",
+  "timezone": "Asia/Tehran",
+  "seed": 14050101,
+  "ci": {
+    "runId": 52559340275,
+    "url": "https://github.com/galaxy1364/Minadental.studio/actions/runs/52559340275",
+    "chromium": { "tests": 21, "pass": 21, "fail": 0, "skipped": 0, "cancelled": 0 },
+    "webkit": { "tests": 21, "pass": 21, "fail": 0, "skipped": 0, "cancelled": 0 }
+  },
+  "localPg16": {
+    "version": "PostgreSQL 16.16",
+    "testAudit": { "pass": 76, "fail": 0, "fuzzTrials": 500 },
+    "rc02": { "pass": 3, "fail": 0 },
+    "rc03a": { "pass": 3, "fail": 0 },
+    "rc03b": { "pass": 1, "fail": 0, "scope": "B-D01..B-D10 on md_rc1_iso" },
+    "rc03c": { "pass": 2, "fail": 0, "scope": "C01..C13 on md_rc1_iso" },
+    "rc03d": { "pass": 2, "fail": 0, "scope": "D01..D22 on md_rc1_iso (MD_DIRECT_RECEIPTS=enabled)" },
+    "rc03e": { "pass": 2, "fail": 0, "scope": "E01..E31 on md_rc1_iso (MD_DIRECT_RECEIPTS=enabled)" },
+    "rc03f": { "pass": 5, "fail": 0, "seededCases": 10000 }
+  },
+  "storageAndSecurity": {
+    "idbDb01To10": "10/10 PASS (Chrome)",
+    "v10SecurityInvariants": "6/6 PASS",
+    "checkSecrets": "0 secrets / 795 tracked files (self-test 9/9 PASS)",
+    "bundleSecretScan": "0 secrets / 80 dist files",
+    "phase0Gates": "8/8 EXIT=0",
+    "contrast15Themes": "15/15 PASS"
+  },
+  "backupRestoreDrill": {
+    "source": "minadental_audit",
+    "target": "minadental_rc1_restore (dropped after verify)",
+    "backupMs": 709,
+    "restoreMs": 7885,
+    "tables": 27,
+    "countDiffLines": 0,
+    "finTotals": "6|21000000 (EXACT)",
+    "orphanTreatments": 0,
+    "encSha256": "3ffe455e8dce536064930cc7fcaf1b9d0f4538822f99906c23a3ff204c80f0e1"
+  },
+  "scaleModelInMemory": {
+    "patients": 1000,
+    "appointments": 5000,
+    "treatments": 3000,
+    "implants": 500,
+    "labOrders": 1000,
+    "finTx": 10000,
+    "installments": 1000,
+    "checks": 500,
+    "dupesBlocked": 100,
+    "rialInvariantDiff": "0",
+    "elapsedMs": 70
+  },
+  "build": {
+    "cmd": "npx vite build (non-signing)",
+    "elapsed": "2.42s",
+    "pwaPrecacheEntries": 121,
+    "versionSync": "1.3.0 / 10700 (package.json, public/version.json, twa-manifest.json, ios-ipa-manifest.json)"
+  }
+}

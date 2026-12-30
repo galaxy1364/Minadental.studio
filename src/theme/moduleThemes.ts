@@ -14,7 +14,7 @@ export interface ModuleTheme {
   ringClass: string;
 }
 
-// 15 distinct, non-repeating color themes aligned to reference module palette
+// Module identity colors are separate from readable text surfaces.
 export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
   dashboard: {
     id: 'dashboard',
@@ -25,8 +25,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#7DD3FC',
     blobBHex: '#BAE6FD',
     textDarkHex: '#075985',
-    badgeBgClass: 'bg-sky-500 text-white',
-    accentBgClass: 'bg-sky-500 hover:bg-sky-600 text-white',
+    badgeBgClass: 'bg-[#E0F2FE] text-[#075985]',
+    accentBgClass: 'bg-[#075985] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-sky-300',
   },
   appointments: {
@@ -38,8 +38,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#7DD3FC',
     blobBHex: '#BAE6FD',
     textDarkHex: '#075985',
-    badgeBgClass: 'bg-sky-600 text-white',
-    accentBgClass: 'bg-sky-600 hover:bg-sky-700 text-white',
+    badgeBgClass: 'bg-[#E0F4FF] text-[#075985]',
+    accentBgClass: 'bg-[#075985] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-sky-300',
   },
   patients: {
@@ -51,8 +51,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#6EE7B7',
     blobBHex: '#A7F3D0',
     textDarkHex: '#065F46',
-    badgeBgClass: 'bg-emerald-500 text-white',
-    accentBgClass: 'bg-emerald-500 hover:bg-emerald-600 text-white',
+    badgeBgClass: 'bg-[#E2FBF1] text-[#065F46]',
+    accentBgClass: 'bg-[#065F46] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-emerald-300',
   },
   treatments: {
@@ -64,8 +64,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#C4B5FD',
     blobBHex: '#DDD6FE',
     textDarkHex: '#5B21B6',
-    badgeBgClass: 'bg-violet-500 text-white',
-    accentBgClass: 'bg-violet-500 hover:bg-violet-600 text-white',
+    badgeBgClass: 'bg-[#F3EEFF] text-[#5B21B6]',
+    accentBgClass: 'bg-[#5B21B6] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-violet-300',
   },
   lab: {
@@ -77,8 +77,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#F9A8D4',
     blobBHex: '#FBCFE8',
     textDarkHex: '#9D174D',
-    badgeBgClass: 'bg-pink-500 text-white',
-    accentBgClass: 'bg-pink-500 hover:bg-pink-600 text-white',
+    badgeBgClass: 'bg-[#FCE7F3] text-[#9D174D]',
+    accentBgClass: 'bg-[#9D174D] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-pink-300',
   },
   implant: {
@@ -90,8 +90,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#67E8F9',
     blobBHex: '#A5F3FC',
     textDarkHex: '#155E75',
-    badgeBgClass: 'bg-cyan-500 text-white',
-    accentBgClass: 'bg-cyan-500 hover:bg-cyan-600 text-white',
+    badgeBgClass: 'bg-[#E0FBF7] text-[#155E75]',
+    accentBgClass: 'bg-[#155E75] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-cyan-300',
   },
   finance: {
@@ -103,8 +103,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#86EFAC',
     blobBHex: '#BBF7D0',
     textDarkHex: '#166534',
-    badgeBgClass: 'bg-green-600 text-white',
-    accentBgClass: 'bg-green-600 hover:bg-green-700 text-white',
+    badgeBgClass: 'bg-[#DCFCE7] text-[#166534]',
+    accentBgClass: 'bg-[#166534] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-green-300',
   },
   calendar: {
@@ -116,8 +116,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#F0ABFC',
     blobBHex: '#F5D0FE',
     textDarkHex: '#701A75',
-    badgeBgClass: 'bg-fuchsia-600 text-white',
-    accentBgClass: 'bg-fuchsia-600 hover:bg-fuchsia-700 text-white',
+    badgeBgClass: 'bg-[#FCEAFF] text-[#701A75]',
+    accentBgClass: 'bg-[#701A75] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-fuchsia-300',
   },
   reminders: {
@@ -129,8 +129,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#FCA5A5',
     blobBHex: '#FECACA',
     textDarkHex: '#991B1B',
-    badgeBgClass: 'bg-red-500 text-white',
-    accentBgClass: 'bg-red-500 hover:bg-red-600 text-white',
+    badgeBgClass: 'bg-[#FEE2E2] text-[#991B1B]',
+    accentBgClass: 'bg-[#991B1B] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-red-300',
   },
   inventory: {
@@ -142,8 +142,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#FCD34D',
     blobBHex: '#FDE68A',
     textDarkHex: '#78350F',
-    badgeBgClass: 'bg-amber-600 text-white',
-    accentBgClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+    badgeBgClass: 'bg-[#FEF3C7] text-[#78350F]',
+    accentBgClass: 'bg-[#78350F] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-amber-300',
   },
   messages: {
@@ -155,8 +155,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#7DD3FC',
     blobBHex: '#BAE6FD',
     textDarkHex: '#075985',
-    badgeBgClass: 'bg-sky-600 text-white',
-    accentBgClass: 'bg-sky-600 hover:bg-sky-700 text-white',
+    badgeBgClass: 'bg-[#E0F2FE] text-[#075985]',
+    accentBgClass: 'bg-[#075985] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-sky-300',
   },
   marketing: {
@@ -168,8 +168,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#F472B6',
     blobBHex: '#FBCFE8',
     textDarkHex: '#831843',
-    badgeBgClass: 'bg-pink-600 text-white',
-    accentBgClass: 'bg-pink-600 hover:bg-pink-700 text-white',
+    badgeBgClass: 'bg-[#FFEAF4] text-[#831843]',
+    accentBgClass: 'bg-[#831843] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-pink-300',
   },
   ai: {
@@ -181,8 +181,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#A78BFA',
     blobBHex: '#C4B5FD',
     textDarkHex: '#4C1D95',
-    badgeBgClass: 'bg-purple-700 text-white',
-    accentBgClass: 'bg-purple-700 hover:bg-purple-800 text-white',
+    badgeBgClass: 'bg-[#EFE8FF] text-[#4C1D95]',
+    accentBgClass: 'bg-[#4C1D95] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-purple-300',
   },
   settings: {
@@ -194,8 +194,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#A5B4FC',
     blobBHex: '#C7D2FE',
     textDarkHex: '#312E81',
-    badgeBgClass: 'bg-indigo-500 text-white',
-    accentBgClass: 'bg-indigo-500 hover:bg-indigo-600 text-white',
+    badgeBgClass: 'bg-[#EEF2FF] text-[#312E81]',
+    accentBgClass: 'bg-[#312E81] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-indigo-300',
   },
   more: {
@@ -207,8 +207,8 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     blobAHex: '#D8B4FE',
     blobBHex: '#E9D5FF',
     textDarkHex: '#581C87',
-    badgeBgClass: 'bg-purple-600 text-white',
-    accentBgClass: 'bg-purple-600 hover:bg-purple-700 text-white',
+    badgeBgClass: 'bg-[#F5EAFF] text-[#581C87]',
+    accentBgClass: 'bg-[#581C87] hover:bg-[#0F172A] text-white',
     ringClass: 'ring-purple-300',
   },
 };

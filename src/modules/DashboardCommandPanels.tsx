@@ -209,9 +209,9 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
     }> = [];
     for (const apt of todayAppointments) {
       if (apt.status === 'completed') continue;
-      const found =
-        patients.find((p) => p.id === apt.patientId) ||
-        patients.find((p) => p.fullName.trim() === apt.patientName.trim());
+      const found = apt.patientId
+        ? patients.find((p) => p.id === apt.patientId)
+        : patients.find((p) => p.fullName.trim() === apt.patientName.trim());
       const pid = found?.id || apt.patientId;
       if (!pid || seen.has(pid)) continue;
       seen.add(pid);
@@ -284,10 +284,10 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
   ) => {
     triggerHaptic('selection');
     const patTrts = treatments
-      .filter(
-        (t) =>
-          (apt.patientId && t.patientId === apt.patientId) ||
-          t.patientName.trim() === apt.patientName.trim()
+      .filter((t) =>
+        apt.patientId
+          ? t.patientId === apt.patientId
+          : !t.patientId && t.patientName.trim() === apt.patientName.trim()
       )
       .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
     const latestTrt = patTrts[0];
@@ -344,9 +344,9 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
     reason?: string;
   }) => {
     triggerHaptic('keyPress');
-    const matchedPatient =
-      (params.patientId && patients.find((p) => p.id === params.patientId)) ||
-      patients.find((p) => p.fullName.trim() === params.patientName.trim());
+    const matchedPatient = params.patientId
+      ? patients.find((p) => p.id === params.patientId)
+      : patients.find((p) => p.fullName.trim() === params.patientName.trim());
 
     sessionStorage.setItem(
       'minadental_focus_patient_treatment',
@@ -578,7 +578,8 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
 
       const activeTodayApt = todayAppointments.find(
         (a) =>
-          (a.patientId === pat.id || a.patientName.trim() === pat.fullName.trim()) &&
+          (a.patientId === pat.id ||
+            (!a.patientId && a.patientName.trim() === pat.fullName.trim())) &&
           (a.status === 'in_progress' || a.status === 'arrived')
       );
       if (activeTodayApt) {
@@ -695,7 +696,11 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
       }
 
       const latestPatTrt = treatments
-        .filter((t) => t.patientId === pat.id || t.patientName.trim() === pat.fullName.trim())
+        .filter(
+          (t) =>
+            t.patientId === pat.id ||
+            (!t.patientId && t.patientName.trim() === pat.fullName.trim())
+        )
         .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0];
 
       await upsertFinancial(

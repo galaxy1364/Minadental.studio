@@ -1,0 +1,2 @@
+with cases(n,b,u,expected) as (values (0,100,false,'ok'),(69,100,false,'ok'),(70,100,false,'watch'),(89,100,false,'watch'),(90,100,false,'critical'),(101,100,true,'critical'),(0,100,true,'unknown'),(null,100,false,'unknown'),(1,0,false,'unknown'),(350000000,500000000,false,'watch'),(900000000,1000000000,false,'critical'))
+select count(*) tested, count(*) filter(where md_daily.capacity_level(n,b,u) is distinct from expected) failures from cases;

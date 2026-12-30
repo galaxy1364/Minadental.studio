@@ -1,3 +1,14 @@
+import { mappedColumns, readinessQuery } from './readiness.ts';
+import { applyCollection, type CollectionRequest } from '../domain/collection.ts';
+import {
+  computeVariablePlanAllocation,
+  getInstallmentPaidAmount,
+  parseLockedFinanceMonths,
+  sortPlanInstallments,
+  toPersistedAllocations,
+  validateVariableCollectionRequest,
+  type VariableCollectionRequest,
+} from '../domain/variableCollection.ts';
 import crypto from 'crypto';
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { db, pool } from './index.ts';
@@ -731,6 +742,64 @@ async function fastTableCountSql(
   return exactQuery();
 }
 
+// Rebuild only truncated sections. Keyset pagination uses the immutable primary key
+// and never rounds a timestamp or skips an offset during an interrupted read.
+export async function offlineHistoryPageSql(section: string, before?: string) {
+  const limit = 400;
+  function page<T extends {id: string}>(rows: T[]) {
+    const items = rows.slice(0, limit);
+    return { items, next: rows.length > limit ? items[items.length - 1].id : null };
+  }
+  switch (section) {
+    case 'appointments': {
+      const rows = await db.select().from(appointments).where(and(
+        eq(appointments.clinicId, CLINIC_ID), isNull(appointments.archivedAt),
+        before ? lt(appointments.id, before) : undefined
+      )).orderBy(desc(appointments.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...r, updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'treatments': {
+      const rows = await db.select().from(treatments).where(and(
+        eq(treatments.clinicId, CLINIC_ID), isNull(treatments.archivedAt),
+        before ? lt(treatments.id, before) : undefined
+      )).orderBy(desc(treatments.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackTreatmentItem(r as unknown as Treatment), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'labOrders': {
+      const rows = await db.select().from(labOrders).where(and(
+        eq(labOrders.clinicId, CLINIC_ID), isNull(labOrders.archivedAt),
+        before ? lt(labOrders.id, before) : undefined
+      )).orderBy(desc(labOrders.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackLabOrderItem(r as unknown as LabOrder), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'implants': {
+      const rows = await db.select().from(implantCases).where(and(
+        eq(implantCases.clinicId, CLINIC_ID), isNull(implantCases.archivedAt),
+        before ? lt(implantCases.id, before) : undefined
+      )).orderBy(desc(implantCases.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackImplantCaseItem(r as unknown as ImplantCase), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'financials': {
+      const rows = await db.select().from(financialItems).where(and(
+        eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt),
+        before ? lt(financialItems.id, before) : undefined
+      )).orderBy(desc(financialItems.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackFinancialItem(r as unknown as FinancialItem), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    default: throw new Error('INVALID_HISTORY_SECTION');
+  }
+}
+
 export async function getClinicBootstrapSql(opts: {
   patientsLimit?: number;
   patientsOffset?: number;
@@ -1141,37 +1210,37 @@ export async function exportFullClinicSnapshotSql() {
     storageRows,
     auditChainRows,
     bkpMetaRows,
-  ] = await Promise.all([
-    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
-    db.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
-    db
+  ] = await db.transaction(async (tx) => [
+    await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    await tx.select().from(staffMembers).where(eq(staffMembers.clinicId, CLINIC_ID)),
+    await tx
       .select()
       .from(patients)
       .where(and(eq(patients.clinicId, CLINIC_ID), isNull(patients.archivedAt)))
       .orderBy(desc(patients.updatedAt), desc(patients.id)),
-    db
+    await tx
       .select()
       .from(patients)
       .where(and(eq(patients.clinicId, CLINIC_ID), isNotNull(patients.archivedAt)))
       .orderBy(desc(patients.archivedAt), desc(patients.id)),
-    db.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
-    db.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
-    db.select().from(labOrders).where(eq(labOrders.clinicId, CLINIC_ID)),
-    db.select().from(implantCases).where(eq(implantCases.clinicId, CLINIC_ID)),
-    db.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
-    db.select().from(inventoryItems).where(eq(inventoryItems.clinicId, CLINIC_ID)),
-    db.select().from(clinicMessages).where(eq(clinicMessages.clinicId, CLINIC_ID)),
-    db.select().from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
-    db.select().from(patientAttachments).where(eq(patientAttachments.clinicId, CLINIC_ID)),
-    db.select().from(patientConsents).where(eq(patientConsents.clinicId, CLINIC_ID)),
-    db.select().from(ledgerEntries).where(eq(ledgerEntries.clinicId, CLINIC_ID)).orderBy(asc(ledgerEntries.id)),
-    db.select().from(taxInvoices).where(eq(taxInvoices.clinicId, CLINIC_ID)),
-    db.select().from(patientIntakes).where(eq(patientIntakes.clinicId, CLINIC_ID)),
-    db.select().from(smsOptOuts).where(eq(smsOptOuts.clinicId, CLINIC_ID)),
-    db.select().from(dsarRequests).where(eq(dsarRequests.clinicId, CLINIC_ID)),
-    db.select().from(storageObjects).where(eq(storageObjects.clinicId, CLINIC_ID)),
-    db.select().from(auditHashChain).where(eq(auditHashChain.clinicId, CLINIC_ID)).orderBy(asc(auditHashChain.seq)),
-    db
+    await tx.select().from(appointments).where(eq(appointments.clinicId, CLINIC_ID)),
+    await tx.select().from(treatments).where(eq(treatments.clinicId, CLINIC_ID)),
+    await tx.select().from(labOrders).where(eq(labOrders.clinicId, CLINIC_ID)),
+    await tx.select().from(implantCases).where(eq(implantCases.clinicId, CLINIC_ID)),
+    await tx.select().from(financialItems).where(eq(financialItems.clinicId, CLINIC_ID)),
+    await tx.select().from(inventoryItems).where(eq(inventoryItems.clinicId, CLINIC_ID)),
+    await tx.select().from(clinicMessages).where(eq(clinicMessages.clinicId, CLINIC_ID)),
+    await tx.select().from(clinicReminders).where(eq(clinicReminders.clinicId, CLINIC_ID)),
+    await tx.select().from(patientAttachments).where(eq(patientAttachments.clinicId, CLINIC_ID)),
+    await tx.select().from(patientConsents).where(eq(patientConsents.clinicId, CLINIC_ID)),
+    await tx.select().from(ledgerEntries).where(eq(ledgerEntries.clinicId, CLINIC_ID)).orderBy(asc(ledgerEntries.id)),
+    await tx.select().from(taxInvoices).where(eq(taxInvoices.clinicId, CLINIC_ID)),
+    await tx.select().from(patientIntakes).where(eq(patientIntakes.clinicId, CLINIC_ID)),
+    await tx.select().from(smsOptOuts).where(eq(smsOptOuts.clinicId, CLINIC_ID)),
+    await tx.select().from(dsarRequests).where(eq(dsarRequests.clinicId, CLINIC_ID)),
+    await tx.select().from(storageObjects).where(eq(storageObjects.clinicId, CLINIC_ID)),
+    await tx.select().from(auditHashChain).where(eq(auditHashChain.clinicId, CLINIC_ID)).orderBy(asc(auditHashChain.seq)),
+    await tx
       .select({
         id: clinicBackups.id,
         jalaliDateKey: clinicBackups.jalaliDateKey,
@@ -1179,7 +1248,7 @@ export async function exportFullClinicSnapshotSql() {
       })
       .from(clinicBackups)
       .where(eq(clinicBackups.clinicId, CLINIC_ID)),
-  ]);
+  ] as const, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 
   const c = clinicRows[0];
   let rawPrefsObj: Record<string, unknown> | null = null;
@@ -1381,7 +1450,7 @@ export async function getPatientDossierSql(patientId: string) {
   const patRow = patRows[0];
   if (!patRow) return null;
 
-  const [aptRows, trtRows, finRows, labRows, impRows, msgRows, attCountRows, conCountRows] = await Promise.all([
+  const [aptRows, trtRows, finRows, labRows, impRows, attCountRows, conCountRows] = await Promise.all([
     db
       .select()
       .from(appointments)
@@ -1412,14 +1481,6 @@ export async function getPatientDossierSql(patientId: string) {
       .where(and(eq(implantCases.clinicId, CLINIC_ID), eq(implantCases.patientId, cleanId), isNull(implantCases.archivedAt)))
       .orderBy(desc(implantCases.updatedAt))
       .limit(100),
-    patRow.phone
-      ? db
-          .select()
-          .from(clinicMessages)
-          .where(and(eq(clinicMessages.clinicId, CLINIC_ID), eq(clinicMessages.targetPhone, patRow.phone), isNull(clinicMessages.archivedAt)))
-          .orderBy(desc(clinicMessages.updatedAt))
-          .limit(100)
-      : Promise.resolve([]),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(patientAttachments)
@@ -1464,7 +1525,8 @@ export async function getPatientDossierSql(patientId: string) {
       ...unpackImplantCaseItem(r as unknown as ImplantCase),
       updatedAtIso: r.updatedAt ? r.updatedAt.toISOString() : undefined,
     })),
-    messages: msgRows,
+    // A phone number can be shared. Require a patient link before exposing messages (MD-RC02-D20).
+    messages: [],
     attachmentsCount: attCountRows[0]?.count ?? 0,
     consentsCount: conCountRows[0]?.count ?? 0,
   };
@@ -1713,7 +1775,12 @@ export type ClinicEntityType =
 export async function upsertEntitySql(params: {
   entityType: ClinicEntityType;
   record: Record<string, unknown>;
+  receiptOperation?: {
+    id: string;
+    adjustment?: { kind: 'refund' | 'reversal'; originalId: string; reason: string };
+  };
   expectedUpdatedAt?: string;
+  requirePatientVersion?: boolean;
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
@@ -1727,6 +1794,181 @@ export async function upsertEntitySql(params: {
 
   try {
     const savedUpdatedAtIso = await db.transaction(async (tx) => {
+      const op = params.receiptOperation;
+      if (
+        entityType === 'financial' &&
+        !op &&
+        process.env.MD_DIRECT_RECEIPTS === 'enabled' &&
+        (record.subType === 'refund' || record.kind === 'refund')
+      ) {
+        throw new Error('INVALID_RECEIPT_ORIGIN_REQUIRED');
+      }
+      let receipt:
+        | {
+            key: string;
+            method: string;
+            account: string;
+            ref: string;
+            paidAt: string;
+            day: string;
+            digest: string;
+            rial: bigint;
+          }
+        | undefined;
+      if (op !== undefined) {
+        await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL READ COMMITTED`);
+        if (entityType !== 'financial' || !hasStaffPermission(ctx, 'finance_manage')) {
+          throw new Error('FORBIDDEN_PERMISSION');
+        }
+        const f = record as unknown as FinancialItem;
+        const method = f.paymentMethod ?? '';
+        const paidAt = f.occurredAtIso ?? '';
+        const account = f.bankAccountId ?? '';
+        const ref = f.transferRef ?? '';
+        const token = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(v);
+        const adjustment = op?.adjustment;
+        const kind = adjustment?.kind ?? 'receipt';
+        if (adjustment !== undefined) {
+          if (!adminActor) throw new Error('FORBIDDEN_RECEIPT_ADJUSTMENT');
+          if (
+            !adjustment ||
+            !['refund', 'reversal'].includes(kind) ||
+            !token(adjustment.originalId) ||
+            adjustment.originalId === id ||
+            typeof adjustment.reason !== 'string' ||
+            !adjustment.reason.trim() ||
+            adjustment.reason.length > 240 ||
+            f.subType !== 'refund'
+          ) {
+            throw new Error('INVALID_RECEIPT_ADJUSTMENT');
+          }
+        }
+        if (
+          !op ||
+          !token(op.id) ||
+          !token(id) ||
+          expectedUpdatedAt !== undefined ||
+          !actorUid ||
+          !f.patientId ||
+          f.kind !== 'payment' ||
+          f.status !== 'paid' ||
+          (!adjustment && f.subType && f.subType !== 'standard') ||
+          f.installmentPlanId ||
+          !Number.isSafeInteger(f.amount) ||
+          f.amount <= 0 ||
+          !isValidJalaliKey(f.dueDateKey) ||
+          !['cash', 'pos', 'transfer'].includes(method) ||
+          (method === 'cash' ? account !== '' || ref !== '' : !token(account) || !token(ref)) ||
+          typeof paidAt !== 'string' ||
+          !Number.isFinite(Date.parse(paidAt)) ||
+          new Date(paidAt).toISOString() !== paidAt ||
+          Date.parse(paidAt) > Date.now()
+        ) {
+          throw new Error('INVALID_RECEIPT_OPERATION');
+        }
+        const rial = reportRial(BigInt(f.amount));
+        const day = getJalaliKeyInTehran(paidAt);
+        const digest = crypto
+          .createHash('sha256')
+          .update(
+            JSON.stringify([
+              id,
+              actorUid,
+              f.patientId,
+              f.patientName,
+              f.title,
+              f.doctorName,
+              f.toothPalmer,
+              f.dueDateKey,
+              f.bankName,
+              f.checkNumber,
+              f.reminderDaysBefore ?? 3,
+              packFinancialNotesForSql(f),
+              method,
+              account,
+              ref,
+              paidAt,
+              rial.toString(),
+              ...(adjustment ? [kind, adjustment.originalId, adjustment.reason.trim()] : []),
+            ])
+          )
+          .digest('hex');
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtext(${'receipt:' + CLINIC_ID + ':' + op.id}))`
+        );
+        const previous = await tx.execute(
+          sql`SELECT request_digest, document_version FROM md_receipt_events
+              WHERE clinic_id = ${CLINIC_ID} AND operation_id = ${op.id}`
+        );
+        const event = previous.rows[0] as
+          | { request_digest?: string; document_version?: string }
+          | undefined;
+        if (event) {
+          if (event.request_digest !== digest) {
+            throw new Error('CONFLICT_RECEIPT_OPERATION');
+          }
+          return {
+            savedUpdatedAtIso: String(event.document_version),
+            occChecked: false,
+            occWarning: false,
+            replay: true,
+          };
+        }
+        const patient = await tx
+          .select({ id: patients.id })
+          .from(patients)
+          .where(
+            and(
+              eq(patients.id, f.patientId),
+              eq(patients.clinicId, CLINIC_ID),
+              isNull(patients.archivedAt)
+            )
+          )
+          .for('share');
+        if (!patient.length) throw new Error('INVALID_RECEIPT_PATIENT');
+        if (adjustment) {
+          // Serialize competing adjustments on the original receipt. Read committed
+          // balance in a separate statement after acquiring its row lock.
+          const origin = await tx.execute(
+            sql`SELECT patient_id, method, account_id, amount_rial::text AS total,
+                       (paid_at <= ${paidAt}::timestamptz) AS chronological, event_kind
+                  FROM md_receipt_events
+                 WHERE clinic_id = ${CLINIC_ID} AND document_id = ${adjustment.originalId}
+                 FOR UPDATE`
+          );
+          const first = origin.rows[0] as
+            | {
+                patient_id?: string;
+                method?: string;
+                account_id?: string;
+                total?: string;
+                chronological?: boolean;
+                event_kind?: string;
+              }
+            | undefined;
+          if (
+            !first ||
+            first.event_kind !== 'receipt' ||
+            first.patient_id !== f.patientId ||
+            first.method !== method ||
+            first.account_id !== account ||
+            !first.chronological
+          ) {
+            throw new Error('CONFLICT_RECEIPT_ORIGIN');
+          }
+          const prior = await tx.execute(
+            sql`SELECT COALESCE(SUM(amount_rial), 0)::text AS used
+                  FROM md_receipt_events
+                 WHERE clinic_id = ${CLINIC_ID} AND original_document = ${adjustment.originalId}`
+          );
+          const total = BigInt(String(first.total));
+          const used = BigInt(String((prior.rows[0] as { used?: string } | undefined)?.used ?? '0'));
+          if (used + rial > total || (kind === 'reversal' && (used !== 0n || rial !== total))) {
+            throw new Error('CONFLICT_RECEIPT_LIMIT');
+          }
+        }
+        receipt = { key: op.id, method, account, ref, paidAt, day, digest, rial };
+      }
       const tableMap = {
         patient: patients,
         appointment: appointments,
@@ -1756,10 +1998,11 @@ export async function upsertEntitySql(params: {
         throw new Error('FORBIDDEN_ADMIN_ONLY_EDIT');
       }
 
-      // Optimistic concurrency guard: prevent silent lost updates when two devices edit the same record
+      // Optimistic concurrency guard: prevent silent lost updates when two devices edit the same record.
+      // Finance checks the locked full row below (including exact no-op replay).
       let occChecked = false;
       let occWarning = false;
-      if (existingMeta?.updatedAt) {
+      if (entityType !== 'financial' && existingMeta?.updatedAt) {
         const currentIso = existingMeta.updatedAt.toISOString();
         if (expectedUpdatedAt) {
           occChecked = true;
@@ -1768,7 +2011,7 @@ export async function upsertEntitySql(params: {
           }
         } else {
           occWarning = true;
-          if (process.env.STRICT_OCC === 'true') {
+          if (process.env.STRICT_OCC === 'true' || (entityType === 'patient' && params.requirePatientVersion)) {
             throw new Error(`CONFLICT_STALE_VERSION:${currentIso}`);
           }
           console.warn('[OCC_BYPASS_WARNING]', {
@@ -1786,10 +2029,13 @@ export async function upsertEntitySql(params: {
           fullName: p.fullName,
           phone: p.phone,
           nationalId: p.nationalId,
+          idType: p.idType,
         });
         if (!patValidation.ok) {
           throw new Error(`INVALID_PATIENT_DATA:${patValidation.message}`);
         }
+        // Advance the revision even within one millisecond or after clock skew.
+        const patientWriteTime = new Date(Math.max(Date.now(), (existingMeta?.updatedAt?.getTime() ?? 0) + 1));
         const packedNotes = packPatientNotesForSql(p);
         await tx
           .insert(patients)
@@ -1806,7 +2052,7 @@ export async function upsertEntitySql(params: {
             notes: packedNotes,
             createdByUid: p.createdByUid || actorUid,
             isLocked: true,
-            updatedAt: new Date(),
+            updatedAt: patientWriteTime,
           })
           .onConflictDoUpdate({
             target: patients.id,
@@ -1820,7 +2066,7 @@ export async function upsertEntitySql(params: {
               medicalAlerts: p.medicalAlerts || 'ندارد',
               notes: packedNotes,
               archivedAt: null,
-              updatedAt: new Date(),
+              updatedAt: patientWriteTime,
             },
           });
       } else if (entityType === 'appointment') {
@@ -2208,18 +2454,52 @@ export async function upsertEntitySql(params: {
         if (!finValidation.ok) {
           throw new Error(`${finValidation.code}:${finValidation.message}`);
         }
+        const request = record.collectionRequest as CollectionRequest | undefined;
+        if (request) {
+          if (existingMeta || (secCfg.strictAdminOnlyEdit && !adminActor)) {
+            throw new Error(existingMeta ? 'CONFLICT_STALE_VERSION:receipt' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
+          }
+          if (typeof request.id !== 'string' || !request.id || request.id === id) {
+            throw new Error('INVALID_FINANCIAL_DATA:شناسه قسط معتبر نیست.');
+          }
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:entity:${CLINIC_ID}:financial:${request.id}`}))`);
+          const [stored] = await tx.select().from(financialItems)
+            .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, request.id)))
+            .for('update');
+          if (!stored || stored.archivedAt) throw new Error('INVALID_FINANCIAL_DATA:قسط فعال یافت نشد.');
+          const current = unpackFinancialItem(stored as unknown as FinancialItem);
+          const [clinic] = await tx.select({prefs:clinics.reminderPrefsJson}).from(clinics)
+            .where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
+          const locked = parseLockedFinanceMonths(clinic?.prefs);
+          if ([current.dueDateKey, f.dueDateKey].some(d => locked.includes(d.slice(0,7)))) {
+            throw new Error('INVALID_FINANCIAL_DATA:دورهٔ مالی قفل است.');
+          }
+          const updated = applyCollection(current, f, request);
+          const transition = validateStateTransition('financial', current.status, updated.status, {allowAdminOverride:adminActor});
+          if (current.status !== updated.status && !transition.ok) throw new Error('INVALID_STATE_TRANSITION:installment');
+          f.receiptForInstallmentId = current.id;
+          await tx.update(financialItems).set({status:updated.status, notes:packFinancialNotesForSql(updated),
+            updatedAt:new Date()}).where(and(eq(financialItems.id,current.id),eq(financialItems.clinicId,CLINIC_ID)));
+          await tx.insert(auditLogs).values({clinicId:CLINIC_ID,actorUid,actorEmail,action:'UPSERT',
+            entityType:'financial',entityId:current.id});
+          await appendAuditHashChainTx(tx, {actorUid,actorEmail,action:'UPSERT',entityType:'financial',
+            entityId:current.id,payload:{receiptId:f.id,paidCount:updated.installmentPaidCount}});
+        }
         const nextFinStatus = String(f.status || 'pending');
         const prevFin = await tx
-          .select({
-            status: financialItems.status,
-            amount: financialItems.amount,
-            kind: financialItems.kind,
-            notes: financialItems.notes,
-          })
+          .select()
           .from(financialItems)
-          .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, String(f.id))))
-          .limit(1);
-        const finFsm = validateStateTransition('financial', prevFin[0]?.status, nextFinStatus, {
+          .where(and(eq(financialItems.clinicId, CLINIC_ID), eq(financialItems.id, id)))
+          .limit(1)
+          .for('update');
+        const current = prevFin[0];
+        if (receipt && current) throw new Error('CONFLICT_RECEIPT_DOCUMENT');
+        if (current?.archivedAt) throw new Error('CONFLICT_FINANCIAL_ARCHIVED');
+        if (!current && expectedUpdatedAt !== undefined) throw new Error('CONFLICT_FINANCIAL_MISSING');
+        if (current && current.patientId !== String(f.patientId || '')) {
+          throw new Error('CONFLICT_FINANCIAL_OWNER');
+        }
+        const finFsm = validateStateTransition('financial', current?.status, nextFinStatus, {
           allowAdminOverride: adminActor,
         });
         if (!finFsm.ok) {
@@ -2241,29 +2521,47 @@ export async function upsertEntitySql(params: {
           checkNumber: String(f.checkNumber || ''),
           reminderDaysBefore: Number(f.reminderDaysBefore ?? 3),
           notes: packFinancialNotesForSql(f),
-          updatedAt: new Date(),
+          updatedAt: new Date(Math.max(Date.now(), (current?.updatedAt.getTime() ?? 0) + 1)),
         };
-        await tx
-          .insert(financialItems)
-          .values(finPayload)
-          .onConflictDoUpdate({
-            target: financialItems.id,
-            set: {
-              patientName: finPayload.patientName,
-              doctorName: finPayload.doctorName,
-              toothPalmer: finPayload.toothPalmer,
-              kind: finPayload.kind,
-              title: finPayload.title,
-              amount: finPayload.amount,
-              dueDateKey: finPayload.dueDateKey,
-              status: finPayload.status,
-              bankName: finPayload.bankName,
-              checkNumber: finPayload.checkNumber,
-              reminderDaysBefore: finPayload.reminderDaysBefore,
-              notes: finPayload.notes,
-              updatedAt: finPayload.updatedAt,
-            },
-          });
+        if (current) {
+          const version = current.updatedAt.toISOString();
+          if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== version) {
+            throw new Error(`CONFLICT_STALE_VERSION:${version}`);
+          }
+          const unchanged = (Object.keys(finPayload) as Array<keyof typeof finPayload>).every(
+            (key) => key === 'updatedAt' || current[key] === finPayload[key]
+          );
+          if (unchanged) {
+            return {
+              savedUpdatedAtIso: version,
+              occChecked: expectedUpdatedAt === version,
+              occWarning: false,
+            };
+          }
+          if (!expectedUpdatedAt) {
+            throw new Error(`CONFLICT_STALE_VERSION:${version}`);
+          }
+          occChecked = true;
+          const changed = await tx
+            .update(financialItems)
+            .set(finPayload)
+            .where(
+              and(
+                eq(financialItems.id, id),
+                eq(financialItems.clinicId, CLINIC_ID),
+                isNull(financialItems.archivedAt)
+              )
+            )
+            .returning({ id: financialItems.id });
+          if (changed.length !== 1) throw new Error('CONFLICT_FINANCIAL_WRITE');
+        } else {
+          const added = await tx
+            .insert(financialItems)
+            .values(finPayload)
+            .onConflictDoNothing({ target: financialItems.id })
+            .returning({ id: financialItems.id });
+          if (added.length !== 1) throw new Error('CONFLICT_FINANCIAL_ID');
+        }
 
         const ledgerDeltaPairs = (
           kind: string,
@@ -2272,11 +2570,19 @@ export async function upsertEntitySql(params: {
           subType?: string
         ): { cashEffect: bigint; arEffect: bigint; expEffect: bigint } => {
           if (status !== 'paid') return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
-          if (subType === 'pos_transfer' || subType === 'shift_close') {
+          if (
+            kind === 'installment' ||
+            subType === 'credit_usage' ||
+            subType === 'pos_transfer' ||
+            subType === 'shift_close'
+          ) {
             return { cashEffect: 0n, arEffect: 0n, expEffect: 0n };
           }
           const val = BigInt(Math.round(amt || 0));
-          if (kind === 'payment' || kind === 'installment' || kind === 'check') {
+          if (subType === 'refund') {
+            return { cashEffect: -val, arEffect: val, expEffect: 0n };
+          }
+          if (kind === 'payment' || kind === 'check') {
             return { cashEffect: val, arEffect: -val, expEffect: 0n };
           }
           if (kind === 'refund') {
@@ -2292,6 +2598,10 @@ export async function upsertEntitySql(params: {
               notes: prevFin[0].notes,
             })
           : undefined;
+        if (prevUnpacked?.lastInstallmentReceiptId || prevUnpacked?.receiptForInstallmentId ||
+            f.lastInstallmentReceiptId || (!request && f.receiptForInstallmentId)) {
+          throw new Error('INVALID_FINANCIAL_DATA:سند وصول پیوندخورده به اصلاح حساب نیاز دارد.');
+        }
         const prevEff = prevFin[0]
           ? ledgerDeltaPairs(
               prevFin[0].kind,
@@ -2371,6 +2681,26 @@ export async function upsertEntitySql(params: {
           }
           if (rowsToInsert.length > 0) {
             await tx.insert(ledgerEntries).values(rowsToInsert);
+            if (receipt) {
+              const r = receipt;
+              const adjustment = op?.adjustment;
+              const inserted = await tx.execute(
+                sql`INSERT INTO md_receipt_events
+                    (clinic_id, operation_id, document_id, actor_uid, patient_id, method, account_id, bank_ref,
+                     amount_rial, paid_at, paid_day, ledger_tx, document_version, request_digest,
+                     event_kind, original_document, reason)
+                    VALUES (${CLINIC_ID}, ${r.key}, ${id}, ${actorUid}, ${finPayload.patientId},
+                            ${r.method}, ${r.account}, ${r.ref}, ${r.rial.toString()}, ${r.paidAt}, ${r.day},
+                            ${txId}, ${finPayload.updatedAt.toISOString()}, ${r.digest},
+                            ${adjustment?.kind ?? 'receipt'}, ${adjustment?.originalId ?? null},
+                            ${adjustment?.reason.trim() ?? null})
+                    ON CONFLICT DO NOTHING
+                    RETURNING operation_id`
+              );
+              if (inserted.rows.length !== 1) {
+                throw new Error('CONFLICT_RECEIPT_REFERENCE');
+              }
+            }
           }
         }
       } else if (entityType === 'inventory') {
@@ -2566,6 +2896,7 @@ export async function upsertEntitySql(params: {
       entityUpdatedAtIso: savedUpdatedAtIso.savedUpdatedAtIso || rev.serverTime,
       occChecked: savedUpdatedAtIso.occChecked,
       occWarning: savedUpdatedAtIso.occWarning,
+      ...(params.receiptOperation ? { receiptReplayed: 'replay' in savedUpdatedAtIso } : {}),
     };
   } catch (error) {
     if (
@@ -2581,12 +2912,22 @@ export async function upsertEntitySql(params: {
       error && typeof error === 'object' && 'cause' in error
         ? (error as { cause?: { code?: string; constraint?: string } }).cause
         : undefined;
+    if (
+      pgCause?.code === '23514' &&
+      (pgCause as { message?: string }).message === 'POSTED_RECEIPT_IMMUTABLE'
+    ) {
+      throw new Error('CONFLICT_RECEIPT_IMMUTABLE');
+    }
     if (pgCause?.code === '23505' && pgCause?.constraint === 'patients_clinic_national_id_unique') {
       throw new Error('CONFLICT_DUPLICATE_NATIONAL_ID:بیمار دیگری با این کد ملی در کلینیک ثبت شده است.');
     }
-    const errText = error instanceof Error ? error.message : String(error);
-    console.error('Database upsertEntity failed:', redactPiiText(errText));
-    throw new Error('خطا در ذخیره اطلاعات در پایگاه داده ابری', { cause: error });
+    // Database error messages may include full SQL parameters (MD-RC03C-C09).
+    const code = pgCause?.code;
+    console.error(
+      'Database upsertEntity failed:',
+      code && /^[0-9A-Z]{5}$/.test(code) ? code : 'DB_WRITE_FAILED'
+    );
+    throw new Error('خطا در ذخیره اطلاعات در پایگاه داده ابری');
   }
 }
 
@@ -3374,7 +3715,13 @@ export async function restoreSnapshotSql(params: {
         summary: preRestoreBackup.summary,
         driveFileId: preRestoreBackup.driveFileId || '',
         payloadJson: preRestoreBackup.payloadJson,
-      });
+      }).onConflictDoNothing({target: clinicBackups.id});
+      const [checkpoint] = await tx.select({payloadJson: clinicBackups.payloadJson})
+        .from(clinicBackups).where(and(eq(clinicBackups.id, preRestoreBackup.id),
+          eq(clinicBackups.clinicId, CLINIC_ID))).limit(1);
+      if (!checkpoint || checkpoint.payloadJson !== preRestoreBackup.payloadJson) {
+        throw new Error('CHECKPOINT_MISMATCH');
+      }
 
       // Preserve live securityLock password hash/salt and staffCredentials when restoring sanitized snapshots
       const existingClinicRows = await tx
@@ -3578,7 +3925,19 @@ export async function restoreSnapshotSql(params: {
       }
 
       for (const f of payload.financials || []) {
+        const archive = f as unknown as {archivedAt?: string | Date | null; deletedByUid?: string | null; deleteReason?: string | null};
+        const stamp = archive.archivedAt;
+        const archivedAt = stamp == null ? null : stamp instanceof Date ? stamp :
+          typeof stamp === 'string' ? new Date(stamp) : new Date(NaN);
+        if (archivedAt && !Number.isFinite(archivedAt.getTime())) {
+          throw new Error('INVALID_FINANCIAL_ARCHIVE_DATE');
+        }
         const finPayload = {
+          ...(stamp == null ? {} : {
+            archivedAt,
+            deletedByUid: archive.deletedByUid ?? null,
+            deleteReason: archive.deleteReason ?? null,
+          }),
           id: String(f.id),
           clinicId: CLINIC_ID,
           patientId: String(f.patientId || ''),
@@ -3920,13 +4279,37 @@ export async function restoreSnapshotSql(params: {
       }
 
       // Append-only double-entry ledger entries (never UPDATE/DELETE existing immutable rows)
+      const restoredIds = new Set<number>();
+      const restoreBalances = new Map<string, bigint>();
+      const validRestorePatientIds = new Set<string>();
+      if (payload.ledgerEntriesRaw?.length) {
+        // Keep ordinary INSERTs out until the explicit ids and serial sequence agree.
+        await tx.execute(sql`LOCK TABLE ledger_entries IN SHARE ROW EXCLUSIVE MODE`);
+        const clinicPatientRows = await tx
+          .select({ id: patients.id })
+          .from(patients)
+          .where(eq(patients.clinicId, CLINIC_ID));
+        for (const p of clinicPatientRows) validRestorePatientIds.add(p.id);
+      }
       for (const le of payload.ledgerEntriesRaw || []) {
-        if (!le?.transactionId || !le?.accountCode) continue;
+        if (typeof le?.transactionId !== 'string' || !le.transactionId.trim() || !le.accountCode ||
+            !/^\d+$/.test(String(le.debitRial)) || !/^\d+$/.test(String(le.creditRial)) ||
+            (le.entryType !== 'debit' && le.entryType !== 'credit') || typeof le.id !== 'number' ||
+            !Number.isSafeInteger(le.id) || le.id < 1 || le.id >= 2147483647 ||
+            restoredIds.has(le.id) || typeof le.occurredAt !== 'string' ||
+            !Number.isFinite(Date.parse(le.occurredAt))) {
+          throw new Error('INVALID_RESTORE_LEDGER_ROW');
+        }
+        const normalizedPatientId = String(le.patientId || '').trim();
+        if (normalizedPatientId && !validRestorePatientIds.has(normalizedPatientId)) {
+          throw new Error('INVALID_RESTORE_LEDGER_PATIENT_OWNERSHIP');
+        }
+        restoredIds.add(le.id);
         const leValues = {
-          ...(typeof le.id === 'number' ? { id: le.id } : {}),
+          id: le.id,
           clinicId: CLINIC_ID,
           transactionId: String(le.transactionId),
-          patientId: String(le.patientId || ''),
+          patientId: normalizedPatientId,
           financialItemId: String(le.financialItemId || ''),
           accountCode: String(le.accountCode),
           entryType: String(le.entryType || 'debit'),
@@ -3934,12 +4317,39 @@ export async function restoreSnapshotSql(params: {
           creditRial: BigInt(String(le.creditRial || '0')),
           description: String(le.description || ''),
           actorUid: String(le.actorUid || actorUid),
-          occurredAt:
-            typeof le.occurredAt === 'string' && !Number.isNaN(Date.parse(le.occurredAt))
-              ? new Date(le.occurredAt)
-              : new Date(),
+          occurredAt: new Date(le.occurredAt),
         };
-        await tx.insert(ledgerEntries).values(leValues).onConflictDoNothing();
+        const { debitRial, creditRial, transactionId } = leValues;
+        if (le.entryType === 'debit' ? debitRial <= 0n || creditRial !== 0n
+          : creditRial <= 0n || debitRial !== 0n) {
+          throw new Error('INVALID_RESTORE_LEDGER_ROW');
+        }
+        restoreBalances.set(transactionId, (restoreBalances.get(transactionId) ?? 0n) + debitRial - creditRial);
+        const inserted = await tx.insert(ledgerEntries).values(leValues)
+          .onConflictDoNothing({target: ledgerEntries.id}).returning({id: ledgerEntries.id});
+        if (!inserted.length) {
+          const [existing] = await tx.select().from(ledgerEntries)
+            .where(and(eq(ledgerEntries.id, le.id), eq(ledgerEntries.clinicId, CLINIC_ID))).limit(1);
+          if (!existing || (Object.keys(leValues) as (keyof typeof leValues)[]).some(key =>
+            key === 'occurredAt' ? existing.occurredAt.getTime() !== leValues.occurredAt.getTime()
+              : existing[key] !== leValues[key])) {
+            throw new Error('RESTORE_LEDGER_CONFLICT');
+          }
+        }
+      }
+      for (const balance of restoreBalances.values()) {
+        if (balance !== 0n) throw new Error('UNBALANCED_RESTORE_LEDGER');
+      }
+      if (restoredIds.size) {
+        // Never rewind a sequence, including when rolled-back payments have consumed ids.
+        await tx.execute(sql`
+          WITH bounds AS (
+            SELECT pg_get_serial_sequence('ledger_entries','id')::regclass AS seq,
+                   max(id)::bigint AS highest FROM ledger_entries
+          )
+          SELECT setval(seq, highest, true) FROM bounds
+          WHERE highest > coalesce(pg_sequence_last_value(seq), 0)
+        `);
       }
 
       // Append-only audit hash chain links (never mutate existing immutable entries)
@@ -5373,7 +5783,11 @@ export async function listRemindersPageSql(opts?: {
   const cDue = (opts?.cursorDueDateKey || '').trim();
   const cId = (opts?.cursorId || '').trim();
 
-  const filters = [eq(clinicReminders.clinicId, CLINIC_ID), eq(clinicReminders.done, doneFlag)];
+  const filters = [
+    eq(clinicReminders.clinicId, CLINIC_ID),
+    isNull(clinicReminders.archivedAt),
+    eq(clinicReminders.done, doneFlag),
+  ];
   if (category && category !== 'all') {
     filters.push(eq(clinicReminders.category, category));
   }
@@ -5426,7 +5840,7 @@ export async function searchRemindersSql(term: string, limit = 50): Promise<Cust
   const rows = await db
     .select()
     .from(clinicReminders)
-    .where(and(eq(clinicReminders.clinicId, CLINIC_ID), or(...matchClauses)))
+    .where(and(eq(clinicReminders.clinicId, CLINIC_ID), isNull(clinicReminders.archivedAt), or(...matchClauses)))
     .orderBy(asc(clinicReminders.done), asc(clinicReminders.dueDateKey))
     .limit(safeLimit);
   return rows.map(mapReminderRow);
@@ -5451,7 +5865,7 @@ export async function getRemindersSummarySql(todayJalaliKey: string): Promise<{
       total: sql<number>`count(*)::int`,
     })
     .from(clinicReminders)
-    .where(eq(clinicReminders.clinicId, CLINIC_ID))
+    .where(and(eq(clinicReminders.clinicId, CLINIC_ID), isNull(clinicReminders.archivedAt)))
     .groupBy(clinicReminders.done);
 
   let totalActive = 0;
@@ -5483,6 +5897,7 @@ export async function listDueActiveRemindersSql(maxDueDateKey: string, limit = 2
     .where(
       and(
         eq(clinicReminders.clinicId, CLINIC_ID),
+        isNull(clinicReminders.archivedAt),
         eq(clinicReminders.done, false),
         lte(clinicReminders.dueDateKey, maxDueDateKey)
       )
@@ -5740,7 +6155,7 @@ export async function getAppointmentsByDateSql(dateKey: string): Promise<Appoint
   const rows = await db
     .select()
     .from(appointments)
-    .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, dateKey)))
+    .where(and(eq(appointments.clinicId, CLINIC_ID), isNull(appointments.archivedAt), eq(appointments.dateKey, dateKey)))
     .orderBy(asc(appointments.time));
   return rows as unknown as Appointment[];
 }
@@ -5759,8 +6174,8 @@ export async function findFinancialDuplicatesSql(params: {
     .from(financialItems)
     .where(
       checks.length > 0
-        ? and(eq(financialItems.clinicId, CLINIC_ID), or(...checks))
-        : eq(financialItems.clinicId, CLINIC_ID)
+        ? and(eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt), or(...checks))
+        : and(eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt))
     )
     .orderBy(desc(financialItems.updatedAt))
     .limit(50);
@@ -5797,9 +6212,10 @@ export async function listTreatmentsPageSql(opts: {
   const whereClause = validCursor
     ? and(
         eq(treatments.clinicId, CLINIC_ID),
+        isNull(treatments.archivedAt),
         sql`(${treatments.updatedAt}, ${treatments.id}) < (${validCursor.tsText}::timestamp, ${validCursor.id})`
       )
-    : eq(treatments.clinicId, CLINIC_ID);
+    : and(eq(treatments.clinicId, CLINIC_ID), isNull(treatments.archivedAt));
 
   const rows = await db
     .select({
@@ -5843,7 +6259,7 @@ export async function searchTreatmentsSql(term: string, limit = 80): Promise<Tre
   const rows = await db
     .select()
     .from(treatments)
-    .where(and(eq(treatments.clinicId, CLINIC_ID), or(...matchClauses)))
+    .where(and(eq(treatments.clinicId, CLINIC_ID), isNull(treatments.archivedAt), or(...matchClauses)))
     .orderBy(desc(treatments.updatedAt))
     .limit(safeLimit);
   return rows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
@@ -5864,7 +6280,7 @@ export async function listFinancialsPageSql(opts: {
   const cursorTsText = parseMicrosecondCursorTimestamp(opts.cursorUpdatedAt);
   const validCursor = cursorTsText && opts.cursorId ? { tsText: cursorTsText, id: opts.cursorId } : null;
 
-  const conds = [eq(financialItems.clinicId, CLINIC_ID)];
+  const conds = [eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt)];
   if (opts.kind && opts.kind !== 'all') {
     conds.push(eq(financialItems.kind, opts.kind));
   }
@@ -5919,7 +6335,7 @@ export async function searchFinancialsSql(term: string, limit = 80): Promise<Fin
   const rows = await db
     .select()
     .from(financialItems)
-    .where(and(eq(financialItems.clinicId, CLINIC_ID), or(...matchClauses)))
+    .where(and(eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt), or(...matchClauses)))
     .orderBy(desc(financialItems.updatedAt))
     .limit(safeLimit);
   return rows.map((r) => unpackFinancialItem(r as unknown as FinancialItem));
@@ -6983,7 +7399,9 @@ export async function storeIdempotencyKeySql(params: {
 
   // Opportunistic pruning (~5% of writes) to keep the table compact
   if (Math.random() < 0.05) {
-    await db.delete(idempotencyKeys).where(lt(idempotencyKeys.expiresAt, new Date()));
+    await db.delete(idempotencyKeys).where(and(
+      lt(idempotencyKeys.expiresAt, new Date()), sql`${idempotencyKeys.entityType} <> 'financial_plan'`
+    ));
   }
 }
 
@@ -6999,7 +7417,9 @@ export async function checkDatabaseReadinessSql(timeoutMs = 2000): Promise<{
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
-      pool.query('SELECT 1'),
+      pool.query(readinessQuery, [mappedColumns]).then(({ rows }) => {
+        if (rows[0]?.ready !== true) throw new Error('DB_SCHEMA_NOT_READY');
+      }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('DB_READINESS_TIMEOUT')), timeoutMs);
       }),
@@ -7020,7 +7440,8 @@ export async function checkDatabaseReadinessSql(timeoutMs = 2000): Promise<{
       poolTotal: pool.totalCount,
       poolIdle: pool.idleCount,
       poolWaiting: pool.waitingCount,
-      error: err instanceof Error ? err.message : 'DB_READINESS_FAILED',
+      error: err instanceof Error && ['DB_SCHEMA_NOT_READY', 'DB_READINESS_TIMEOUT'].includes(err.message)
+        ? err.message : 'DB_READINESS_FAILED',
     };
   } finally {
     if (timer) clearTimeout(timer);
@@ -7035,7 +7456,7 @@ export async function pruneExpiredOperationalTablesSql(): Promise<{
   const [deletedIdem, deletedRates] = await Promise.all([
     db
       .delete(idempotencyKeys)
-      .where(lt(idempotencyKeys.expiresAt, now))
+      .where(and(lt(idempotencyKeys.expiresAt, now), sql`${idempotencyKeys.entityType} <> 'financial_plan'`))
       .returning({ scopeKey: idempotencyKeys.scopeKey }),
     db
       .delete(rateLimits)
@@ -7117,8 +7538,196 @@ export interface DailyCashboxZReport {
  * Exact BIGINT server-authoritative Cashbox Z-Report (zero floating-point math).
  * Matches independent PostgreSQL ledger queries to 0 Rials.
  */
+export function reportRial(raw: bigint, unitOverride?: string): bigint {
+  const unit = unitOverride ?? process.env.MD_VERIFIED_STORAGE_UNIT;
+  switch (unit) {
+    case 'TOMAN':
+      return raw * 10n;
+    case 'IRR':
+      return raw;
+    default:
+      throw new Error('UNVERIFIED_STORAGE_UNIT');
+  }
+}
+
+const cashReportCte = `WITH tagged AS (
+  SELECT *, CASE WHEN strpos(notes, chr(10)||'[MINADENTAL_FIN_META]:') > 0
+    THEN substring(notes FROM strpos(notes, chr(10)||'[MINADENTAL_FIN_META]:')
+      + length(chr(10)||'[MINADENTAL_FIN_META]:'))::jsonb ->> 'subType'
+    ELSE NULL END AS subtype_tag
+  FROM financial_items WHERE clinic_id = $1
+), cash_view AS (
+  SELECT *, CASE
+    WHEN kind = 'installment' OR subtype_tag IN ('credit_usage','shift_close','pos_transfer') THEN NULL
+    WHEN subtype_tag = 'refund' THEN 'refund'
+    ELSE kind END AS cash_kind
+  FROM tagged
+)`;
+
+export interface DueDocumentReconciliationResult {
+  scope: 'FINANCIAL_DOCUMENT_DUE_DATE';
+  dateKey: string;
+  currency: 'IRR';
+  status: 'MATCHED_DOCUMENTS' | 'MISMATCH' | 'NOT_COMPARED';
+  documentCount: string;
+  mismatchCount: string;
+  mismatchIds: string[];
+  unresolvedClinicCashLines: string;
+  expectedRial: string;
+  actualRial: string;
+  differenceRial: string;
+}
+
+// Direct flow only. Does not include expenses, cheques, legacy or opening cash.
+export async function directFlowByDaySql(dayKey: string) {
+  const day = toAsciiDigits(String(dayKey ?? '').trim());
+  if (!isValidJalaliKey(day)) throw new Error('INVALID_REPORT_DATE');
+  const result = await pool.query<{
+    method: string;
+    gross: string;
+    refunds: string;
+    reversals: string;
+  }>(
+    `SELECT method,
+       COALESCE(SUM(amount_rial) FILTER (WHERE event_kind = 'receipt'), 0)::text AS gross,
+       COALESCE(SUM(amount_rial) FILTER (WHERE event_kind = 'refund'), 0)::text AS refunds,
+       COALESCE(SUM(amount_rial) FILTER (WHERE event_kind = 'reversal'), 0)::text AS reversals
+     FROM md_receipt_events WHERE clinic_id = $1 AND paid_day = $2 GROUP BY method`,
+    [CLINIC_ID, day]
+  );
+  const channels = ['cash', 'pos', 'transfer'].map((method) => {
+    const r = result.rows.find((x) => x.method === method);
+    const gross = r?.gross ?? '0';
+    const refunds = r?.refunds ?? '0';
+    const reversals = r?.reversals ?? '0';
+    return {
+      method,
+      gross,
+      refunds,
+      reversals,
+      net: (BigInt(gross) - BigInt(refunds) - BigInt(reversals)).toString(),
+    };
+  });
+  return {
+    day,
+    currency: 'IRR' as const,
+    scope: 'DIRECT_EVENTS_ONLY' as const,
+    channels,
+    netRial: channels.reduce((a, c) => a + BigInt(c.net), 0n).toString(),
+    cashboxClosed: false,
+  };
+}
+
+// Gross direct receipts only. Never infer settlement from due dates or include legacy rows.
+export async function directReceiptsByDaySql(dayKey: string) {
+  const day = toAsciiDigits(String(dayKey ?? '').trim());
+  if (!isValidJalaliKey(day)) throw new Error('INVALID_REPORT_DATE');
+  const res = await pool.query<{ method: string; total: string; count: string }>(
+    `SELECT method, sum(amount_rial)::text AS total, count(*)::text AS count
+       FROM md_receipt_events WHERE clinic_id = $1 AND paid_day = $2 AND event_kind = 'receipt'
+       GROUP BY method ORDER BY method`,
+    [CLINIC_ID, day]
+  );
+  const amount = (method: string) => res.rows.find((r) => r.method === method)?.total ?? '0';
+  return {
+    day,
+    scope: 'DIRECT_RECEIPTS_GROSS_ONLY' as const,
+    currency: 'IRR' as const,
+    cashRial: amount('cash'),
+    posRial: amount('pos'),
+    transferRial: amount('transfer'),
+    grossRial: res.rows.reduce((s, r) => s + BigInt(r.total), 0n).toString(),
+    count: res.rows.reduce((s, r) => s + BigInt(r.count), 0n).toString(),
+    cashboxClosed: false,
+  };
+}
+
+// Reconcile current effects of financial documents selected by due date (MD-FIN-RECON-001).
+// Not a settlement-day statement. A transaction can post after its document's due date.
+export async function reconcileDueDocumentsSql(
+  dateKey: string
+): Promise<DueDocumentReconciliationResult> {
+  const day = toAsciiDigits(String(dateKey ?? '').trim());
+  if (!isValidJalaliKey(day)) throw new Error('INVALID_REPORT_DATE');
+  const factor = reportRial(1n);
+  const result = await pool.query<{
+    docs: string;
+    bad: string;
+    unresolved: string;
+    expected: string;
+    actual: string;
+    problems: string[] | null;
+  }>(
+    `${cashReportCte},
+  docs AS (
+    SELECT id, patient_id,
+      CASE WHEN status='paid' AND cash_kind IN ('payment','check') THEN amount::numeric
+           WHEN status='paid' AND cash_kind IN ('refund','expense') THEN -amount::numeric
+           ELSE 0 END AS expected,
+      CASE WHEN status='paid' AND cash_kind='expense' THEN amount::numeric ELSE 0 END AS expense
+    FROM cash_view WHERE due_date_key=$2 AND archived_at IS NULL
+  ), lines AS (
+    SELECT l.*, debit_rial::numeric-credit_rial::numeric AS movement
+    FROM ledger_entries l WHERE clinic_id=$1
+  ), tx AS (
+    SELECT d.id, l.transaction_id,
+      SUM(CASE WHEN account_code='1010' THEN movement ELSE 0 END) AS cash,
+      SUM(CASE WHEN account_code='1200' THEN movement ELSE 0 END) AS ar,
+      SUM(CASE WHEN account_code='5010' THEN movement ELSE 0 END) AS expense,
+      SUM(movement)<>0 OR bool_or(
+        l.patient_id<>d.patient_id OR account_code NOT IN ('1010','1200','5010')
+        OR transaction_id='' OR debit_rial<0 OR credit_rial<0
+        OR NOT ((entry_type='debit' AND debit_rial>0 AND credit_rial=0)
+             OR (entry_type='credit' AND credit_rial>0 AND debit_rial=0))
+      ) AS invalid
+    FROM docs d JOIN lines l ON l.financial_item_id=d.id
+    GROUP BY d.id,l.transaction_id
+  ), compared AS (
+    SELECT d.id,d.expected,COALESCE(SUM(t.cash),0) AS actual,
+      COALESCE(bool_or(t.invalid),false)
+      OR COALESCE(SUM(t.cash),0)<>d.expected
+      OR COALESCE(SUM(t.expense),0)<>d.expense
+      OR COALESCE(SUM(t.ar),0)<>-d.expected-d.expense AS mismatch
+    FROM docs d LEFT JOIN tx t ON d.id=t.id GROUP BY d.id,d.expected,d.expense
+  )
+  SELECT count(*)::text AS docs, count(*) FILTER(WHERE mismatch)::text AS bad,
+    COALESCE(sum(expected),0)::text AS expected, COALESCE(sum(actual),0)::text AS actual,
+    ARRAY(SELECT id FROM compared WHERE mismatch ORDER BY id LIMIT 100) AS problems,
+    (SELECT count(*)::text FROM lines l WHERE account_code='1010' AND NOT EXISTS (
+      SELECT 1 FROM financial_items f WHERE f.clinic_id=$1 AND f.id=l.financial_item_id
+        AND f.archived_at IS NULL AND f.due_date_key<>'')) AS unresolved
+  FROM compared`,
+    [CLINIC_ID, day]
+  );
+  const r = result.rows[0];
+  const expected = BigInt(r.expected) * factor;
+  const actual = BigInt(r.actual) * factor;
+  return {
+    scope: 'FINANCIAL_DOCUMENT_DUE_DATE',
+    dateKey: day,
+    currency: 'IRR',
+    status:
+      r.bad !== '0'
+        ? 'MISMATCH'
+        : r.docs === '0' || r.unresolved !== '0'
+        ? 'NOT_COMPARED'
+        : 'MATCHED_DOCUMENTS',
+    documentCount: r.docs,
+    mismatchCount: r.bad,
+    mismatchIds: r.problems ?? [],
+    unresolvedClinicCashLines: r.unresolved,
+    expectedRial: expected.toString(),
+    actualRial: actual.toString(),
+    differenceRial: (expected - actual).toString(),
+  };
+}
+
 export async function getDailyCashboxZReportSql(dateKey?: string): Promise<DailyCashboxZReport> {
-  const cleanDate = dateKey && String(dateKey).trim() ? String(dateKey).trim() : null;
+  const cleanDate = dateKey == null ? null : toAsciiDigits(String(dateKey).trim());
+  if (cleanDate !== null && !isValidJalaliKey(cleanDate)) {
+    throw new Error('INVALID_REPORT_DATE');
+  }
+  reportRial(0n);
 
   const trtRes = await pool.query<{
     cnt: string;
@@ -7146,15 +7755,16 @@ export async function getDailyCashboxZReportSql(dateKey?: string): Promise<Daily
     pending_rial: string;
     guarantee_rial: string;
   }>(
-    `SELECT
+    `${cashReportCte} SELECT
        COUNT(*)::BIGINT::TEXT AS cnt,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'refund' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS refund_rial,
-       COALESCE(SUM(CASE WHEN status = 'paid' AND kind = 'expense' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS expense_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND cash_kind IN ('payment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS paid_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND cash_kind = 'refund' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS refund_rial,
+       COALESCE(SUM(CASE WHEN status = 'paid' AND cash_kind = 'expense' THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS expense_rial,
        COALESCE(SUM(CASE WHEN status IN ('pending', 'overdue') AND kind IN ('payment', 'installment', 'check') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS pending_rial,
        COALESCE(SUM(CASE WHEN status = 'held_guarantee' AND kind IN ('guarantee_check', 'promissory_note') THEN amount::BIGINT ELSE 0 END), 0)::BIGINT::TEXT AS guarantee_rial
-     FROM financial_items
+     FROM cash_view
      WHERE clinic_id = $1
+       AND archived_at IS NULL
        AND ($2::TEXT IS NULL OR due_date_key = $2)`,
     [CLINIC_ID, cleanDate]
   );
@@ -7181,16 +7791,16 @@ export async function getDailyCashboxZReportSql(dateKey?: string): Promise<Daily
     currency: 'IRR',
     treatmentCount: Number(trt?.cnt || '0'),
     financialItemCount: Number(fin?.cnt || '0'),
-    treatmentsGrossRial: treatmentsGross.toString(),
-    treatmentsDiscountRial: treatmentsDiscount.toString(),
-    treatmentsFinalRial: treatmentsFinal.toString(),
-    financialPaidRial: financialPaid.toString(),
-    financialRefundRial: financialRefund.toString(),
-    financialExpenseRial: financialExpense.toString(),
-    financialPendingRial: financialPending.toString(),
-    financialGuaranteeHeldRial: financialGuaranteeHeld.toString(),
-    cashboxNetCollectedRial: cashboxNetCollected.toString(),
-    patientReceivableRial: patientReceivable.toString(),
+    treatmentsGrossRial: reportRial(treatmentsGross).toString(),
+    treatmentsDiscountRial: reportRial(treatmentsDiscount).toString(),
+    treatmentsFinalRial: reportRial(treatmentsFinal).toString(),
+    financialPaidRial: reportRial(financialPaid).toString(),
+    financialRefundRial: reportRial(financialRefund).toString(),
+    financialExpenseRial: reportRial(financialExpense).toString(),
+    financialPendingRial: reportRial(financialPending).toString(),
+    financialGuaranteeHeldRial: reportRial(financialGuaranteeHeld).toString(),
+    cashboxNetCollectedRial: reportRial(cashboxNetCollected).toString(),
+    patientReceivableRial: reportRial(patientReceivable).toString(),
   };
 }
 
@@ -7578,6 +8188,7 @@ export interface PatientBalanceReconciliationRow {
 }
 
 export interface FullClinicReconciliationDto {
+  reconciliationScope: 'ALL_TIME' | 'DAILY_NOT_COMPARED';
   dateKey: string | null;
   zReport: DailyCashboxZReport;
   ledger: {
@@ -7588,8 +8199,8 @@ export interface FullClinicReconciliationDto {
     receivable1200Rial: string;
     revenue4010Rial: string;
     expense5010Rial: string;
-    cashboxDiffRial: string;
-    receivableDiffRial: string;
+    cashboxDiffRial: string | null;
+    receivableDiffRial: string | null;
   };
   patients: PatientBalanceReconciliationRow[];
   maxAbsPatientDiffRial: string;
@@ -7620,16 +8231,19 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
   );
 
   const lRow = ledgerAggRes.rows[0];
-  const totalDebit = BigInt(lRow?.debit_sum || '0');
-  const totalCredit = BigInt(lRow?.credit_sum || '0');
-  const cash1010 = BigInt(lRow?.cash_1010 || '0');
-  const ar1200 = BigInt(lRow?.ar_1200 || '0');
-  const rev4010 = BigInt(lRow?.rev_4010 || '0');
-  const exp5010 = BigInt(lRow?.exp_5010 || '0');
+  const totalDebit = reportRial(BigInt(lRow?.debit_sum || '0'));
+  const totalCredit = reportRial(BigInt(lRow?.credit_sum || '0'));
+  const cash1010 = reportRial(BigInt(lRow?.cash_1010 || '0'));
+  const ar1200 = reportRial(BigInt(lRow?.ar_1200 || '0'));
+  const rev4010 = reportRial(BigInt(lRow?.rev_4010 || '0'));
+  const exp5010 = reportRial(BigInt(lRow?.exp_5010 || '0'));
 
-  // If dateKey is omitted, compare clinic-wide Z-report directly against ledger accounts 1010 & 1200
-  const cashboxDiff = dateKey ? 0n : BigInt(zReport.cashboxNetCollectedRial) - cash1010;
-  const receivableDiff = dateKey ? 0n : BigInt(zReport.patientReceivableRial) - ar1200;
+  // If dateKey is omitted, compare clinic-wide Z-report directly against ledger accounts 1010 & 1200.
+  // For daily scope, never fabricate a verified zero diff against all-time ledger totals (MD-RC03-05).
+  const cashboxDiff =
+    zReport.dateKey !== null ? null : BigInt(zReport.cashboxNetCollectedRial) - cash1010;
+  const receivableDiff =
+    zReport.dateKey !== null ? null : BigInt(zReport.patientReceivableRial) - ar1200;
 
   const perPatRes = await pool.query<{
     patient_id: string;
@@ -7639,7 +8253,7 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
     fin_refund: string;
     ledger_ar: string;
   }>(
-    `SELECT
+    `${cashReportCte} SELECT
        p.id AS patient_id,
        p.full_name,
        COALESCE((
@@ -7649,13 +8263,13 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
        ), 0)::BIGINT::TEXT AS trt_final,
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
-         FROM financial_items f
-         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND f.kind IN ('payment', 'installment', 'check')
+         FROM cash_view f
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.archived_at IS NULL AND f.status = 'paid' AND f.cash_kind IN ('payment', 'check')
        ), 0)::BIGINT::TEXT AS fin_paid,
        COALESCE((
          SELECT SUM(f.amount::BIGINT)
-         FROM financial_items f
-         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.status = 'paid' AND f.kind = 'refund'
+         FROM cash_view f
+         WHERE f.clinic_id = $1 AND f.patient_id = p.id AND f.archived_at IS NULL AND f.status = 'paid' AND f.cash_kind = 'refund'
        ), 0)::BIGINT::TEXT AS fin_refund,
        COALESCE((
          SELECT SUM(l.debit_rial - l.credit_rial)
@@ -7670,11 +8284,11 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
 
   let maxAbsPatDiff = 0n;
   const patientRows: PatientBalanceReconciliationRow[] = perPatRes.rows.map((r) => {
-    const trtFinal = BigInt(r.trt_final || '0');
-    const paid = BigInt(r.fin_paid || '0');
-    const refund = BigInt(r.fin_refund || '0');
+    const trtFinal = reportRial(BigInt(r.trt_final || '0'));
+    const paid = reportRial(BigInt(r.fin_paid || '0'));
+    const refund = reportRial(BigInt(r.fin_refund || '0'));
     const computed = trtFinal - paid + refund;
-    const ledgerAr = BigInt(r.ledger_ar || '0');
+    const ledgerAr = reportRial(BigInt(r.ledger_ar || '0'));
     const diff = computed - ledgerAr;
     const abs = diff < 0n ? -diff : diff;
     if (abs > maxAbsPatDiff) maxAbsPatDiff = abs;
@@ -7698,6 +8312,7 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
     maxAbsPatDiff === 0n;
 
   return {
+    reconciliationScope: zReport.dateKey === null ? 'ALL_TIME' : 'DAILY_NOT_COMPARED',
     dateKey: zReport.dateKey,
     zReport,
     ledger: {
@@ -7708,8 +8323,8 @@ export async function getFullReconciliationSql(dateKey?: string): Promise<FullCl
       receivable1200Rial: ar1200.toString(),
       revenue4010Rial: rev4010.toString(),
       expense5010Rial: exp5010.toString(),
-      cashboxDiffRial: cashboxDiff.toString(),
-      receivableDiffRial: receivableDiff.toString(),
+      cashboxDiffRial: cashboxDiff?.toString() ?? null,
+      receivableDiffRial: receivableDiff?.toString() ?? null,
     },
     patients: patientRows,
     maxAbsPatientDiffRial: maxAbsPatDiff.toString(),
@@ -9041,6 +9656,459 @@ export async function recordSentReminderIdsSql(params: {
 
     return nextLog;
   });
+}
+
+function computePlanRevisionHash(
+  planId: string,
+  rows: readonly { id: string; status: string; notes: string; updatedAt: Date }[]
+): string {
+  const canonical = rows
+    .map((r) => `${r.id}|${r.status}|${r.updatedAt.toISOString()}|${crypto.createHash('sha256').update(r.notes || '').digest('hex').slice(0, 12)}`)
+    .sort()
+    .join(';');
+  return crypto.createHash('sha256').update(`${planId}::${canonical}`).digest('hex').slice(0, 24);
+}
+
+export interface VariableCollectionSqlResult {
+  ok: true;
+  replayed: boolean;
+  receiptId: string;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  currencyUnit: 'TOMAN';
+  amount: number;
+  appliedTotal: number;
+  excessCredit: number;
+  outstandingBefore: number;
+  outstandingAfter: number;
+  allPaidAfter: boolean;
+  allocations: Array<{
+    installmentId: string;
+    dueDateKey: string;
+    appliedAmount: number;
+    remainingAfter: number;
+    statusAfter: 'pending' | 'paid';
+  }>;
+  serverTime: string;
+}
+
+/**
+ * Authoritative atomic variable installment plan collection (MD-RC05).
+ * Preserves legacy exact-match applyCollection() for single-row operations.
+ */
+export async function collectVariableInstallmentPlanSql(params: {
+  request: Partial<VariableCollectionRequest>;
+  actorUid: string;
+  actorEmail: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<VariableCollectionSqlResult> {
+  const { actorUid, actorEmail, ctx } = params;
+  if (!hasStaffPermission(ctx, 'finance_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  const req = validateVariableCollectionRequest(params.request);
+  if (req.clinicId && req.clinicId !== CLINIC_ID) {
+    throw new Error('FORBIDDEN_CROSS_TENANT_TAMPERING');
+  }
+
+  const scopeKey = `varplan:${CLINIC_ID}:${req.idempotencyKey}`;
+  const requestDigest = crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify({
+        clinicId: CLINIC_ID,
+        patientId: req.patientId,
+        planId: req.planId,
+        amount: req.amount,
+        currencyUnit: req.currencyUnit,
+        paymentMethod: req.paymentMethod,
+        paidDateKey: req.paidDateKey,
+      })
+    )
+    .digest('hex');
+
+  return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:plan:${CLINIC_ID}:${req.planId}`}))`
+    );
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${scopeKey}))`
+    );
+
+    const existingIdem = await tx
+      .select()
+      .from(idempotencyKeys)
+      .where(eq(idempotencyKeys.scopeKey, scopeKey))
+      .limit(1);
+    if (existingIdem[0]) {
+      // A receipt survives normal cache expiry. Never rebook an ambiguous retry.
+      if (existingIdem[0].actorUid !== actorUid || existingIdem[0].clinicId !== CLINIC_ID ||
+          existingIdem[0].entityType !== 'financial_plan') {
+        throw new Error('CONFLICT_RECEIPT_OWNER:شناسه عملیات متعلق به این کاربر نیست.');
+      }
+      const stored = JSON.parse(existingIdem[0].responseJson || '{}') as {
+        _digest?: string;
+        result?: VariableCollectionSqlResult;
+      };
+      if (!stored._digest || stored._digest !== requestDigest) {
+        throw new Error('IDEMPOTENCY_PAYLOAD_MISMATCH:شناسه یکتای عملیات با اطلاعات متفاوت قبلاً استفاده شده است.');
+      }
+      if (stored.result && stored.result.ok) {
+        return { ...stored.result, replayed: true };
+      }
+      throw new Error('CONFLICT_RECEIPT_STATE:رسید قبلی نیاز به بررسی دارد.');
+    }
+
+    const [clinicRow] = await tx
+      .select({ prefs: clinics.reminderPrefsJson })
+      .from(clinics)
+      .where(eq(clinics.clinicId, CLINIC_ID))
+      .limit(1);
+    const lockedMonths = parseLockedFinanceMonths(clinicRow?.prefs);
+    if (lockedMonths.includes(req.paidDateKey.slice(0, 7))) {
+      throw new Error('INVALID_FINANCIAL_DATA:دورهٔ مالی قفل است.');
+    }
+
+    const allInstRows = await tx
+      .select()
+      .from(financialItems)
+      .where(
+        and(
+          eq(financialItems.clinicId, CLINIC_ID),
+          eq(financialItems.kind, 'installment'),
+          isNull(financialItems.archivedAt)
+        )
+      )
+      .for('update');
+
+    const planRows = allInstRows
+      .map((row) => ({
+        row,
+        item: unpackFinancialItem(row as unknown as FinancialItem),
+      }))
+      .filter(({ item }) => item.installmentPlanId === req.planId);
+
+    if (!planRows.length) {
+      throw new Error('INVALID_PLAN:برنامه اقساط معتبر یافت نشد.');
+    }
+
+    if (planRows.some(({ row }) => row.patientId !== req.patientId)) {
+      throw new Error('CONFLICT_PATIENT_MISMATCH:برنامه اقساط متعلق به این بیمار نیست.');
+    }
+
+    const orderedPlanRows = sortPlanInstallments(
+      planRows.map(({ row, item }) => ({ ...item, id: row.id, _dbRow: row }))
+    );
+
+    const currentRevision = computePlanRevisionHash(
+      req.planId,
+      orderedPlanRows.map((x) => x._dbRow)
+    );
+    if (req.expectedPlanRevision && req.expectedPlanRevision !== currentRevision) {
+      throw new Error(`CONFLICT_STALE_PLAN_REVISION:${currentRevision}`);
+    }
+
+    const allocation = computeVariablePlanAllocation(orderedPlanRows, req.amount);
+    const persistedAllocations = toPersistedAllocations(allocation.allocations);
+    const now = new Date();
+    const receiptId = req.receiptId || `varpay-${crypto.randomUUID()}`;
+    const firstRow = orderedPlanRows[0];
+
+    const methodLabels: Record<string, string> = {
+      cash: 'نقدی',
+      pos: 'کارت‌خوان (POS)',
+      card_to_card: 'کارت به کارت',
+      transfer: 'انتقال بانکی',
+    };
+    const defaultNote = `دریافت متغیر برنامه اقساط (${methodLabels[req.paymentMethod] || req.paymentMethod})`;
+    const receiptItem: FinancialItem = {
+      id: receiptId,
+      patientId: req.patientId,
+      patientName: firstRow.patientName || '',
+      doctorName: firstRow.doctorName || '',
+      toothPalmer: firstRow.toothPalmer || '',
+      kind: 'payment',
+      title: `دریافت متغیر اقساط (${req.planId})`,
+      amount: req.amount,
+      issueDateKey: req.paidDateKey,
+      dueDateKey: req.paidDateKey,
+      status: 'paid',
+      paymentMethod: req.paymentMethod === 'card_to_card' ? 'card' : req.paymentMethod,
+      bankName: '',
+      checkNumber: '',
+      reminderDaysBefore: 0,
+      planId: req.planId,
+      planAllocations: persistedAllocations,
+      excessCreditAmount: allocation.excessCredit > 0 ? allocation.excessCredit : undefined,
+      currencyUnit: 'TOMAN',
+      notes: req.notes ? `${req.notes} | ${defaultNote}` : defaultNote,
+    };
+
+    const receiptInsert = await tx
+      .insert(financialItems)
+      .values({
+        id: receiptId,
+        clinicId: CLINIC_ID,
+        patientId: receiptItem.patientId,
+        patientName: receiptItem.patientName,
+        doctorName: receiptItem.doctorName,
+        toothPalmer: receiptItem.toothPalmer,
+        kind: 'payment',
+        title: receiptItem.title,
+        amount: req.amount,
+        dueDateKey: req.paidDateKey,
+        status: 'paid',
+        bankName: '',
+        checkNumber: '',
+        reminderDaysBefore: 0,
+        notes: packFinancialNotesForSql(receiptItem),
+        updatedAt: now,
+      })
+      .onConflictDoNothing({ target: financialItems.id })
+      .returning({ id: financialItems.id });
+
+    if (receiptInsert.length !== 1) {
+      throw new Error('CONFLICT_RECEIPT_ID:شناسه رسید قبلاً ثبت شده است.');
+    }
+
+    const updatedRowsForHash: Array<{ id: string; status: string; notes: string; updatedAt: Date }> = [];
+    const allocById = new Map(allocation.allocations.map((a) => [a.installmentId, a]));
+
+    for (const entry of orderedPlanRows) {
+      const alloc = allocById.get(entry.id);
+      if (alloc && alloc.appliedAmount > 0) {
+        const nextAllocated = alloc.previouslyPaid + alloc.appliedAmount;
+        const nextItem: FinancialItem = {
+          ...entry,
+          installmentAllocatedAmount: nextAllocated,
+          status: alloc.statusAfter,
+          lastInstallmentReceiptId: receiptId,
+        };
+        const packedNotes = packFinancialNotesForSql(nextItem);
+        const bumpedAt = new Date(Math.max(now.getTime(), entry._dbRow.updatedAt.getTime() + 1));
+        await tx
+          .update(financialItems)
+          .set({
+            status: alloc.statusAfter,
+            notes: packedNotes,
+            updatedAt: bumpedAt,
+          })
+          .where(and(eq(financialItems.id, entry.id), eq(financialItems.clinicId, CLINIC_ID)));
+        updatedRowsForHash.push({
+          id: entry.id,
+          status: alloc.statusAfter,
+          notes: packedNotes,
+          updatedAt: bumpedAt,
+        });
+      } else {
+        updatedRowsForHash.push({
+          id: entry.id,
+          status: entry._dbRow.status,
+          notes: entry._dbRow.notes,
+          updatedAt: entry._dbRow.updatedAt,
+        });
+      }
+    }
+
+    const txId = `varplan:${receiptId}:${crypto.randomBytes(4).toString('hex')}`;
+    const ledgerRows: Array<typeof ledgerEntries.$inferInsert> = [
+      {
+        clinicId: CLINIC_ID,
+        transactionId: txId,
+        patientId: req.patientId,
+        financialItemId: receiptId,
+        accountCode: '1010',
+        entryType: 'debit',
+        debitRial: BigInt(req.amount),
+        creditRial: 0n,
+        description: receiptItem.title,
+        actorUid,
+      },
+    ];
+    if (allocation.appliedTotal > 0) {
+      ledgerRows.push({
+        clinicId: CLINIC_ID,
+        transactionId: txId,
+        patientId: req.patientId,
+        financialItemId: receiptId,
+        accountCode: '1200',
+        entryType: 'credit',
+        debitRial: 0n,
+        creditRial: BigInt(allocation.appliedTotal),
+        description: receiptItem.title,
+        actorUid,
+      });
+    }
+    if (allocation.excessCredit > 0) {
+      ledgerRows.push({
+        clinicId: CLINIC_ID,
+        transactionId: txId,
+        patientId: req.patientId,
+        financialItemId: receiptId,
+        accountCode: '2100',
+        entryType: 'credit',
+        debitRial: 0n,
+        creditRial: BigInt(allocation.excessCredit),
+        description: `بستانکاری/اعتبار مازاد برنامه ${req.planId}`,
+        actorUid,
+      });
+    }
+    await tx.insert(ledgerEntries).values(ledgerRows);
+
+    await tx.insert(auditLogs).values({
+      clinicId: CLINIC_ID,
+      actorUid,
+      actorEmail,
+      action: 'VARIABLE_INSTALLMENT_COLLECTION',
+      entityType: 'financial',
+      entityId: receiptId,
+    });
+    await appendAuditHashChainTx(tx, {
+      actorUid,
+      actorEmail,
+      action: 'VARIABLE_INSTALLMENT_COLLECTION',
+      entityType: 'financial',
+      entityId: receiptId,
+      payload: {
+        planId: req.planId,
+        patientId: req.patientId,
+        amount: req.amount,
+        appliedTotal: allocation.appliedTotal,
+        excessCredit: allocation.excessCredit,
+        currencyUnit: 'TOMAN',
+        allocations: persistedAllocations,
+      },
+    });
+
+    const nextRevision = computePlanRevisionHash(req.planId, updatedRowsForHash);
+    const result: VariableCollectionSqlResult = {
+      ok: true,
+      replayed: false,
+      receiptId,
+      planId: req.planId,
+      patientId: req.patientId,
+      planRevision: nextRevision,
+      currencyUnit: 'TOMAN',
+      amount: req.amount,
+      appliedTotal: allocation.appliedTotal,
+      excessCredit: allocation.excessCredit,
+      outstandingBefore: allocation.outstandingBefore,
+      outstandingAfter: allocation.outstandingAfter,
+      allPaidAfter: allocation.allPaidAfter,
+      allocations: persistedAllocations,
+      serverTime: now.toISOString(),
+    };
+
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await tx
+      .insert(idempotencyKeys)
+      .values({
+        scopeKey,
+        clinicId: CLINIC_ID,
+        actorUid,
+        entityType: 'financial_plan',
+        statusCode: 200,
+        responseJson: JSON.stringify({ _digest: requestDigest, result }),
+        expiresAt,
+      })
+      .onConflictDoUpdate({
+        target: idempotencyKeys.scopeKey,
+        set: {
+          statusCode: 200,
+          responseJson: JSON.stringify({ _digest: requestDigest, result }),
+          expiresAt,
+        },
+      });
+
+    return result;
+  });
+}
+
+export interface VariablePlanStateSqlResult {
+  ok: true;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  principalTotal: number;
+  outstandingTotal: number;
+  installments: Array<{
+    id: string;
+    title: string;
+    dueDateKey: string;
+    scheduledAmount: number;
+    allocatedAmount: number;
+    remainingAmount: number;
+    status: 'pending' | 'paid';
+  }>;
+}
+
+export async function getVariablePlanStateSql(params: {
+  planId: string;
+  ctx: AuthorizedStaffContext;
+}): Promise<VariablePlanStateSqlResult> {
+  if (!hasStaffPermission(params.ctx, 'finance_manage')) {
+    throw new Error('FORBIDDEN_PERMISSION');
+  }
+  const cleanPlanId = String(params.planId || '').trim();
+  if (!cleanPlanId) throw new Error('INVALID_PLAN:شناسه برنامه اقساط نامعتبر است.');
+
+  const allInstRows = await db
+    .select()
+    .from(financialItems)
+    .where(
+      and(
+        eq(financialItems.clinicId, CLINIC_ID),
+        eq(financialItems.kind, 'installment'),
+        isNull(financialItems.archivedAt)
+      )
+    );
+
+  const planRows = allInstRows
+    .map((row) => ({
+      row,
+      item: unpackFinancialItem(row as unknown as FinancialItem),
+    }))
+    .filter(({ item }) => item.installmentPlanId === cleanPlanId);
+
+  if (!planRows.length) {
+    throw new Error('INVALID_PLAN:برنامه اقساط معتبر یافت نشد.');
+  }
+
+  const ordered = sortPlanInstallments(
+    planRows.map(({ row, item }) => ({ ...item, id: row.id, _dbRow: row }))
+  );
+  const planRevision = computePlanRevisionHash(
+    cleanPlanId,
+    ordered.map((x) => x._dbRow)
+  );
+  let principalTotal = 0;
+  let outstandingTotal = 0;
+  const installments = ordered.map((x) => {
+    const allocated = getInstallmentPaidAmount(x);
+    const remaining = Math.max(0, x.amount - allocated);
+    principalTotal += x.amount;
+    outstandingTotal += remaining;
+    return {
+      id: x.id,
+      title: x.title,
+      dueDateKey: x.dueDateKey,
+      scheduledAmount: x.amount,
+      allocatedAmount: allocated,
+      remainingAmount: remaining,
+      status: remaining === 0 ? ('paid' as const) : ('pending' as const),
+    };
+  });
+
+  return {
+    ok: true,
+    planId: cleanPlanId,
+    patientId: ordered[0].patientId,
+    planRevision,
+    principalTotal,
+    outstandingTotal,
+    installments,
+  };
 }
 
 

@@ -1,4 +1,6 @@
-import { getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
+import { completeHistory, type HistoryPage } from './offlineHistory';
+import { readPatientDirectory } from './patientDirectory';
+import { getCurrentFirebaseAuthUser, getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
 import { secureRandomToken } from './secureId';
 import { calibrateServerClock, getServerNowIso } from './serverClock';
@@ -313,17 +315,49 @@ export async function fetchSqlRevision(): Promise<{
   return sqlFetch('/api/sql/revision', { cache: 'no-store' });
 }
 
+function directoryOwner() {
+  const user = getCurrentFirebaseAuthUser();
+  const staff = getStaffPasswordSessionUser();
+  if (user && (!user.emailVerified || (staff && staff.uid !== user.uid))) return null;
+  return user?.uid ?? staff?.uid ?? null;
+}
+
 export async function fetchSqlBootstrap(opts?: {
   patientsLimit?: number;
   patientsOffset?: number;
   since?: string;
+  offlineDirectory?: boolean;
 }): Promise<SqlBootstrapResponse> {
+  const owner = opts?.offlineDirectory ? directoryOwner() : null;
   const params = new URLSearchParams();
   if (opts?.patientsLimit) params.set('patientsLimit', String(opts.patientsLimit));
   if (opts?.patientsOffset) params.set('patientsOffset', String(opts.patientsOffset));
   if (opts?.since) params.set('since', opts.since);
   const qs = params.toString();
-  return sqlFetch(`/api/sql/bootstrap${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+  const boot = await sqlFetch<SqlBootstrapResponse>(`/api/sql/bootstrap${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+  if (!opts?.offlineDirectory || !boot.exists || boot.delta || opts.patientsOffset) return boot;
+  if (!owner || directoryOwner() !== owner) throw new Error('DIRECTORY_CANCELLED');
+  const current = () => directoryOwner() === owner && (typeof navigator === 'undefined' || navigator.onLine !== false);
+  const verify = async () => {
+    const revision = await fetchSqlRevision();
+    return revision.revision === boot.revision && !!boot.activeStaff?.id &&
+      revision.activeStaff?.id === boot.activeStaff.id &&
+      revision.activeStaff.role === boot.activeStaff.role &&
+      JSON.stringify(revision.activeStaff.permissions) === JSON.stringify(boot.activeStaff.permissions);
+  };
+  let staged = boot;
+  if (boot.nextPatientsCursor || (boot.totalPatients ?? 0) > boot.patients.length) {
+    const patients = await readPatientDirectory<Patient>(
+      cursor => fetchPatientsPageSql({limit: 300, cursorUpdatedAt: cursor?.updatedAtIso, cursorId: cursor?.id}),
+      current, boot.totalPatients, verify
+    );
+    staged = {...boot, patients, totalPatients: patients.length, nextPatientsCursor: null};
+  }
+  return completeHistory(staged, boot.activeStaff?.id ?? '', current, (section, before) => {
+    const params = new URLSearchParams({section});
+    if (before) params.set('before', before);
+    return sqlFetch<HistoryPage>('/api/sql/offline/history?' + params.toString(), {cache:'no-store'});
+  }, verify);
 }
 
 export async function seedSqlClinic(payload: ClinicSnapshotPayload): Promise<{ seeded: boolean }> {
@@ -453,7 +487,9 @@ export async function upsertSqlEntity(
       : undefined;
   delete recObj.updatedAtIso;
   const resolvedExpectedUpdatedAt =
-    expectedUpdatedAt || inlineUpdatedAt || entityUpdatedAtCache.get(`${entityType}:${safeId}`);
+    expectedUpdatedAt ||
+    inlineUpdatedAt ||
+    (entityType === 'financial' ? undefined : entityUpdatedAtCache.get(`${entityType}:${safeId}`));
 
   const autoKey =
     idempotencyKey ||
@@ -463,7 +499,7 @@ export async function upsertSqlEntity(
     revision: string;
     serverTime: string;
     entityUpdatedAtIso?: string;
-  }>('/api/sql/entity', {
+  }>(entityType === 'financial' && recObj.collectionRequest ? '/api/sql/collect-installment' : '/api/sql/entity', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': autoKey },
     body: JSON.stringify({
@@ -476,6 +512,73 @@ export async function upsertSqlEntity(
     entityUpdatedAtCache.set(`${entityType}:${safeId}`, res.entityUpdatedAtIso);
   }
   return res;
+}
+
+export interface VariableCollectionClientResult {
+  ok: true;
+  replayed: boolean;
+  receiptId: string;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  currencyUnit: 'TOMAN';
+  amount: number;
+  appliedTotal: number;
+  excessCredit: number;
+  outstandingBefore: number;
+  outstandingAfter: number;
+  allPaidAfter: boolean;
+  allocations: Array<{
+    installmentId: string;
+    dueDateKey: string;
+    appliedAmount: number;
+    remainingAfter: number;
+    statusAfter: 'pending' | 'paid';
+  }>;
+  serverTime: string;
+}
+
+export async function collectVariableInstallmentPlanApi(payload: {
+  patientId: string;
+  planId: string;
+  amount: number;
+  currencyUnit: 'TOMAN';
+  paymentMethod: 'cash' | 'pos' | 'card_to_card' | 'transfer';
+  paidDateKey: string;
+  notes?: string;
+  expectedPlanRevision?: string;
+  idempotencyKey: string;
+}): Promise<VariableCollectionClientResult> {
+  return sqlFetch<VariableCollectionClientResult>('/api/sql/collect-installment-plan', {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': payload.idempotencyKey },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface VariablePlanStateClientResult {
+  ok: true;
+  planId: string;
+  patientId: string;
+  planRevision: string;
+  principalTotal: number;
+  outstandingTotal: number;
+  installments: Array<{
+    id: string;
+    title: string;
+    dueDateKey: string;
+    scheduledAmount: number;
+    allocatedAmount: number;
+    remainingAmount: number;
+    status: 'pending' | 'paid';
+  }>;
+}
+
+export async function fetchVariablePlanStateApi(planId: string): Promise<VariablePlanStateClientResult> {
+  return sqlFetch<VariablePlanStateClientResult>(
+    `/api/sql/plan-state/${encodeURIComponent(planId)}`,
+    { cache: 'no-store' }
+  );
 }
 
 export async function fetchRemindersSummarySqlApi(): Promise<{
@@ -1411,6 +1514,26 @@ export async function triggerRemoteWipeSqlApi(payload: {
   return sqlFetch('/api/security/remote-wipe', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+}
+
+export type DailyDirectFlow = {
+  day: string;
+  currency: 'IRR';
+  scope: 'DIRECT_EVENTS_ONLY';
+  netRial: string;
+  channels: Array<{
+    method: 'cash' | 'pos' | 'transfer';
+    gross: string;
+    refunds: string;
+    reversals: string;
+    net: string;
+  }>;
+};
+
+export function fetchDailyDirectFlow(day: string) {
+  return sqlFetch<DailyDirectFlow>(`/api/sql/direct-flow?day=${encodeURIComponent(day)}`, {
+    cache: 'no-store',
   });
 }
 

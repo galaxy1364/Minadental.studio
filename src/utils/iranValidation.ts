@@ -27,11 +27,10 @@ export function isValidIranianNationalId(raw: string): boolean {
 }
 
 /**
- * Validates Foreign National ID (کد فراگیر اتباع ۱۲ رقمی / شماره گذرنامه ۶ تا ۱۵ کاراکتر).
+ * Validates Foreign National ID (کد فراگیر اتباع ۱۲ رقمی / شماره گذرنامه ۶ تا ۱۶ کاراکتر).
  */
 export function isValidForeignId(raw: string): boolean {
-  const clean = toAsciiDigits(raw).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return clean.length >= 6 && clean.length <= 16;
+  return /^[A-Za-z0-9]{6,16}$/.test(toAsciiDigits(raw).trim());
 }
 
 /**

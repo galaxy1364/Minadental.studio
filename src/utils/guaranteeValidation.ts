@@ -1,4 +1,5 @@
 import { normalizePersianTextPure } from '../domain/clinicRules';
+import { getPlanRowRemaining } from '../domain/variableCollection';
 import { FinancialItem, ImplantCase, Treatment } from '../types/clinic';
 import { partitionStandaloneImplants } from './implantDomain';
 import { formatToman } from './jalali';
@@ -23,7 +24,7 @@ export function maxWorkCeilingForGuarantee(guaranteeAmount: number): number {
 export function getInstallmentRemainingAmount(f: FinancialItem): number {
   if (f.kind !== 'installment') return Math.max(0, f.amount || 0);
   if (f.status === 'paid' || f.status === 'returned' || f.sayadiStatus === 'replaced') return 0;
-  if (f.installmentPlanId) return Math.max(0, f.amount || 0);
+  if (f.installmentPlanId) return getPlanRowRemaining(f);
   const totalSteps = Math.max(1, f.installmentTotalCount || 1);
   const paidSteps = Math.min(totalSteps, Math.max(0, f.installmentPaidCount || 0));
   if (totalSteps <= 1 || paidSteps === 0) return Math.max(0, f.amount || 0);

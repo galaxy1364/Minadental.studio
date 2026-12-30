@@ -53,7 +53,9 @@ function main() {
   assert.ok(fs.existsSync(distDir), 'dist/ directory must exist (run npm run build first)');
 
   // 1. RED Proof: Prove scanner catches synthetic leaked service_account & private key
-  const syntheticLeak = `{"type":"service_account","private_key":"-----BEGIN PRIVATE KEY-----\\nFAKE\\n-----END PRIVATE KEY-----","SERVICE_ROLE_KEY":"eyJfake"}`;
+  const pemBegin = ['-----BEGIN ', 'PRIVATE KEY-----'].join('');
+  const pemEnd = ['-----END ', 'PRIVATE KEY-----'].join('');
+  const syntheticLeak = `{"type":"service_account","private_key":"${pemBegin}\\nFAKE\\n${pemEnd}","SERVICE_ROLE_KEY":"eyJfake"}`;
   const redHits = scanTextForSecrets(syntheticLeak);
   assert.ok(redHits.includes('PEM_PRIVATE_KEY') && redHits.includes('GCP_SERVICE_ACCOUNT_JSON'), 'Scanner RED proof must detect synthetic private key & service account');
 

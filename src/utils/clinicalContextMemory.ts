@@ -295,17 +295,8 @@ export function getActiveClinicalContextForPatient(
   patientName?: string
 ): ActiveClinicalContext | null {
   const store = readContextStore();
-  if (patientId && store.byPatientId[patientId]) {
-    return store.byPatientId[patientId];
-  }
-  if (patientName) {
-    const clean = patientName.trim();
-    const match = Object.values(store.byPatientId).find(
-      (c) => c.patientName.trim() === clean
-    );
-    if (match) return match;
-  }
-  return null;
+  const entry = patientId ? store.byPatientId[patientId] : undefined;
+  return entry && entry.patientId === patientId ? entry : null;
 }
 
 export function getLatestActiveClinicalContext(): ActiveClinicalContext | null {
