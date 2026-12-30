@@ -14,7 +14,7 @@ assert.equal(env.MINADENTAL_NO_AUTO_START, '1');
 const { validateVariableCollectionRequest, parseLockedFinanceMonths } = await import('../src/domain/variableCollection.ts');
 const { installmentStep, applyCollection } = await import('../src/domain/collection.ts');
 const { pool } = await import('../src/db/index.ts');
-const { CLINIC_ID, setStaffPasswordSql, upsertEntitySql, pruneExpiredOperationalTablesSql } = await import('../src/db/clinicRepo.ts');
+const { getFullReconciliationSql, CLINIC_ID, setStaffPasswordSql, upsertEntitySql, pruneExpiredOperationalTablesSql } = await import('../src/db/clinicRepo.ts');
 const { createClinicApiApp } = await import('../server.ts');
 
 // --- P0-03: Real Jalali calendar validation ---
@@ -221,6 +221,48 @@ try {
     assert.equal((await varPay({...original,amount:4_000_000},key)).status,409);
     assert.deepEqual(await snapshot(), initial);
     console.log('MD13 delayed duplicate retries after cleanup: one receipt and unchanged ledger');
+
+    // MD13: six installments, two lost responses, concurrent retries after expiry.
+    await seedPlan('mx-delayed', 6);
+    // This disposable fixture stores amounts in tomans, including legacy *_rial columns.
+    env.MD_VERIFIED_STORAGE_UNIT = 'TOMAN';
+    const before = await snapshot();
+    const startLedger = (await getFullReconciliationSql()).ledger;
+    assert.equal((await getState('mx-delayed')).json.outstandingTotal, 48_000_000);
+    const receipts = new Set();
+    for (const [amount, balance] of [[5_000_000, 43_000_000], [3_000_000, 40_000_000]]) {
+      const body = { ...original, planId: 'mx-delayed', amount };
+      const token = 'mx-delayed-' + amount;
+      const paid = await varPay(body, token);
+      assert.equal(paid.status, 200);
+      assert.equal(paid.json.outstandingAfter, balance);
+      assert.ok(paid.json.receiptId);
+      receipts.add(paid.json.receiptId);
+      const committed = await snapshot();
+      const aged = await pool.query(
+        "update idempotency_keys set created_at=now()-interval '48 hours', expires_at=now()-interval '24 hours' where scope_key=$1",
+        ['varplan:' + CLINIC_ID + ':' + token]
+      );
+      assert.equal(aged.rowCount, 1);
+      await pruneExpiredOperationalTablesSql();
+      for (const replay of await Promise.all([varPay(body, token), varPay(body, token)])) {
+        assert.equal(replay.status, 200);
+        assert.equal(replay.json.replayed, true);
+        assert.equal(replay.json.receiptId, paid.json.receiptId);
+      }
+      assert.deepEqual(await snapshot(), committed);
+      assert.equal((await getState('mx-delayed')).json.outstandingTotal, balance);
+    }
+    assert.equal(receipts.size, 2);
+    const after = await snapshot();
+    assert.equal(Number(after.payments) - Number(before.payments), 2);
+    assert.equal(BigInt(after.debits) - BigInt(before.debits), 8_000_000n);
+    assert.equal(BigInt(after.credits) - BigInt(before.credits), 8_000_000n);
+    const endLedger = (await getFullReconciliationSql()).ledger;
+    for (const field of ['totalDebitRial', 'totalCreditRial']) {
+      assert.equal(BigInt(endLedger[field]) - BigInt(startLedger[field]), 80_000_000n);
+    }
+    console.log('MD13 48M -> 43M -> 40M, two receipts, balanced ledger after delayed retries');
 
     // M02: stale ordinary 8M must be rejected
     const stale8 = await ordPay({
