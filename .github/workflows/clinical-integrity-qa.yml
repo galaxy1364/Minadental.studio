@@ -204,3 +204,6 @@ jobs:
             ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url="postgres://postgres:qa_only@127.0.0.1:5432/md_qa_varpay_ui"
             MD_UI_BROWSER="$browser" node --import tsx tests/variable-payments-ui.mjs
           done
+      - name: Encrypted device snapshot and offline recovery (Chromium and WebKit)
+        if: success() || failure()
+        run: node tests/device-snapshot.mjs

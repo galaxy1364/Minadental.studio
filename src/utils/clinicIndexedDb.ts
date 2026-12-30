@@ -457,46 +457,46 @@ async function prepareEncryptedPhoneBuckets(
   pList: Patient[]
 ): Promise<Array<{ phoneKey: string } & EncryptedLocalEnvelope>> {
   const buckets = new Map<string, Map<string, LocalCallerEntry>>();
-  for (const p of pList) {
-    const entry = toCallerEntry(p);
-    const keys = [
-      normalizePhoneSuffixKey(p.phone),
-      normalizePhoneSuffixKey(p.secondaryPhone || ''),
-    ].filter((k) => k.length >= 7);
-    for (const rawKey of keys) {
-      const hashedKey = await hashPhoneKeyForLocalIndex(rawKey);
-      let byId = buckets.get(hashedKey);
-      if (!byId) {
-        byId = new Map();
+  // Bound WebCrypto work on mobile. Preserve order for shared family phone numbers.
+  const batchSize = 64;
+  for (let start = 0; start < pList.length; start += batchSize) {
+    const batch = await Promise.all(pList.slice(start, start + batchSize).map(async p => {
+      const keys = [normalizePhoneSuffixKey(p.phone), normalizePhoneSuffixKey(p.secondaryPhone || '')]
+        .filter(k => k.length >= 7);
+      return { entry: toCallerEntry(p), hashes: await Promise.all(keys.map(hashPhoneKeyForLocalIndex)) };
+    }));
+    for (const { entry, hashes } of batch) {
+      for (const hashedKey of hashes) {
+        const byId = buckets.get(hashedKey) ?? new Map<string, LocalCallerEntry>();
+        byId.set(entry.id, entry);
         buckets.set(hashedKey, byId);
       }
-      byId.set(entry.id, entry);
     }
   }
 
   const out: Array<{ phoneKey: string } & EncryptedLocalEnvelope> = [];
-  for (const [hashedKey, byId] of buckets.entries()) {
-    const existingRaw = await new Promise<unknown>((resolve) => {
+  const entries = Array.from(buckets.entries());
+  for (let start = 0; start < entries.length; start += batchSize) {
+    const group = entries.slice(start, start + batchSize);
+    // Queue all reads synchronously before yielding, including on Safari.
+    const records = await new Promise<unknown[]>((resolve, reject) => {
       const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
-      const req = tx.objectStore(PHONE_DIR_STORE).get(hashedKey);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => resolve(null);
+      const store = tx.objectStore(PHONE_DIR_STORE);
+      const requests = group.map(([hash]) => store.get(hash));
+      tx.oncomplete = () => resolve(requests.map(request => request.result));
+      tx.onabort = tx.onerror = () => reject(new Error('PHONE_DIRECTORY_READ_FAILED'));
     });
-    const existing = existingRaw
-      ? await decryptLocalRecordAesGcm<LocalPhoneBucket>(existingRaw, key)
-      : null;
-    const merged = new Map<string, LocalCallerEntry>();
-    for (const e of existing?.entries ?? []) {
-      merged.set(e.id, e);
-    }
-    byId.forEach((e, id) => merged.set(id, e));
-    const bucket: LocalPhoneBucket = {
-      phoneKey: hashedKey,
-      entries: Array.from(merged.values()),
-      updatedAt: Date.now(),
-    };
-    const enc = await encryptLocalRecordAesGcm(bucket, key);
-    out.push({ phoneKey: hashedKey, ...enc });
+    const encrypted = await Promise.all(group.map(async ([phoneKey, byId], index) => {
+      const raw = records[index];
+      const existing = raw ? await decryptLocalRecordAesGcm<LocalPhoneBucket>(raw, key) : null;
+      if (raw && !existing) throw new Error('PHONE_DIRECTORY_DECRYPT_FAILED');
+      const merged = new Map<string, LocalCallerEntry>();
+      for (const e of existing?.entries ?? []) merged.set(e.id, e);
+      byId.forEach((e, id) => merged.set(id, e));
+      const bucket: LocalPhoneBucket = { phoneKey, entries: Array.from(merged.values()), updatedAt: Date.now() };
+      return { phoneKey, ...await encryptLocalRecordAesGcm(bucket, key) };
+    }));
+    out.push(...encrypted);
   }
   return out;
 }
@@ -526,7 +526,19 @@ export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
   }
 }
 
+// Keep writes from this page in request order, even when the older snapshot is larger.
+let snapshotTail: Promise<boolean> = Promise.resolve(true);
+let wipeEpoch = 0;
+let snapshotWiping = false;
 export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<boolean> {
+  if (snapshotWiping) return false;
+  const epoch = wipeEpoch;
+  const run = () => epoch === wipeEpoch ? persistClinicSnapshot(payload, epoch) : false;
+  snapshotTail = snapshotTail.then(run, run);
+  return snapshotTail;
+}
+
+async function persistClinicSnapshot(payload: ClinicSnapshotPayload, epoch: number): Promise<boolean> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -544,6 +556,7 @@ export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<
       })
     );
     const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, slice);
+    if (epoch !== wipeEpoch) return false;
 
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
@@ -1428,6 +1441,9 @@ export async function idbRemoteWipeAll(): Promise<{
   keyDestroyed: boolean;
   wipedAtIso: string;
 }> {
+  snapshotWiping = true;
+  wipeEpoch += 1;
+  await snapshotTail;
   cachedDeviceKey = null;
   const wipedStores: string[] = [];
 
@@ -1484,6 +1500,7 @@ export async function idbRemoteWipeAll(): Promise<{
     // ignore
   }
 
+  snapshotWiping = false;
   return {
     wipedStores,
     keyDestroyed: cachedDeviceKey === null,
