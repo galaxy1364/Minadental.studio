@@ -1,0 +1,4 @@
+project_id = "minadental"
+
+[functions.md-status]
+verify_jwt = true
