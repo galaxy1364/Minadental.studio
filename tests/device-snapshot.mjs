@@ -133,6 +133,29 @@ assert.deepEqual(result,[true,1801,5007]);
 await clean.close();
 console.log('MD14 actor separation, quota, abort, wrong password, fresh device recovery passed');
 
+// Verify real IndexedDB isolation across a rapid logout/login using the same UID.
+await page.evaluate(async () => {
+  const scope = 'minadental_cache_v4:backup-session';
+  const login = () => db.activateClinicCacheScope('session-a', scope);
+  login();
+  if (!await db.idbWriteBackups([{id:'safe'}])) throw Error('BASE_BACKUP');
+  const read = db.idbReadBackups();
+  const write = db.idbWriteBackups([{id:'stale'}]);
+  db.clearClinicCacheScope(scope);
+  login();
+  if ((await read) !== null || (await write) !== false) throw Error('SESSION_CROSSED');
+  if ((await db.idbReadBackups())?.[0]?.id !== 'safe') throw Error('OVERWRITTEN');
+  const now = Date.now;
+  try {
+    Date.now = () => now() + 16 * 60 * 1000;
+    if (await db.idbReadBackups() || await db.idbWriteBackups([{id:'expired'}])) throw Error('EXPIRED');
+  } finally { Date.now = now; }
+  login();
+  if ((await db.idbReadBackups())?.[0]?.id !== 'safe') throw Error('EXPIRED_WRITE');
+  db.clearClinicCacheScope(scope);
+});
+console.log('MD15 same-UID login and expired lease passed on IndexedDB');
+
 // Stop Chromium's renderer after the snapshot put, before the patient index commits.
 if (engine === chromium) {
   const isolated = await browser.newContext();
