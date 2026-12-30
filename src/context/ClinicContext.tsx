@@ -650,7 +650,7 @@ export const ClinicProvider: React.FC<{
   authorizedStaff?: StaffMember;
 }> = ({ children, actorUid: _actorUidProp, cacheScope: cacheScopeProp, authorizedStaff: _authorizedStaffProp }) => {
   const initial = useMemo(() => {
-    if (cacheScopeProp) {
+    if (cacheScopeProp || _actorUidProp !== undefined) {
       const base = buildDefaultClinicSnapshot();
       return {
         ...base,
@@ -666,7 +666,7 @@ export const ClinicProvider: React.FC<{
       };
     }
     return loadLegacyLocalSnapshot();
-  }, [cacheScopeProp]);
+  }, [cacheScopeProp, _actorUidProp]);
   const inFlightPatientWritesRef = useRef<Map<string, number>>(new Map());
   const [clinicName, setClinicName] = useState(initial.clinicName);
   const [services, setServices] = useState<ServiceCatalogItem[]>(initial.services);
@@ -684,7 +684,7 @@ export const ClinicProvider: React.FC<{
   const [customReminders, setCustomReminders] = useState<CustomReminder[]>(
     () => initial.customReminders ?? initial.reminderPrefs?.customReminders ?? []
   );
-  const [backups, setBackups] = useState<ClinicBackup[]>(() => loadLegacyLocalBackups());
+  const [backups, setBackups] = useState<ClinicBackup[]>(() => _actorUidProp === undefined ? loadLegacyLocalBackups() : []);
 
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -1163,10 +1163,11 @@ export const ClinicProvider: React.FC<{
   useEffect(() => {
     let mounted = true;
     void (async () => {
+      if (_actorUidProp === '') return;
       void requestPersistentLocalStorage();
       const [idbSnap, idbBkps, idbQueue, idbConf] = await Promise.all([
-        idbReadSnapshot(),
-        idbReadBackups(),
+        idbReadSnapshot(_actorUidProp),
+        idbReadBackups(_actorUidProp),
         idbReadOutbox(),
         idbReadConflicts(),
       ]);
@@ -1222,7 +1223,7 @@ export const ClinicProvider: React.FC<{
           return;
         }
         if (ev.data?.type === 'idb_updated' && !cloudSyncedRef.current) {
-          void idbReadSnapshot().then((snap) => {
+          void idbReadSnapshot(_actorUidProp).then((snap) => {
             if (!mounted || !snap || cloudSyncedRef.current) return;
             setPatients(snap.patients || []);
             setAppointments(snap.appointments || []);
@@ -1282,7 +1283,7 @@ export const ClinicProvider: React.FC<{
   useEffect(() => {
     const flushNow = () => {
       if (!idbHydratedRef.current || !latestSnapshotRef.current) return;
-      void idbWriteSnapshot(latestSnapshotRef.current);
+      void idbWriteSnapshot(latestSnapshotRef.current, _actorUidProp);
     };
     const onVisChange = () => {
       if (document.visibilityState === 'hidden') flushNow();
@@ -1317,7 +1318,7 @@ export const ClinicProvider: React.FC<{
     };
     latestSnapshotRef.current = payload;
     const timer = window.setTimeout(() => {
-      void idbWriteSnapshot(payload).then((stored) => {
+      void idbWriteSnapshot(payload, _actorUidProp).then((stored) => {
         if (!stored) {
           showSecurityAlert('ذخیرهٔ نسخهٔ محلی تأیید نشد. فضای دستگاه و وضعیت صف را بررسی کنید.');
           return;
@@ -1325,7 +1326,7 @@ export const ClinicProvider: React.FC<{
         syncChannelRef.current?.postMessage({ type: 'idb_updated' });
         // Remove legacy plaintext localStorage snapshot once persisted in IndexedDB
         try {
-          localStorage.removeItem(LEGACY_STORAGE_KEY);
+          if (_actorUidProp === undefined) localStorage.removeItem(LEGACY_STORAGE_KEY);
         } catch {
           // ignore storage errors gracefully
         }
@@ -1353,7 +1354,7 @@ export const ClinicProvider: React.FC<{
   useEffect(() => {
     if (!idbHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      void idbWriteBackups(trimBackupsPreservingManual(backups, 25)).then(ok => {
+      void idbWriteBackups(trimBackupsPreservingManual(backups, 25), _actorUidProp).then(ok => {
         if (!ok) showSecurityAlert('ذخیرهٔ فهرست پشتیبان روی دستگاه تأیید نشد.');
       });
     }, 300);
@@ -1379,6 +1380,7 @@ export const ClinicProvider: React.FC<{
               emailVerified: true,
             } as User)
           : null);
+      if (_actorUidProp !== undefined && effectiveUser?.emailVerified && effectiveUser.uid !== _actorUidProp) return;
       setFirebaseUser((prev) => {
         if (!prev && !effectiveUser) return prev;
         if (
@@ -1470,7 +1472,7 @@ export const ClinicProvider: React.FC<{
       if (snap.exists()) return;
       if (user.email?.toLowerCase() !== OWNER_EMAIL) return;
 
-      const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
+      const snapshot = (await idbReadSnapshot(_actorUidProp)) ?? (_actorUidProp === undefined ? loadLegacyLocalSnapshot() : buildDefaultClinicSnapshot());
       const staffEmails = Array.from(
         new Set([
           OWNER_EMAIL,
@@ -2501,7 +2503,7 @@ export const ClinicProvider: React.FC<{
         let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0, offlineDirectory: true });
         if (cancelled) return;
         if (!boot.exists && firebaseUser.email?.toLowerCase() === OWNER_EMAIL) {
-          const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
+          const snapshot = (await idbReadSnapshot(_actorUidProp)) ?? (_actorUidProp === undefined ? loadLegacyLocalSnapshot() : buildDefaultClinicSnapshot());
           await seedSqlClinic(snapshot);
           boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0, offlineDirectory: true });
           if (cancelled) return;
@@ -2742,7 +2744,7 @@ export const ClinicProvider: React.FC<{
         const sqlResults = await searchPatientsSqlApi(q);
         if (sqlResults.length > 0) {
           setPatients((prev) => mergeById(sqlResults, prev));
-          void idbUpsertPatientsLocalCache(sqlResults);
+          void idbUpsertPatientsLocalCache(sqlResults, _actorUidProp);
         }
         return sqlResults;
       } catch {
@@ -2772,7 +2774,7 @@ export const ClinicProvider: React.FC<{
         const results = Array.from(mergedMap.values());
         if (results.length > 0) {
           setPatients((prev) => mergeById(results, prev));
-          void idbUpsertPatientsLocalCache(results);
+          void idbUpsertPatientsLocalCache(results, _actorUidProp);
         }
         return results;
       } catch {
@@ -2935,7 +2937,7 @@ export const ClinicProvider: React.FC<{
           const res = await lookupCallerByPhoneSqlApi(rawPhone);
           if (res.patients.length > 0) {
             setPatients((prev) => mergeById(res.patients, prev));
-            void idbUpsertPatientsLocalCache(res.patients);
+            void idbUpsertPatientsLocalCache(res.patients, _actorUidProp);
             return {
               patients: res.patients,
               source: 'server',
@@ -3407,7 +3409,7 @@ export const ClinicProvider: React.FC<{
               createdAt: Date.now(),
             })) return storageFailure();
             if (latestSnapshotRef.current) {
-              void idbWriteSnapshot(latestSnapshotRef.current);
+              void idbWriteSnapshot(latestSnapshotRef.current, _actorUidProp);
             }
             const isStaticPagesHost =
               typeof window !== 'undefined' &&
@@ -3615,7 +3617,7 @@ export const ClinicProvider: React.FC<{
       setPatients((prev) =>
         isNew ? [record, ...prev] : prev.map((x) => (x.id === record.id ? record : x))
       );
-      void idbUpsertPatientsLocalCache([record]);
+      void idbUpsertPatientsLocalCache([record], _actorUidProp);
       if (isNew && typeof totalCloudPatients === 'number') {
         setTotalCloudPatients((c) => (typeof c === 'number' ? c + 1 : c));
       }
@@ -3634,13 +3636,13 @@ export const ClinicProvider: React.FC<{
       if (writeResult === 'conflict' || writeResult === 'forbidden' || writeResult === 'storage_failed') {
         if (isNew) {
           setPatients((prev) => prev.filter((x) => x.id !== record.id));
-          void idbRemovePatientLocalCache(record.id);
+          void idbRemovePatientLocalCache(record.id, _actorUidProp);
           if (typeof totalCloudPatients === 'number') {
             setTotalCloudPatients((c) => (typeof c === 'number' ? Math.max(0, c - 1) : c));
           }
         } else if (existing) {
           setPatients((prev) => prev.map((x) => (x.id === record.id ? existing : x)));
-          void idbUpsertPatientsLocalCache([existing]);
+          void idbUpsertPatientsLocalCache([existing], _actorUidProp);
         }
         throw new Error(writeResult === 'storage_failed' ? 'STORAGE_FAILED' : writeResult === 'conflict' ? 'CONFLICT_STALE_VERSION' : 'FORBIDDEN_ADMIN_ONLY_EDIT');
       }
@@ -6402,7 +6404,7 @@ export const ClinicProvider: React.FC<{
       inventory,
       messages: nextMessages,
       customReminders,
-    });
+    }, _actorUidProp);
 
     // Remove ONLY the untouched demo records from Cloud SQL / Firestore
     const cloudDeletes: Array<[string, string]> = [
@@ -6504,8 +6506,8 @@ export const ClinicProvider: React.FC<{
           : summaryOverride || `${snapshot.patients.length} بیمار · ${snapshot.treatments.length} درمان · ${snapshot.financials.length} سند مالی`,
         payloadJson,
       };
-      const localStored = await idbWriteBackups(trimBackupsPreservingManual([backup, ...backups], 25));
-      const localVerified = localStored && !!(await idbReadBackups())?.some(
+      const localStored = await idbWriteBackups(trimBackupsPreservingManual([backup, ...backups], 25), _actorUidProp);
+      const localVerified = localStored && !!(await idbReadBackups(_actorUidProp))?.some(
         entry => entry.id === backup.id && entry.payloadJson === payloadJson
       );
       let serverConfirmed = false;
@@ -6740,7 +6742,7 @@ export const ClinicProvider: React.FC<{
         inventory: nextInventory,
         messages: nextMessages,
         customReminders: nextCustomReminders,
-      });
+      }, _actorUidProp);
       if (!localSaved) {
         showSecurityAlert('سرور بازیابی شد، اما ذخیره روی دستگاه تأیید نشد. بازیابی را تکرار نکنید.');
         throw new Error('RESTORED_SERVER_ONLY');

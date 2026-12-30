@@ -451,10 +451,20 @@ async function readLegacyV2Snapshot(): Promise<ClinicSnapshotPayload | null> {
   }
 }
 
+// An unassigned pre-upgrade cache is never assigned to the first person to log in.
+let deviceActor: string | null | undefined;
+export function setDeviceCacheActor(uid: string | null) {
+  deviceActor = uid?.trim() || null;
+}
+function deviceKey(key: string, actor: string | null | undefined): IDBValidKey {
+  if (actor === null || actor !== deviceActor) throw new Error('DEVICE_SESSION_CHANGED');
+  return actor === undefined ? key : [actor, key];
+}
+
 async function prepareEncryptedPhoneBuckets(
   db: IDBDatabase,
   key: CryptoKey,
-  pList: Patient[]
+  pList: Patient[], actor: typeof deviceActor
 ): Promise<Array<{ phoneKey: string } & EncryptedLocalEnvelope>> {
   const buckets = new Map<string, Map<string, LocalCallerEntry>>();
   // Bound WebCrypto work on mobile. Preserve order for shared family phone numbers.
@@ -482,7 +492,7 @@ async function prepareEncryptedPhoneBuckets(
     const records = await new Promise<unknown[]>((resolve, reject) => {
       const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
       const store = tx.objectStore(PHONE_DIR_STORE);
-      const requests = group.map(([hash]) => store.get(hash));
+      const requests = group.map(([hash]) => store.get(deviceKey(hash, actor)));
       tx.oncomplete = () => resolve(requests.map(request => request.result));
       tx.onabort = tx.onerror = () => reject(new Error('PHONE_DIRECTORY_READ_FAILED'));
     });
@@ -501,20 +511,21 @@ async function prepareEncryptedPhoneBuckets(
   return out;
 }
 
-export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
+export async function idbReadSnapshot(actor = deviceActor): Promise<ClinicSnapshotPayload | null> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const raw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
-      const req = tx.objectStore(SNAPSHOT_STORE).get(SNAPSHOT_KEY);
+      const req = tx.objectStore(SNAPSHOT_STORE).get(deviceKey(SNAPSHOT_KEY, actor));
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
     });
     if (raw) {
       const decrypted = await decryptLocalRecordAesGcm<ClinicSnapshotPayload>(raw, key);
-      if (decrypted) return decrypted;
+      if (decrypted && actor === deviceActor) return decrypted;
     }
+    if (actor !== undefined || deviceActor !== undefined) return null;
     const legacy = await readLegacyV2Snapshot();
     if (legacy) {
       await idbWriteSnapshot(legacy);
@@ -530,15 +541,15 @@ export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
 let snapshotTail: Promise<boolean> = Promise.resolve(true);
 let wipeEpoch = 0;
 let snapshotWiping = false;
-export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<boolean> {
-  if (snapshotWiping) return false;
+export async function idbWriteSnapshot(payload: ClinicSnapshotPayload, actor = deviceActor): Promise<boolean> {
+  if (snapshotWiping || actor === null || actor !== deviceActor) return false;
   const epoch = wipeEpoch;
-  const run = () => epoch === wipeEpoch ? persistClinicSnapshot(payload, epoch) : false;
+  const run = () => epoch === wipeEpoch ? persistClinicSnapshot(payload, epoch, actor) : false;
   snapshotTail = snapshotTail.then(run, run);
   return snapshotTail;
 }
 
-async function persistClinicSnapshot(payload: ClinicSnapshotPayload, epoch: number): Promise<boolean> {
+async function persistClinicSnapshot(payload: ClinicSnapshotPayload, epoch: number, actor: typeof deviceActor): Promise<boolean> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -552,22 +563,23 @@ async function persistClinicSnapshot(payload: ClinicSnapshotPayload, epoch: numb
         id: patient.id, ...await encryptLocalRecordAesGcm(patient, key),
       }))));
     }
-    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, payload.patients);
+    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, payload.patients, actor);
     if (epoch !== wipeEpoch) return false;
 
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
-      tx.objectStore(SNAPSHOT_STORE).put(encSnapshot, SNAPSHOT_KEY);
-      const pStore = tx.objectStore(PATIENTS_STORE);
-      for (const encP of encPatients) {
-        pStore.put(encP);
-      }
-      const dirStore = tx.objectStore(PHONE_DIR_STORE);
-      for (const b of encPhoneBuckets) {
-        dirStore.put(b);
-      }
       tx.oncomplete = () => resolve(true);
-      tx.onabort = tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+      try {
+        tx.objectStore(SNAPSHOT_STORE).put(encSnapshot, deviceKey(SNAPSHOT_KEY, actor));
+        const patients = tx.objectStore(PATIENTS_STORE);
+        for (const row of encPatients) patients.put({...row, id: deviceKey(row.id, actor)});
+        const phones = tx.objectStore(PHONE_DIR_STORE);
+        for (const row of encPhoneBuckets) phones.put({...row, phoneKey: deviceKey(row.phoneKey, actor)});
+      } catch {
+        // A synchronous put failure does not automatically abort earlier queued writes.
+        try { tx.abort(); } catch { resolve(false); }
+      }
     });
   } catch {
     return false;
@@ -578,7 +590,7 @@ async function persistClinicSnapshot(payload: ClinicSnapshotPayload, epoch: numb
  * Incrementally caches patients fetched via cloud search, pagination, or dossier hydration
  * into the device's AES-256-GCM encrypted local IndexedDB store.
  */
-export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void> {
+export async function idbUpsertPatientsLocalCache(list: Patient[], actor = deviceActor): Promise<void> {
   if (!list.length) return;
   try {
     const db = await openClinicDb();
@@ -589,16 +601,16 @@ export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void
         return { id: p.id, ...enc };
       })
     );
-    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, list);
+    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, list, actor);
     await new Promise<void>((resolve) => {
       const tx = db.transaction([PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
       const pStore = tx.objectStore(PATIENTS_STORE);
       for (const encP of encPatients) {
-        pStore.put(encP);
+        pStore.put({...encP, id: deviceKey(encP.id, actor)});
       }
       const dirStore = tx.objectStore(PHONE_DIR_STORE);
       for (const b of encPhoneBuckets) {
-        dirStore.put(b);
+        dirStore.put({...b, phoneKey: deviceKey(b.phoneKey, actor)});
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
@@ -612,13 +624,13 @@ export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void
  * Removes a patient record from the device's local IndexedDB cache when an optimistic
  * creation is rejected by the server (conflict / forbidden).
  */
-export async function idbRemovePatientLocalCache(patientId: string): Promise<void> {
+export async function idbRemovePatientLocalCache(patientId: string, actor = deviceActor): Promise<void> {
   if (!patientId) return;
   try {
     const db = await openClinicDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction([PATIENTS_STORE], 'readwrite');
-      tx.objectStore(PATIENTS_STORE).delete(patientId);
+      tx.objectStore(PATIENTS_STORE).delete(deviceKey(patientId, actor));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -630,7 +642,7 @@ export async function idbRemovePatientLocalCache(patientId: string): Promise<voi
 /**
  * Sub-millisecond O(1) Caller ID lookup from the encrypted local device IndexedDB `phone_directory`.
  */
-export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCallerEntry[]> {
+export async function idbLookupCallerByPhone(rawPhone: string, actor = deviceActor): Promise<LocalCallerEntry[]> {
   const normKey = normalizePhoneSuffixKey(rawPhone);
   if (normKey.length < 7) return [];
   try {
@@ -639,14 +651,15 @@ export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCal
     const hashedKey = await hashPhoneKeyForLocalIndex(normKey);
     const raw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
-      const req = tx.objectStore(PHONE_DIR_STORE).get(hashedKey);
+      const req = tx.objectStore(PHONE_DIR_STORE).get(deviceKey(hashedKey, actor));
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
     });
     if (raw) {
       const decrypted = await decryptLocalRecordAesGcm<LocalPhoneBucket>(raw, cryptoKey);
-      return decrypted?.entries ?? [];
+      return actor === deviceActor ? decrypted?.entries ?? [] : [];
     }
+    if (actor !== undefined || deviceActor !== undefined) return [];
     // Fallback for any pre-encryption legacy key
     const legacyRaw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
@@ -663,14 +676,14 @@ export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCal
   }
 }
 
-export async function idbAppendCallLog(item: LocalCallLogItem): Promise<void> {
+export async function idbAppendCallLog(item: LocalCallLogItem, actor = deviceActor): Promise<void> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const enc = await encryptLocalRecordAesGcm(item, key);
     await new Promise<void>((resolve) => {
       const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
-      tx.objectStore(CALL_LOG_STORE).put({ id: item.id, timestamp: item.timestamp, ...enc });
+      tx.objectStore(CALL_LOG_STORE).put({ id: deviceKey(item.id, actor), timestamp: item.timestamp, ...enc });
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -679,19 +692,22 @@ export async function idbAppendCallLog(item: LocalCallLogItem): Promise<void> {
   }
 }
 
-export async function idbReadCallLogs(limit = 40): Promise<LocalCallLogItem[]> {
+export async function idbReadCallLogs(limit = 40, actor = deviceActor): Promise<LocalCallLogItem[]> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const rawItems = await new Promise<unknown[]>((resolve) => {
       const tx = db.transaction(CALL_LOG_STORE, 'readonly');
-      const req = tx.objectStore(CALL_LOG_STORE).getAll();
+      if (actor === null || actor !== deviceActor) return resolve([]);
+      const req = tx.objectStore(CALL_LOG_STORE).getAll(actor === undefined
+        ? IDBKeyRange.upperBound([], true) : IDBKeyRange.bound([actor], [actor, []]));
       req.onsuccess = () => resolve((req.result as unknown[]) ?? []);
       req.onerror = () => resolve([]);
     });
     const decrypted = await Promise.all(
       rawItems.map((r) => decryptLocalRecordAesGcm<LocalCallLogItem>(r, key))
     );
+    if (actor !== deviceActor) return [];
     return decrypted
       .filter((x): x is LocalCallLogItem => Boolean(x))
       .sort((a, b) => b.timestamp - a.timestamp)
@@ -701,12 +717,14 @@ export async function idbReadCallLogs(limit = 40): Promise<LocalCallLogItem[]> {
   }
 }
 
-export async function idbClearCallLogs(): Promise<void> {
+export async function idbClearCallLogs(actor = deviceActor): Promise<void> {
   try {
     const db = await openClinicDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
-      tx.objectStore(CALL_LOG_STORE).clear();
+      if (actor === null || actor !== deviceActor) return resolve();
+      tx.objectStore(CALL_LOG_STORE).delete(actor === undefined
+        ? IDBKeyRange.upperBound([], true) : IDBKeyRange.bound([actor], [actor, []]));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -782,24 +800,25 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
   }
 }
 
-export async function idbReadBackups(): Promise<ClinicBackup[] | null> {
+export async function idbReadBackups(actor = deviceActor): Promise<ClinicBackup[] | null> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const raw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
-      const req = tx.objectStore(SNAPSHOT_STORE).get(BACKUPS_KEY);
+      const req = tx.objectStore(SNAPSHOT_STORE).get(deviceKey(BACKUPS_KEY, actor));
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
     });
     if (!raw) return null;
-    return await decryptLocalRecordAesGcm<ClinicBackup[]>(raw, key);
+    const result = await decryptLocalRecordAesGcm<ClinicBackup[]>(raw, key);
+    return actor === deviceActor ? result : null;
   } catch {
     return null;
   }
 }
 
-export async function idbWriteBackups(backups: ClinicBackup[]): Promise<boolean> {
+export async function idbWriteBackups(backups: ClinicBackup[], actor = deviceActor): Promise<boolean> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -811,7 +830,7 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<boolean>
     const enc = await encryptLocalRecordAesGcm(backups.slice(0, LOCAL_CACHE_CAPS.backupsStored), key);
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
-      tx.objectStore(SNAPSHOT_STORE).put(enc, BACKUPS_KEY);
+      tx.objectStore(SNAPSHOT_STORE).put(enc, deviceKey(BACKUPS_KEY, actor));
       tx.oncomplete = () => resolve(true);
       tx.onabort = tx.onerror = () => resolve(false);
     });
