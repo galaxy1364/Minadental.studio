@@ -761,7 +761,6 @@ export const ClinicProvider: React.FC<{
   const secAlertTimerRef = useRef<number | null>(null);
   const createBackupRef = useRef<((label?: string) => Promise<ClinicBackup>) | null>(null);
   const pollSyncRef = useRef<(() => Promise<void>) | null>(null);
-  const autoDriveTriggerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     try {
@@ -2632,7 +2631,6 @@ export const ClinicProvider: React.FC<{
     }, 4000);
     const onOnline = () => {
       void pollSync();
-      autoDriveTriggerRef.current?.();
       if (!sseRetryTimer) {
         void connectSseStream();
       }
@@ -2642,6 +2640,11 @@ export const ClinicProvider: React.FC<{
         void pollSync();
       }
     };
+    const onPageRestored = (event: PageTransitionEvent) => {
+      // Back/forward cache restores the existing component without remounting it.
+      if (event.persisted) onFocusOrVisibility();
+    };
+    window.addEventListener('pageshow', onPageRestored);
     window.addEventListener('online', onOnline);
     window.addEventListener('focus', onFocusOrVisibility);
     document.addEventListener('visibilitychange', onFocusOrVisibility);
@@ -2653,6 +2656,7 @@ export const ClinicProvider: React.FC<{
       if (sseRetryTimer) window.clearTimeout(sseRetryTimer);
       window.clearInterval(intervalId);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('pageshow', onPageRestored);
       window.removeEventListener('focus', onFocusOrVisibility);
       document.removeEventListener('visibilitychange', onFocusOrVisibility);
     };
@@ -8774,18 +8778,34 @@ export const ClinicProvider: React.FC<{
     if (!isAdminUser || (!firebaseUser && !getStaffPasswordSessionUser())) return;
     let stopped = false;
     let busy = false;
+    let retryOnResume = false;
+    const lifetime = new AbortController();
     const syncDaily = async () => {
-      if (stopped || busy || !navigator.onLine || document.hidden) return;
+      if (stopped || !navigator.onLine || document.hidden) return;
+      if (busy) {
+        retryOnResume = true;
+        return;
+      }
       busy = true;
       try {
         const token = firebaseUser ? await getFirebaseIdToken() : null;
         const get = async (suffix: string) => {
-          const r = await fetch('/api/sql/backups/daily-archive' + suffix, {
-            cache: 'no-store', credentials: 'same-origin',
-            headers: token ? { Authorization: 'Bearer ' + token } : {},
-          });
-          if (!r.ok) throw new Error('ARCHIVE_FAILED');
-          return r.json();
+          const controller = new AbortController();
+          const abort = () => controller.abort();
+          if (stopped) throw new Error('ARCHIVE_STOPPED');
+          lifetime.signal.addEventListener('abort', abort, {once:true});
+          const deadline = window.setTimeout(abort, 90_000);
+          try {
+            const r = await fetch('/api/sql/backups/daily-archive' + suffix, {
+              cache: 'no-store', credentials: 'same-origin', signal: controller.signal,
+              headers: token ? { Authorization: 'Bearer ' + token } : {},
+            });
+            if (!r.ok) throw new Error('ARCHIVE_FAILED');
+            return await r.json();
+          } finally {
+            window.clearTimeout(deadline);
+            lifetime.signal.removeEventListener('abort', abort);
+          }
         };
         const {days} = await get('');
         if (!Array.isArray(days) || !days.length) throw new Error('ARCHIVE_EMPTY');
@@ -8836,16 +8856,27 @@ export const ClinicProvider: React.FC<{
         }));
       } catch {
         if (!stopped) setAutoBackupStatus(prev => ({...prev, drive:{...prev.drive, pending:true, error:'بررسی نسخه روزانه ناموفق بود'}}));
-      } finally { busy = false; }
+      } finally {
+        busy = false;
+        if (retryOnResume && !stopped) {
+          retryOnResume = false;
+          void syncDaily();
+        }
+      }
     };
     const trigger = () => { void syncDaily(); };
-    autoDriveTriggerRef.current = trigger;
+    const onRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) trigger();
+    };
+    window.addEventListener('pageshow', onRestore);
     const timer = window.setInterval(trigger, 15 * 60_000);
     window.addEventListener('online', trigger);
     document.addEventListener('visibilitychange', trigger);
     trigger();
     return () => {
       stopped = true;
+      lifetime.abort();
+      window.removeEventListener('pageshow', onRestore);
       autoDriveTriggerRef.current = null;
       window.clearInterval(timer);
       window.removeEventListener('online', trigger);
