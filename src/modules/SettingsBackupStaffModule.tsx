@@ -1,3 +1,4 @@
+import { encryptBackupPayloadForCloud, decryptBackupPayloadFromCloud, isEncryptedCloudBackupEnvelope } from '../utils/googleDriveBackup';
 import { CloudCapacity } from './CloudCapacity';
 import React, { useEffect, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
@@ -998,10 +999,34 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     setStPerms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
   };
 
+  const [filePassword, setFilePassword] = useState('');
+  const [repeatPassword, setRepeatPassword] = useState('');
+  const [preparedFile, setPreparedFile] = useState<Blob | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const prepareDeviceFile = async () => {
+    if (!canManageStaffAndBackup || preparing) return;
+    if (filePassword.trim().length < 12 || filePassword !== repeatPassword) {
+      setErrorFeedback('رمز فایل باید دست‌کم ۱۲ نویسه باشد و با تکرار آن مطابقت داشته باشد.');
+      return;
+    }
+    setPreparing(true);
+    setPreparedFile(null);
+    try {
+      const json = exportClinicJson();
+      const encrypted = await encryptBackupPayloadForCloud(json, filePassword);
+      if (!isEncryptedCloudBackupEnvelope(encrypted) ||
+          await decryptBackupPayloadFromCloud(encrypted, filePassword) !== json) throw new Error('VERIFY');
+      setPreparedFile(new Blob([encrypted], {type:'application/json'}));
+      setFilePassword('');
+      setRepeatPassword('');
+      setFeedback('نسخهٔ رمزگذاری‌شدهٔ همین دستگاه برای دانلود یا اشتراک آماده است.');
+    } catch {
+      setErrorFeedback('ساخت فایل رمزگذاری‌شده ناموفق بود. نسخهٔ بدون رمز ایجاد نشد.');
+    } finally { setPreparing(false); }
+  };
   const handleDownloadBackupJson = () => {
-    const json = exportClinicJson();
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    if (!preparedFile || !canManageStaffAndBackup) return;
+    const url = URL.createObjectURL(preparedFile);
     const a = document.createElement('a');
     a.href = url;
     a.download = `MinaDental-Backup-${getTodayJalaliKey()}.json`;
@@ -1009,7 +1034,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     a.click();
     document.body.removeChild(a);
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setFeedback('فایل پشتیبان دانلود شد.');
+    setFeedback('درخواست دانلود ارسال شد. وجود فایل را در پوشهٔ دانلود بررسی کنید.');
   };
 
   const handleUploadRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1028,7 +1053,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           setErrorFeedback('فایل پشتیبان خالی است.');
           return;
         }
-        const parsed = JSON.parse(raw) as unknown;
+        let content = raw;
+        if (isEncryptedCloudBackupEnvelope(raw)) {
+          try {
+            content = await decryptBackupPayloadFromCloud(raw, filePassword);
+            setFilePassword('');
+            setRepeatPassword('');
+          } catch {
+            setErrorFeedback('رمز فایل نادرست است یا فایل آسیب دیده است. اطلاعات تغییر نکرد.');
+            return;
+          }
+        }
+        const parsed = JSON.parse(content) as unknown;
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           setErrorFeedback('ساختار فایل پشتیبان معتبر نیست.');
           return;
@@ -2354,9 +2390,25 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               )}
             </div>
 
+            <div className="space-y-2 text-sm">
+              <strong>انتقال رمزگذاری‌شدهٔ اطلاعات این دستگاه</strong>
+              <p>این فایل شامل اطلاعات بارگذاری‌شده روی دستگاه است و ممکن است کامل نباشد. رمز را جدا از فایل نگه دارید. برای بازیابی، رمز فایل را وارد کنید و فایل را انتخاب کنید. بازیابی کل مطب به اینترنت و تأیید نیاز دارد.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input type="password" autoComplete="off" aria-label="رمز فایل" placeholder="رمز فایل" disabled={preparing}
+                  className="rounded-xl border p-3 dark:bg-slate-900" value={filePassword}
+                  onChange={e=>{setFilePassword(e.target.value);setPreparedFile(null);}} />
+                <input type="password" autoComplete="new-password" aria-label="تکرار رمز برای ساخت فایل" placeholder="تکرار رمز برای ساخت فایل" disabled={preparing}
+                  className="rounded-xl border p-3 dark:bg-slate-900" value={repeatPassword}
+                  onChange={e=>{setRepeatPassword(e.target.value);setPreparedFile(null);}} />
+              </div>
+              <button type="button" className="min-h-[44px] rounded-xl bg-sky-700 text-white px-4" disabled={preparing || !canManageStaffAndBackup} onClick={prepareDeviceFile}>
+                {preparing ? 'در حال رمزگذاری…' : 'ساخت فایل با رمز ۱۲ نویسه‌ای یا بیشتر'}
+              </button>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={!preparedFile || !canManageStaffAndBackup}
                 onClick={handleDownloadBackupJson}
                 className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
               >
@@ -2365,11 +2417,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </button>
               <button
                 type="button"
+                disabled={!preparedFile || !canManageStaffAndBackup}
                 onClick={async () => {
-                  const json = exportClinicJson();
-                  const blob = new Blob([json], { type: 'application/json' });
+                  if (!preparedFile || !canManageStaffAndBackup) return;
+                  const blob = preparedFile;
                   const res = await shareClinicContent({
-                    title: 'پشتیبان کامل مینادنتال',
+                    title: 'نسخهٔ رمزگذاری‌شدهٔ دستگاه',
                     text: 'نسخه پشتیبان کلینیک مینادنتال',
                     fileName: `MinaDental-Backup-${getTodayJalaliKey()}.json`,
                     fileBlob: blob,

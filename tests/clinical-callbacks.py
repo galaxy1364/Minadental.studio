@@ -23,7 +23,8 @@ const today=getTodayJalaliKey(), genId=String, activeStaff={name:'QA'},patients=
 const full={clinicName:'qa',reminderPrefs:{},...Object.fromEntries(snapshotCollections.map(k=>[k,[]]))}
 let outcome=false, local=true, source='server_full', stored=[], cloudCalls=0
 const fetchFullExportJsonWithFallback=async()=>({source,payloadJson:JSON.stringify(full)})
-const setBackups=()=>{},trimBackupsPreservingManual=x=>x,idbWriteBackups=async arr=>{stored=arr;return local},idbReadBackups=async()=>stored
+const _actorUidProp='qa-owner'
+const setBackups=()=>{},trimBackupsPreservingManual=x=>x,idbWriteBackups=async(arr,uid)=>{if(uid!==_actorUidProp)throw Error('owner missing');stored=arr;return local},idbReadBackups=async uid=>{if(uid!==_actorUidProp)throw Error('owner missing');return stored}
 const saveSqlBackup=async()=>{cloudCalls++;if(!outcome) throw Error('test');return {ok:true,revision:'1'}}
 """
 s+=part('context/ClinicContext.tsx','const createBackup = useCallback','createBackupRef.current = createBackup').rsplit('useEffect(',1)[0]
