@@ -747,7 +747,6 @@ export const ClinicProvider: React.FC<{
   }, [dossierSession]);
   const lastSqlRevisionRef = useRef<string>('');
   const lastSqlSyncTimeRef = useRef<string>('');
-  const autoDriveBackupDateRef = useRef<string>('');
   const idbHydratedRef = useRef(false);
   const cloudSyncedRef = useRef(false);
   const reminderPrefsRef = useRef<ReminderPrefs>(initial.reminderPrefs);
@@ -8747,26 +8746,91 @@ export const ClinicProvider: React.FC<{
     };
   }, [driveConnected, firebaseUser, reminderPrefs.autoBackupOnChange, exportClinicJson, fetchFullExportJsonWithFallback, refreshAutoBackupStatus]);
 
-  // Automatic daily Google Drive backup when connected and enabled (also fires when back online)
+  // Daily off-device archives are produced by Supabase, even with the PWA closed.
+  // Catch up the last week on foreground/resume. Keep these separate from
+  // the app's manually restorable JSON exports. Only ciphertext enters Cache Storage.
   useEffect(() => {
-    const tryAutoDriveBackup = () => {
-      if (!reminderPrefs.autoBackupDaily || !driveConnected || !firebaseUser) return;
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      const todayKey = getTodayJalaliKey();
-      if (autoDriveBackupDateRef.current === todayKey) return;
-      autoDriveBackupDateRef.current = todayKey;
-      void backupToGoogleDrive('پشتیبان خودکار روزانه').catch(() => {
-        autoDriveBackupDateRef.current = '';
-      });
+    if (!isAdminUser || (!firebaseUser && !getStaffPasswordSessionUser())) return;
+    let stopped = false;
+    let busy = false;
+    const syncDaily = async () => {
+      if (stopped || busy || !navigator.onLine || document.hidden) return;
+      busy = true;
+      try {
+        const token = firebaseUser ? await getFirebaseIdToken() : null;
+        const get = async (suffix: string) => {
+          const r = await fetch('/api/sql/backups/daily-archive' + suffix, {
+            cache: 'no-store', credentials: 'same-origin',
+            headers: token ? { Authorization: 'Bearer ' + token } : {},
+          });
+          if (!r.ok) throw new Error('ARCHIVE_FAILED');
+          return r.json();
+        };
+        const {days} = await get('');
+        if (!Array.isArray(days) || !days.length) throw new Error('ARCHIVE_EMPTY');
+        const drive = driveConnected ? getDriveAccessToken() : null;
+        const files = drive ? await listGoogleDriveBackups(drive, true).catch(() => null) : null;
+        const storage = await window.caches?.open('minadental-daily-encrypted-v1').catch(() => null);
+        const verify = async (raw: string, day: string) => {
+          const obj = JSON.parse(raw);
+          if (obj.day !== day || obj.format !== 'md-pgp-v1' || !obj.body) throw new Error('ARCHIVE_INVALID');
+          const bytes = Uint8Array.from(atob(obj.body), c => c.charCodeAt(0));
+          const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+            .map(x => x.toString(16).padStart(2,'0')).join('');
+          if (hash !== obj.sha) throw new Error('ARCHIVE_CORRUPT');
+        };
+        let localOk = true;
+        let driveOk = Boolean(drive && files);
+        for (const day of days) {
+          if (stopped) return;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('INVALID_DAY');
+          const key = location.origin + '/_md_daily/' + day;
+          let raw = await storage?.match(key).then(v => v?.text()).catch(() => undefined);
+          if (raw) try { await verify(raw, day); } catch { raw = undefined; }
+          if (!raw) {
+            raw = JSON.stringify(await get('?day=' + day));
+            await verify(raw, day);
+            if (stopped) return;
+            try {
+              if (!storage) throw new Error('LOCAL_UNAVAILABLE');
+              await storage.put(key, new Response(raw));
+              if ((await (await storage.match(key))?.text()) !== raw) throw new Error('LOCAL_VERIFY');
+            } catch { localOk = false; }
+          }
+          if (!stopped && drive && files) {
+            const name = 'MinaDental-Archive-' + day + '-' + JSON.parse(raw).sha + '.pgp.json';
+            try {
+              const existing = files.find(file => file.name === name);
+              if (!existing || day === days[0]) {
+                const file = existing ?? await uploadBackupToGoogleDrive(drive, name, raw);
+                if (await downloadGoogleDriveBackup(drive, file.id) !== raw) throw new Error('DRIVE_VERIFY');
+              }
+            } catch { driveOk = false; }
+          }
+        }
+        if (!stopped) setAutoBackupStatus(prev => ({
+          ...prev,
+          local: {...prev.local, ok: localOk, ...(localOk ? {lastAtIso:new Date().toISOString()} : {})},
+          drive: {...prev.drive, pending: !driveOk, ...(driveOk ? {lastAtIso:new Date().toISOString(),error:undefined} : {})},
+        }));
+      } catch {
+        if (!stopped) setAutoBackupStatus(prev => ({...prev, drive:{...prev.drive, pending:true, error:'بررسی نسخه روزانه ناموفق بود'}}));
+      } finally { busy = false; }
     };
-
-    autoDriveTriggerRef.current = tryAutoDriveBackup;
-    if (!reminderPrefs.autoBackupDaily || !driveConnected || !firebaseUser) return;
-    const timer = window.setTimeout(tryAutoDriveBackup, 2500);
+    const trigger = () => { void syncDaily(); };
+    autoDriveTriggerRef.current = trigger;
+    const timer = window.setInterval(trigger, 15 * 60_000);
+    window.addEventListener('online', trigger);
+    document.addEventListener('visibilitychange', trigger);
+    trigger();
     return () => {
-      window.clearTimeout(timer);
+      stopped = true;
+      autoDriveTriggerRef.current = null;
+      window.clearInterval(timer);
+      window.removeEventListener('online', trigger);
+      document.removeEventListener('visibilitychange', trigger);
     };
-  }, [reminderPrefs.autoBackupDaily, driveConnected, firebaseUser, backupToGoogleDrive]);
+  }, [isAdminUser, firebaseUser, driveConnected, activeStaff.id]);
 
   const clearAuthDenied = useCallback(() => setAuthDeniedMessage(null), []);
 
