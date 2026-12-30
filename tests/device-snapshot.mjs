@@ -1,3 +1,4 @@
+import './patient-directory.mjs';
 import './app-cache-policy.mjs';
 import { stripTypeScriptTypes } from 'node:module';
 import { readFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ async function open(){
 }
 await open();
 const stats=await page.evaluate(async()=>{
-  const patients=Array.from({length:300},(_,i)=>({id:'p'+i,fileNumber:i,fullName:'SYNTHETIC-'+i,phone:String(9000000000+i),secondaryPhone:i<2?'9000000999':''}));
+  const patients=Array.from({length:1801},(_,i)=>({id:'p'+i,fileNumber:i,fullName:'SYNTHETIC-'+i,phone:String(9000000000+i),secondaryPhone:i<2?'9888888888':''}));
   window.payload={clinicName:'offline',patients};
   const orig=IDBDatabase.prototype.transaction;let reads=0;
   IDBDatabase.prototype.transaction=function(...args){if(args[0]==='phone_directory'&&args[1]==='readonly')reads++;return orig.apply(this,args)};
@@ -40,15 +41,16 @@ await page.evaluate(async()=>{window.db=await import("/src/utils/db.js")});
 await ctx.setOffline(true);
 const restored=await page.evaluate(async()=>{
   window.payload=await db.idbReadSnapshot();
-  return [payload.patients.length,(await db.idbReadBackups())[0].data.patients.length,(await db.idbLookupCallerByPhone('۹۰۰۰۰۰۰۹۹۹')).length];
+  return [payload.patients.length,(await db.idbReadBackups())[0].data.patients.length,(await db.idbLookupCallerByPhone('۹۸۸۸۸۸۸۸۸۸')).length];
 });
-assert.deepEqual(restored,[300,300,2]);
+assert.deepEqual(restored,[1801,1801,2]);
 const ordered=await page.evaluate(async()=>{
   const result=await Promise.all([db.idbWriteSnapshot({...payload,clinicName:'first'}),db.idbWriteSnapshot({...payload,patients:[payload.patients[0]],clinicName:'second'})]);
-  return [...result,(await db.idbReadSnapshot()).clinicName,(await db.idbLookupCallerByPhone('9000000999')).length];
+  return [...result,(await db.idbReadSnapshot()).clinicName,(await db.idbLookupCallerByPhone('9888888888')).length];
 });
 console.log({restored,ordered});assert.deepEqual(ordered,[true,true,'second',2]);
-assert.equal(stats.reads,5);
+assert.equal(stats.reads,29);
+assert.deepEqual(await page.evaluate(async()=>(await db.idbLookupCallerByPhone('9000001800')).map(p=>p.id)),['p1800']);
 const recovered=await page.evaluate(async()=>{
   const [copy]=await db.idbReadBackups();
   if(!await db.idbWriteSnapshot(copy.data)) return false;

@@ -30,7 +30,7 @@ const SNAPSHOT_KEY = 'snapshot_v3';
 const BACKUPS_KEY = 'backups_v3';
 
 export const LOCAL_CACHE_CAPS = {
-  patientsIndexed: 1500,
+  patientsIndexed: Number.POSITIVE_INFINITY, // Subject to device storage quota.
   backupsStored: 30,
   attachmentsPerPatient: 80,
   consentsPerPatient: 60,
@@ -543,19 +543,16 @@ async function persistClinicSnapshot(payload: ClinicSnapshotPayload, epoch: numb
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const encSnapshot = await encryptLocalRecordAesGcm(payload, key);
-    if (payload.patients.length > LOCAL_CACHE_CAPS.patientsIndexed) {
-      console.warn(
-        `[idb] Local patient cache cap reached (${payload.patients.length} > ${LOCAL_CACHE_CAPS.patientsIndexed}); older patients remain searchable on server.`
-      );
+    // The batch size limits concurrent encryption, never patient coverage.
+    const encPatients: Array<{id:string} & EncryptedLocalEnvelope> = [];
+    for (let offset = 0; offset < payload.patients.length; offset += 64) {
+      if (epoch !== wipeEpoch) return false;
+      const batch = payload.patients.slice(offset, offset + 64);
+      encPatients.push(...await Promise.all(batch.map(async patient => ({
+        id: patient.id, ...await encryptLocalRecordAesGcm(patient, key),
+      }))));
     }
-    const slice = payload.patients.slice(0, LOCAL_CACHE_CAPS.patientsIndexed);
-    const encPatients = await Promise.all(
-      slice.map(async (p) => {
-        const enc = await encryptLocalRecordAesGcm(p, key);
-        return { id: p.id, ...enc };
-      })
-    );
-    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, slice);
+    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, payload.patients);
     if (epoch !== wipeEpoch) return false;
 
     return await new Promise<boolean>((resolve) => {

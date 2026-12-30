@@ -2437,7 +2437,7 @@ export const ClinicProvider: React.FC<{
       if (!lastSqlRevisionRef.current || (rev.revision && rev.revision !== lastSqlRevisionRef.current)) {
         const boot = await fetchSqlBootstrap({
           patientsLimit: LIVE_WINDOW_LIMIT,
-          since: lastSqlSyncTimeRef.current || undefined,
+          since: lastSqlSyncTimeRef.current || undefined, offlineDirectory: true,
         });
         applySqlBootstrap(boot, pending);
       }
@@ -2499,16 +2499,16 @@ export const ClinicProvider: React.FC<{
         void syncServerClockFromHealth();
         if (await enforceRemoteWipeIfNeeded()) return;
         await flushOfflineOutboxToSql();
-        const pending = await idbReadOutbox(true);
-        let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
+        let boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0, offlineDirectory: true });
         if (cancelled) return;
         if (!boot.exists && firebaseUser.email?.toLowerCase() === OWNER_EMAIL) {
           const snapshot = (await idbReadSnapshot()) ?? loadLegacyLocalSnapshot();
           await seedSqlClinic(snapshot);
-          boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0 });
+          boot = await fetchSqlBootstrap({ patientsLimit: LIVE_WINDOW_LIMIT, patientsOffset: 0, offlineDirectory: true });
           if (cancelled) return;
         }
-        applySqlBootstrap(boot, pending);
+        const pending = await idbReadOutbox(true);
+        if (!cancelled) applySqlBootstrap(boot, pending);
       } catch (err) {
         if (err instanceof SqlSessionRevokedError) {
           await executeLocalRemoteWipe(err.message);
@@ -2533,7 +2533,7 @@ export const ClinicProvider: React.FC<{
           const pending = await idbReadOutbox(true);
           const boot = await fetchSqlBootstrap({
             patientsLimit: LIVE_WINDOW_LIMIT,
-            since: lastSqlSyncTimeRef.current || undefined,
+            since: lastSqlSyncTimeRef.current || undefined, offlineDirectory: true,
           });
           if (!cancelled) applySqlBootstrap(boot, pending);
         }
@@ -3125,7 +3125,7 @@ export const ClinicProvider: React.FC<{
       const target = syncConflicts.find((c) => c.id === conflictId);
       if (!target || !target.ownerUid || target.ownerUid !== currentQueueOwner()) throw new Error('CONFLICT_OWNER_REQUIRED');
       if (strategy === 'keep_server') {
-        const freshBoot = await fetchSqlBootstrap({});
+        const freshBoot = await fetchSqlBootstrap({offlineDirectory: true});
         const remote = findConflictVersion(freshBoot, target.entityType, target.entityId);
         if (!remote || !target.serverUpdatedAt || remote.updatedAtIso !== target.serverUpdatedAt ||
             target.ownerUid !== currentQueueOwner()) {
@@ -3148,7 +3148,7 @@ export const ClinicProvider: React.FC<{
       lastSqlSyncTimeRef.current = rev.serverTime;
       await idbRemoveConflict(conflictId);
       setSyncConflicts(await idbReadConflicts());
-      const freshBoot = await fetchSqlBootstrap({}).catch(() => null);
+      const freshBoot = await fetchSqlBootstrap({offlineDirectory: true}).catch(() => null);
       if (freshBoot) applySqlBootstrap(freshBoot, await idbReadOutbox(true));
       showCommittedNotice('اعمال نسخه محلی به سرور', target.title, 'update');
     },
@@ -3391,7 +3391,7 @@ export const ClinicProvider: React.FC<{
             if (err instanceof SqlForbiddenError) {
               showSecurityAlert(err.message);
               // Pull authoritative state from PostgreSQL so rejected/conflicting local state rolls back cleanly
-              void fetchSqlBootstrap({})
+              void fetchSqlBootstrap({offlineDirectory: true})
                 .then((freshBoot) => applySqlBootstrap(freshBoot, []))
                 .catch(() => {});
               setHasPendingCloudWrites(false);
@@ -5452,7 +5452,7 @@ export const ClinicProvider: React.FC<{
       } catch (err) {
         if (err instanceof SqlForbiddenError) {
           showSecurityAlert(err.message);
-          void fetchSqlBootstrap({})
+          void fetchSqlBootstrap({offlineDirectory: true})
             .then((freshBoot) => applySqlBootstrap(freshBoot, []))
             .catch(() => {});
           return;

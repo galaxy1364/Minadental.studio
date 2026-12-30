@@ -1,4 +1,5 @@
-import { getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
+import { readPatientDirectory } from './patientDirectory';
+import { getCurrentFirebaseAuthUser, getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
 import { secureRandomToken } from './secureId';
 import { calibrateServerClock, getServerNowIso } from './serverClock';
@@ -313,17 +314,40 @@ export async function fetchSqlRevision(): Promise<{
   return sqlFetch('/api/sql/revision', { cache: 'no-store' });
 }
 
+function directoryOwner() {
+  const user = getCurrentFirebaseAuthUser();
+  const staff = getStaffPasswordSessionUser();
+  if (user && (!user.emailVerified || (staff && staff.uid !== user.uid))) return null;
+  return user?.uid ?? staff?.uid ?? null;
+}
+
 export async function fetchSqlBootstrap(opts?: {
   patientsLimit?: number;
   patientsOffset?: number;
   since?: string;
+  offlineDirectory?: boolean;
 }): Promise<SqlBootstrapResponse> {
+  const owner = opts?.offlineDirectory ? directoryOwner() : null;
   const params = new URLSearchParams();
   if (opts?.patientsLimit) params.set('patientsLimit', String(opts.patientsLimit));
   if (opts?.patientsOffset) params.set('patientsOffset', String(opts.patientsOffset));
   if (opts?.since) params.set('since', opts.since);
   const qs = params.toString();
-  return sqlFetch(`/api/sql/bootstrap${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+  const boot = await sqlFetch<SqlBootstrapResponse>(`/api/sql/bootstrap${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+  if (!opts?.offlineDirectory || !boot.exists || boot.delta || opts.patientsOffset) return boot;
+  if (!owner || directoryOwner() !== owner) throw new Error('DIRECTORY_CANCELLED');
+  if (!boot.nextPatientsCursor && (boot.totalPatients ?? 0) <= boot.patients.length) return boot;
+  const patients = await readPatientDirectory<Patient>(
+    cursor => fetchPatientsPageSql({limit: 300, cursorUpdatedAt: cursor?.updatedAtIso, cursorId: cursor?.id}),
+    () => directoryOwner() === owner && (typeof navigator === 'undefined' || navigator.onLine !== false),
+    boot.totalPatients,
+    async () => {
+      const revision = await fetchSqlRevision();
+      return revision.revision === boot.revision && !!boot.activeStaff?.id &&
+        revision.activeStaff?.id === boot.activeStaff.id;
+    }
+  );
+  return {...boot, patients, totalPatients: patients.length, nextPatientsCursor: null};
 }
 
 export async function seedSqlClinic(payload: ClinicSnapshotPayload): Promise<{ seeded: boolean }> {
