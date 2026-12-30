@@ -452,9 +452,12 @@ async function readLegacyV2Snapshot(): Promise<ClinicSnapshotPayload | null> {
 }
 
 // An unassigned pre-upgrade cache is never assigned to the first person to log in.
+let deviceSessionRevision = 0;
 let deviceActor: string | null | undefined;
 export function setDeviceCacheActor(uid: string | null) {
-  deviceActor = uid?.trim() || null;
+  const next = uid?.trim() || null;
+  if (next !== deviceActor) deviceSessionRevision++;
+  deviceActor = next;
 }
 function deviceKey(key: string, actor: string | null | undefined): IDBValidKey {
   if (actor === null || actor !== deviceActor) throw new Error('DEVICE_SESSION_CHANGED');
@@ -800,10 +803,24 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
   }
 }
 
+// A new login can reuse the same UID. Bind pending work to this session,
+// including the lease when present, while retaining device-only callers.
+function captureBackupSession(actor: typeof deviceActor): () => boolean {
+  const revision = deviceSessionRevision;
+  const grant = cacheGrant;
+  return () =>
+    actor !== null && actor === deviceActor && revision === deviceSessionRevision &&
+    grant === cacheGrant &&
+    (!grant || (grant.actorUid === actor && getClinicCacheScope() === grant.scope));
+}
+
 export async function idbReadBackups(actor = deviceActor): Promise<ClinicBackup[] | null> {
+  const current = captureBackupSession(actor);
   try {
+    if (!current()) return null;
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
+    if (!current()) return null;
     const raw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
       const req = tx.objectStore(SNAPSHOT_STORE).get(deviceKey(BACKUPS_KEY, actor));
@@ -812,14 +829,16 @@ export async function idbReadBackups(actor = deviceActor): Promise<ClinicBackup[
     });
     if (!raw) return null;
     const result = await decryptLocalRecordAesGcm<ClinicBackup[]>(raw, key);
-    return actor === deviceActor ? result : null;
+    return current() ? result : null;
   } catch {
     return null;
   }
 }
 
 export async function idbWriteBackups(backups: ClinicBackup[], actor = deviceActor): Promise<boolean> {
+  const current = captureBackupSession(actor);
   try {
+    if (!current()) return false;
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     if (backups.length > LOCAL_CACHE_CAPS.backupsStored) {
@@ -828,10 +847,11 @@ export async function idbWriteBackups(backups: ClinicBackup[], actor = deviceAct
       );
     }
     const enc = await encryptLocalRecordAesGcm(backups.slice(0, LOCAL_CACHE_CAPS.backupsStored), key);
+    if (!current()) return false;
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
       tx.objectStore(SNAPSHOT_STORE).put(enc, deviceKey(BACKUPS_KEY, actor));
-      tx.oncomplete = () => resolve(true);
+      tx.oncomplete = () => resolve(current());
       tx.onabort = tx.onerror = () => resolve(false);
     });
   } catch {
