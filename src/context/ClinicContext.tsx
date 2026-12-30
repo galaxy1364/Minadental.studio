@@ -8877,7 +8877,6 @@ export const ClinicProvider: React.FC<{
       stopped = true;
       lifetime.abort();
       window.removeEventListener('pageshow', onRestore);
-      autoDriveTriggerRef.current = null;
       window.clearInterval(timer);
       window.removeEventListener('online', trigger);
       document.removeEventListener('visibilitychange', trigger);
