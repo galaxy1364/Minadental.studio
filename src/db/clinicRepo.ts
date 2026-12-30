@@ -742,6 +742,64 @@ async function fastTableCountSql(
   return exactQuery();
 }
 
+// Rebuild only truncated sections. Keyset pagination uses the immutable primary key
+// and never rounds a timestamp or skips an offset during an interrupted read.
+export async function offlineHistoryPageSql(section: string, before?: string) {
+  const limit = 400;
+  function page<T extends {id: string}>(rows: T[]) {
+    const items = rows.slice(0, limit);
+    return { items, next: rows.length > limit ? items[items.length - 1].id : null };
+  }
+  switch (section) {
+    case 'appointments': {
+      const rows = await db.select().from(appointments).where(and(
+        eq(appointments.clinicId, CLINIC_ID), isNull(appointments.archivedAt),
+        before ? lt(appointments.id, before) : undefined
+      )).orderBy(desc(appointments.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...r, updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'treatments': {
+      const rows = await db.select().from(treatments).where(and(
+        eq(treatments.clinicId, CLINIC_ID), isNull(treatments.archivedAt),
+        before ? lt(treatments.id, before) : undefined
+      )).orderBy(desc(treatments.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackTreatmentItem(r as unknown as Treatment), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'labOrders': {
+      const rows = await db.select().from(labOrders).where(and(
+        eq(labOrders.clinicId, CLINIC_ID), isNull(labOrders.archivedAt),
+        before ? lt(labOrders.id, before) : undefined
+      )).orderBy(desc(labOrders.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackLabOrderItem(r as unknown as LabOrder), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'implants': {
+      const rows = await db.select().from(implantCases).where(and(
+        eq(implantCases.clinicId, CLINIC_ID), isNull(implantCases.archivedAt),
+        before ? lt(implantCases.id, before) : undefined
+      )).orderBy(desc(implantCases.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackImplantCaseItem(r as unknown as ImplantCase), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    case 'financials': {
+      const rows = await db.select().from(financialItems).where(and(
+        eq(financialItems.clinicId, CLINIC_ID), isNull(financialItems.archivedAt),
+        before ? lt(financialItems.id, before) : undefined
+      )).orderBy(desc(financialItems.id)).limit(limit + 1);
+      return page(rows.map(r => ({
+        ...unpackFinancialItem(r as unknown as FinancialItem), updatedAtIso: r.updatedAt?.toISOString()
+      })));
+    }
+    default: throw new Error('INVALID_HISTORY_SECTION');
+  }
+}
+
 export async function getClinicBootstrapSql(opts: {
   patientsLimit?: number;
   patientsOffset?: number;

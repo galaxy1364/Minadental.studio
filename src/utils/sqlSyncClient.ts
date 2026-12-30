@@ -1,3 +1,4 @@
+import { completeHistory, type HistoryPage } from './offlineHistory';
 import { readPatientDirectory } from './patientDirectory';
 import { getCurrentFirebaseAuthUser, getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
 import { getMemoryDeleteUnlockToken } from './securityLock';
@@ -336,18 +337,27 @@ export async function fetchSqlBootstrap(opts?: {
   const boot = await sqlFetch<SqlBootstrapResponse>(`/api/sql/bootstrap${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
   if (!opts?.offlineDirectory || !boot.exists || boot.delta || opts.patientsOffset) return boot;
   if (!owner || directoryOwner() !== owner) throw new Error('DIRECTORY_CANCELLED');
-  if (!boot.nextPatientsCursor && (boot.totalPatients ?? 0) <= boot.patients.length) return boot;
-  const patients = await readPatientDirectory<Patient>(
-    cursor => fetchPatientsPageSql({limit: 300, cursorUpdatedAt: cursor?.updatedAtIso, cursorId: cursor?.id}),
-    () => directoryOwner() === owner && (typeof navigator === 'undefined' || navigator.onLine !== false),
-    boot.totalPatients,
-    async () => {
-      const revision = await fetchSqlRevision();
-      return revision.revision === boot.revision && !!boot.activeStaff?.id &&
-        revision.activeStaff?.id === boot.activeStaff.id;
-    }
-  );
-  return {...boot, patients, totalPatients: patients.length, nextPatientsCursor: null};
+  const current = () => directoryOwner() === owner && (typeof navigator === 'undefined' || navigator.onLine !== false);
+  const verify = async () => {
+    const revision = await fetchSqlRevision();
+    return revision.revision === boot.revision && !!boot.activeStaff?.id &&
+      revision.activeStaff?.id === boot.activeStaff.id &&
+      revision.activeStaff.role === boot.activeStaff.role &&
+      JSON.stringify(revision.activeStaff.permissions) === JSON.stringify(boot.activeStaff.permissions);
+  };
+  let staged = boot;
+  if (boot.nextPatientsCursor || (boot.totalPatients ?? 0) > boot.patients.length) {
+    const patients = await readPatientDirectory<Patient>(
+      cursor => fetchPatientsPageSql({limit: 300, cursorUpdatedAt: cursor?.updatedAtIso, cursorId: cursor?.id}),
+      current, boot.totalPatients, verify
+    );
+    staged = {...boot, patients, totalPatients: patients.length, nextPatientsCursor: null};
+  }
+  return completeHistory(staged, boot.activeStaff?.id ?? '', current, (section, before) => {
+    const params = new URLSearchParams({section});
+    if (before) params.set('before', before);
+    return sqlFetch<HistoryPage>('/api/sql/offline/history?' + params.toString(), {cache:'no-store'});
+  }, verify);
 }
 
 export async function seedSqlClinic(payload: ClinicSnapshotPayload): Promise<{ seeded: boolean }> {

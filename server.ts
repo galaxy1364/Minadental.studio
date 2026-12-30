@@ -112,6 +112,7 @@ import {
   getClinicAnalyticsSummarySql,
   exportFullClinicSnapshotSql,
   getClinicBootstrapSql,
+  offlineHistoryPageSql,
   getClinicRevision,
   getClinicSecurityConfigSql,
   getGlobalAuditLogsSql,
@@ -1161,6 +1162,40 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.json({ ok: true, logs });
   });
 
+  function filterOfflineTreatments<T extends {doctorId?: string | null; doctorName?: string | null}>(
+    rows: T[], ctx: Awaited<ReturnType<typeof assertClinicStaffAccess>>, canFinance: boolean
+  ) {
+    if (canFinance || ctx.staff.role !== 'doctor') return rows;
+    return rows.map(t => {
+      if ((t.doctorId && t.doctorId === ctx.staff.id) ||
+          (t.doctorName && t.doctorName === ctx.staff.name)) return t;
+      return {...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0};
+    });
+  }
+
+  app.get('/api/sql/offline/history', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const {section, before} = req.query;
+    if (typeof section !== 'string' || !['appointments','treatments','labOrders','implants','financials'].includes(section) ||
+        (before !== undefined && (typeof before !== 'string' || !before.length || before.length > 256))) {
+      return void res.status(400).json({error:'INVALID_HISTORY_PAGE'});
+    }
+    const permissions = new Set(ctx.staff.permissions || []);
+    const finance = isClinicAdmin(ctx) || permissions.has('finance_view') || permissions.has('finance_manage');
+    if (!finance && section === 'financials') return void res.status(403).json({error:'FORBIDDEN_FINANCE'});
+    try {
+      const page = await offlineHistoryPageSql(section, typeof before === 'string' ? before : undefined);
+      const items = section === 'treatments'
+        ? filterOfflineTreatments(page.items as Array<{id:string; doctorId?:string; doctorName?:string}>, ctx, finance)
+        : page.items;
+      res.json({section, items, next: page.next, staffId: ctx.staff.id});
+    } catch {
+      res.status(503).json({error:'HISTORY_PAGE_UNAVAILABLE'});
+    }
+  });
+
   app.get('/api/sql/bootstrap', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
@@ -1191,23 +1226,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
                   monthlySalary: 0,
                 }
           );
-      const redactedTreatments =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? rawData.treatments
-          : (rawData.treatments || []).map((t) => {
-              const isOwn =
-                (t.doctorId && t.doctorId === ctx.staff.id) ||
-                (t.doctorName && t.doctorName === ctx.staff.name);
-              if (isOwn) return t;
-              return {
-                ...t,
-                basePrice: 0,
-                discount: 0,
-                finalPrice: 0,
-                paidAmount: 0,
-                labCost: 0,
-              };
-            });
+      const redactedTreatments = filterOfflineTreatments(rawData.treatments, ctx, canFinance);
       const redactedBackups = canStaffOrBackup
         ? rawData.backups
         : (rawData.backups || []).map((b) => ({ ...b, payloadJson: '' }));
