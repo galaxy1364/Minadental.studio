@@ -1,0 +1,53 @@
+name: AI Fallback Control (Mobile / Free-Only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Control action (status | run-once | pause | resume | stop | retry)"
+        required: true
+        default: "status"
+        type: choice
+        options:
+          - status
+          - run-once
+          - pause
+          - resume
+          - stop
+          - retry
+      task_id:
+        description: "Task ID (required for pause/resume/stop/retry)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  control:
+    runs-on: ubuntu-latest
+    env:
+      FREE_ONLY: "true"
+      ALLOW_PAID_MODELS: "false"
+      ALLOW_PAID_FALLBACK: "false"
+      ALLOW_AUTO_BILLING: "false"
+      MAX_BUDGET_USD: "0"
+      FAIL_CLOSED: "true"
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Free AI Fallback Worker
+        run: |
+          ACTION="${{ inputs.action }}"
+          TASK_ID="${{ inputs.task_id }}"
+          if [ "$ACTION" = "status" ] || [ "$ACTION" = "run-once" ]; then
+            node --import tsx tools/ai-fallback/src/worker.ts "--${ACTION}"
+          else
+            test -n "$TASK_ID"
+            node --import tsx tools/ai-fallback/src/worker.ts "--${ACTION}" "$TASK_ID"
+          fi

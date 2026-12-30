@@ -7,6 +7,7 @@
  */
 
 import test from 'node:test';
+import { ownsRecord, resolveImplant, ImplantAllocationError } from '../src/domain/clinicalIdentity';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -329,11 +330,11 @@ test('V4-TRUST-006: secondary forms (M09, M10, M14) and timeline/implant consume
     {
       rel: 'src/components/PatientDetailSheet.tsx',
       patterns: [
-        'if (rec.patientId) return rec.patientId === patient.id;',
+        'return ownsRecord(patient?.id, rec.patientId);',
         "f.subType === 'shift_close' || f.subType === 'pos_transfer'",
         'isBouncedOrReplacedCheck',
         'partitionStandaloneImplants',
-        'matchesFinancialToImplantCase',
+        'const matchedImp = resolveImplant(implants, f);',
       ],
     },
     {
@@ -414,4 +415,17 @@ test('V4-L14-MUTATION-ROUND8: controlled mutants MUT-009..MUT-012 are 100% kille
 
   const killed = mutants.filter((m) => m.killed).length;
   assert.equal(killed, mutants.length, `Round 8 mutation score below 100%: ${killed}/${mutants.length}`);
+});
+
+test('V5-ID: shared names and phones cannot link clinical records or implant receipts', () => {
+  assert.equal(ownsRecord('p1', 'p1'), true);
+  assert.equal(ownsRecord('p1', 'p2'), false);
+  assert.equal(ownsRecord(undefined, undefined), false);
+  assert.equal(ownsRecord(' ', ' '), false);
+  const a = {patientId:'p1',patientName:'آزمون',patientPhone:'09000000000',toothPalmer:'UR 6'};
+  const b = {...a,patientId:'p2'};
+  const f = {...a,title:'ایمپلنت'};
+  assert.equal(resolveImplant([b,a],f),a);
+  assert.throws(()=>resolveImplant([b],f),ImplantAllocationError);
+  assert.throws(()=>resolveImplant([a,{...a}],f),ImplantAllocationError);
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, ChevronLeft, Lock } from 'lucide-react';
+import { Check, ChevronLeft } from 'lucide-react';
 import {
   ClinicWorkflowId,
   LOCKED_CLINIC_WORKFLOWS,
@@ -109,6 +109,45 @@ const ACCENT_STYLES: Record<
   },
 };
 
-export const WorkflowProgressionRail: React.FC<WorkflowProgressionRailProps> = () => {
-  return null;
+export const WorkflowProgressionRail: React.FC<WorkflowProgressionRailProps> = ({
+  workflowId, currentStepIndex, allCompleted, nextActionHint, compact, onStepClick, stepCounts
+}) => {
+  const workflow = LOCKED_CLINIC_WORKFLOWS[workflowId];
+  const styles = ACCENT_STYLES[workflow.accent];
+  const index = currentStepIndex ?? -1;
+  const current = workflow.steps[index];
+  // This is a guide. An index alone cannot prove completion of previous clinical steps.
+  return (
+    <details dir="rtl" className={`min-w-0 max-w-full rounded-2xl border p-2 ${styles.wrapper}`}>
+      <summary className={`cursor-pointer text-sm font-bold leading-6 ${styles.title}`}>
+        {workflow.title}
+        {current && <span className="mx-2">{allCompleted ? 'پایان' : 'مرحله فعلی'} · {current.shortLabel}</span>}
+      </summary>
+      <ol className="mt-2 flex flex-wrap gap-1" aria-label={workflow.title}>
+        {workflow.steps.map((step, i) => {
+          const active = i === index;
+          const count = stepCounts?.[step.id];
+          const body = <>
+            <span className={`grid size-6 shrink-0 place-items-center rounded-full ${active ?
+              (allCompleted ? styles.doneNum : styles.activeNum) : 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-white'}`}>
+              {active && allCompleted ? <Check size={16} aria-label="پایان"/> : toPersianDigits(i + 1)}
+            </span>
+            {compact ? step.shortLabel : step.label}
+            {count !== undefined && <b>({toPersianDigits(count)})</b>}
+          </>;
+          const cls = `inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs ${active ?
+            styles.activeBox : 'border-transparent text-slate-700 dark:text-slate-200'}`;
+          return <li key={step.id} aria-current={active && !allCompleted ? 'step' : undefined}
+            className="flex items-center">
+            {i > 0 && <ChevronLeft size={14} aria-hidden="true" className="text-slate-400"/>}
+            {onStepClick ? <button type="button" className={cls + ' min-h-11 min-w-11'}
+              onClick={() => onStepClick(step,i)} aria-label={step.label}>{body}</button>
+              : <span className={cls}>{body}</span>}
+          </li>;
+        })}
+      </ol>
+      {nextActionHint && !allCompleted &&
+        <p className={`mt-2 rounded-xl p-2 text-xs leading-6 ${styles.hintBg}`}>{nextActionHint}</p>}
+    </details>
+  );
 };

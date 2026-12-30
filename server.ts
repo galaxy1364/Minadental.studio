@@ -22,6 +22,7 @@ import {
 import { and, desc, eq } from 'drizzle-orm';
 import { db, pool } from './src/db/index.ts';
 import { auditLogs } from './src/db/schema.ts';
+import { hasRestoreCollections } from './src/domain/restoreShape.ts';
 import { isValidJalaliDateKeyPure, normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
 import {
   validateEntityUpsertPayload,
@@ -78,6 +79,8 @@ import {
   appendPatientRxHistorySql,
   checkDatabaseReadinessSql,
   CLINIC_ID,
+  collectVariableInstallmentPlanSql,
+  getVariablePlanStateSql,
   type ClinicEntityType,
   correctOrCancelTaxInvoiceSql,
   createConsentRequestSql,
@@ -93,6 +96,7 @@ import {
   getCanonicalDbStateHashSql,
   getDailyCashboxZReportSql,
   getFullReconciliationSql,
+  directFlowByDaySql,
   getMoadianLedgerReconciliationSql,
   isPhoneSmsOptedOutSql,
   listDsarRequestsSql,
@@ -108,6 +112,7 @@ import {
   getClinicAnalyticsSummarySql,
   exportFullClinicSnapshotSql,
   getClinicBootstrapSql,
+  offlineHistoryPageSql,
   getClinicRevision,
   getClinicSecurityConfigSql,
   getGlobalAuditLogsSql,
@@ -1157,6 +1162,40 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.json({ ok: true, logs });
   });
 
+  function filterOfflineTreatments<T extends {doctorId?: string | null; doctorName?: string | null}>(
+    rows: T[], ctx: Awaited<ReturnType<typeof assertClinicStaffAccess>>, canFinance: boolean
+  ) {
+    if (canFinance || ctx.staff.role !== 'doctor') return rows;
+    return rows.map(t => {
+      if ((t.doctorId && t.doctorId === ctx.staff.id) ||
+          (t.doctorName && t.doctorName === ctx.staff.name)) return t;
+      return {...t, basePrice: 0, discount: 0, finalPrice: 0, paidAmount: 0, labCost: 0};
+    });
+  }
+
+  app.get('/api/sql/offline/history', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    const {section, before} = req.query;
+    if (typeof section !== 'string' || !['appointments','treatments','labOrders','implants','financials'].includes(section) ||
+        (before !== undefined && (typeof before !== 'string' || !before.length || before.length > 256))) {
+      return void res.status(400).json({error:'INVALID_HISTORY_PAGE'});
+    }
+    const permissions = new Set(ctx.staff.permissions || []);
+    const finance = isClinicAdmin(ctx) || permissions.has('finance_view') || permissions.has('finance_manage');
+    if (!finance && section === 'financials') return void res.status(403).json({error:'FORBIDDEN_FINANCE'});
+    try {
+      const page = await offlineHistoryPageSql(section, typeof before === 'string' ? before : undefined);
+      const items = section === 'treatments'
+        ? filterOfflineTreatments(page.items as Array<{id:string; doctorId?:string; doctorName?:string}>, ctx, finance)
+        : page.items;
+      res.json({section, items, next: page.next, staffId: ctx.staff.id});
+    } catch {
+      res.status(503).json({error:'HISTORY_PAGE_UNAVAILABLE'});
+    }
+  });
+
   app.get('/api/sql/bootstrap', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
@@ -1187,23 +1226,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
                   monthlySalary: 0,
                 }
           );
-      const redactedTreatments =
-        canFinance || ctx.staff.role !== 'doctor'
-          ? rawData.treatments
-          : (rawData.treatments || []).map((t) => {
-              const isOwn =
-                (t.doctorId && t.doctorId === ctx.staff.id) ||
-                (t.doctorName && t.doctorName === ctx.staff.name);
-              if (isOwn) return t;
-              return {
-                ...t,
-                basePrice: 0,
-                discount: 0,
-                finalPrice: 0,
-                paidAmount: 0,
-                labCost: 0,
-              };
-            });
+      const redactedTreatments = filterOfflineTreatments(rawData.treatments, ctx, canFinance);
       const redactedBackups = canStaffOrBackup
         ? rawData.backups
         : (rawData.backups || []).map((b) => ({ ...b, payloadJson: '' }));
@@ -1392,7 +1415,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.json({ ok: true, report });
   });
 
-  app.post('/api/sql/entity', requireAuth, async (req: AuthRequest, res) => {
+  app.post(['/api/sql/entity', '/api/sql/collect-installment'], requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
 
@@ -1403,6 +1426,11 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
     const entityType = parsed.data.entityType as ClinicEntityType;
     const { record, expectedUpdatedAt } = parsed.data;
+    if (req.path === '/api/sql/collect-installment' &&
+        (entityType !== 'financial' || !record.collectionRequest)) {
+      res.status(400).json({error:'درخواست وصول قسط ناقص است.'});
+      return;
+    }
 
     // Cross-tenant IDOR guard: reject any body attempting to target another clinicId
     if (
@@ -1419,6 +1447,76 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
     const rawIdem = readIdempotencyHeader(req);
     const idemKey = normalizeIdempotencyKey(rawIdem);
+    const receiptMode = req.header('x-md-receipt-mode');
+    if (receiptMode !== undefined) {
+      if (
+        !['direct-v1', 'adjustment-v1'].includes(receiptMode) ||
+        entityType !== 'financial' ||
+        !idemKey ||
+        (req.header('idempotency-key') &&
+          req.header('x-idempotency-key') &&
+          req.header('idempotency-key') !== req.header('x-idempotency-key'))
+      ) {
+        res.status(400).json({
+          code: 'INVALID_RECEIPT_REQUEST',
+          error: 'شناسه عملیات پرداخت نامعتبر است.',
+        });
+        return;
+      }
+      if (process.env.MD_DIRECT_RECEIPTS !== 'enabled') {
+        res.status(503).json({
+          code: 'RECEIPTS_DISABLED',
+          error: 'ثبت مستقیم دریافت فعال نیست.',
+        });
+        return;
+      }
+      const adjustment = receiptMode === 'adjustment-v1' ? req.body?.adjustment : undefined;
+      if (
+        (receiptMode === 'adjustment-v1' && !adjustment) ||
+        (receiptMode === 'direct-v1' && req.body?.adjustment !== undefined)
+      ) {
+        res.status(400).json({
+          code: 'INVALID_RECEIPT_ADJUSTMENT',
+          error: 'مرجع اصلاح رسید معتبر نیست.',
+        });
+        return;
+      }
+      try {
+        // Never use the generic response cache to authorize or replay a receipt (MD-RC03D-D20/D22).
+        const result = await upsertEntitySql({
+          entityType,
+          record,
+          expectedUpdatedAt,
+          ctx,
+          actorUid: req.user.uid,
+          actorEmail: req.user.email.toLowerCase(),
+          receiptOperation: { id: idemKey, adjustment },
+        });
+        if (result.receiptReplayed) {
+          res.setHeader('X-Idempotent-Replayed', 'true');
+        } else {
+          broadcastClinicRevision(result.revision, result.serverTime, req.user.email.toLowerCase());
+        }
+        res.status(200).json({ ok: true, ...result });
+      } catch (error) {
+        const code = error instanceof Error ? error.message.split(':')[0] : '';
+        const status = code.startsWith('CONFLICT_')
+          ? 409
+          : code.startsWith('FORBIDDEN_')
+          ? 403
+          : code.startsWith('INVALID_')
+          ? 400
+          : 500;
+        res.status(status).json({
+          code: status === 500 ? 'RECEIPT_FAILED' : code,
+          error:
+            status === 409
+              ? 'تعارض در ثبت دریافت. سند را بررسی کنید.'
+              : 'ثبت دریافت تأیید نشد.',
+        });
+      }
+      return;
+    }
     const idemScope = idemKey ? `entity:${req.user.uid}:${entityType}:${idemKey}` : null;
     if (idemScope) {
       let cached: { status: number; body: unknown } | null = null;
@@ -1455,6 +1553,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         entityType,
         record,
         expectedUpdatedAt,
+        requirePatientVersion: true,
         actorUid: req.user!.uid,
         actorEmail: req.user!.email!.toLowerCase(),
         ctx,
@@ -1608,6 +1707,103 @@ export async function createClinicApiApp(): Promise<express.Express> {
         return;
       }
       res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/sql/plan-state/:planId', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    try {
+      const state = await getVariablePlanStateSql({
+        planId: String(req.params.planId || ''),
+        ctx,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json(state);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ code: 'FORBIDDEN_PERMISSION', error: 'دسترسی مجاز نیست.' });
+        return;
+      }
+      if (msg.startsWith('INVALID_')) {
+        res.status(404).json({ code: msg.split(':')[0], error: msg.includes(':') ? msg.slice(msg.indexOf(':') + 1) : msg });
+        return;
+      }
+      res.status(500).json({ code: 'PLAN_STATE_FAILED', error: 'دریافت وضعیت برنامه اقساط با خطا مواجه شد.' });
+    }
+  });
+
+  app.post('/api/sql/collect-installment-plan', requireAuth, async (req: AuthRequest, res) => {
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx || !req.user?.email) return;
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    if (
+      typeof body.clinicId === 'string' &&
+      body.clinicId.trim() !== '' &&
+      body.clinicId.trim() !== CLINIC_ID
+    ) {
+      res.status(403).json({
+        code: 'FORBIDDEN_CROSS_TENANT_TAMPERING',
+        error: 'دسترسی به شناسه کلینیک غیرمجاز است.',
+      });
+      return;
+    }
+
+    const rawIdem = readIdempotencyHeader(req) ?? (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined);
+    const idemKey = normalizeIdempotencyKey(rawIdem);
+    if (!idemKey) {
+      res.status(400).json({
+        code: 'INVALID_IDEMPOTENCY_KEY',
+        error: 'شناسه یکتای عملیات پرداخت الزامی است.',
+      });
+      return;
+    }
+
+    try {
+      const result = await collectVariableInstallmentPlanSql({
+        request: {
+          clinicId: typeof body.clinicId === 'string' ? body.clinicId : undefined,
+          patientId: typeof body.patientId === 'string' ? body.patientId : '',
+          planId: typeof body.planId === 'string' ? body.planId : '',
+          amount: body.amount as number,
+          currencyUnit: body.currencyUnit as 'TOMAN',
+          paymentMethod: body.paymentMethod as 'cash' | 'pos' | 'card_to_card' | 'transfer',
+          paidDateKey: typeof body.paidDateKey === 'string' ? body.paidDateKey : '',
+          notes: typeof body.notes === 'string' ? body.notes : '',
+          receiptId: typeof body.receiptId === 'string' ? body.receiptId : undefined,
+          expectedPlanRevision:
+            typeof body.expectedPlanRevision === 'string' ? body.expectedPlanRevision : undefined,
+          idempotencyKey: idemKey,
+        },
+        actorUid: req.user.uid,
+        actorEmail: req.user.email,
+        ctx,
+      });
+      if (result.replayed) {
+        res.setHeader('X-Idempotent-Replayed', 'true');
+        recordIdempotentReplayMetric();
+      }
+      res.status(200).json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.startsWith('FORBIDDEN_')) {
+        res.status(403).json({ code: msg.split(':')[0], error: 'دسترسی برای ثبت دریافت مالی مجاز نیست.' });
+        return;
+      }
+      if (
+        msg.startsWith('CONFLICT_') ||
+        msg.startsWith('IDEMPOTENCY_PAYLOAD_MISMATCH')
+      ) {
+        res.status(409).json({ code: msg.split(':')[0], error: msg.includes(':') ? msg.slice(msg.indexOf(':') + 1) : msg });
+        return;
+      }
+      if (msg.startsWith('INVALID_')) {
+        res.status(400).json({ code: msg.split(':')[0], error: msg.includes(':') ? msg.slice(msg.indexOf(':') + 1) : msg });
+        return;
+      }
+      res.status(500).json({ code: 'VARIABLE_COLLECTION_FAILED', error: 'ثبت دریافت متغیر اقساط با خطا مواجه شد.' });
     }
   });
 
@@ -3255,6 +3451,27 @@ export async function createClinicApiApp(): Promise<express.Express> {
   });
 
   // Phase 10: Independent Full Reconciliation (Cashbox + Per-Patient Receivables + Double-Entry Ledger)
+  app.get('/api/sql/direct-flow', requireAuth, async (req: AuthRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx) && !hasStaffPermission(ctx, 'finance_manage')) {
+      res.status(403).json({ error: 'دسترسی مالی لازم است.' });
+      return;
+    }
+    if (process.env.MD_DIRECT_RECEIPTS !== 'enabled') {
+      res.status(503).json({ error: 'گزارش فعال نیست.' });
+      return;
+    }
+    try {
+      res.json(await directFlowByDaySql(typeof req.query.day === 'string' ? req.query.day : ''));
+    } catch (err) {
+      res
+        .status(err instanceof Error && err.message === 'INVALID_REPORT_DATE' ? 400 : 500)
+        .json({ error: 'گزارش قابل دریافت نیست.' });
+    }
+  });
+
   app.get('/api/sql/reconciliation/full', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
@@ -4188,7 +4405,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         payload?: ClinicSnapshotPayload;
         preRestoreBackup?: ClinicBackup;
       };
-      if (!payload || !preRestoreBackup) {
+      if (!payload || !hasRestoreCollections(payload) || !preRestoreBackup?.id || !preRestoreBackup.payloadJson) {
         res.status(400).json({ error: 'فایل بازیابی نامعتبر است.' });
         return;
       }
@@ -5288,8 +5505,8 @@ export async function createClinicApiApp(): Promise<express.Express> {
         } else {
           for (const item of unsent) {
             const ok = await sendWebPushToDevice(device, {
-              title: `مینادنتال · ${item.title}`,
-              body: item.subtitle,
+              title: 'مینادنتال · یادآوری مطب',
+              body: 'برای دیدن جزئیات، برنامه را باز کنید.',
               tag: `minadental-srv-${item.id}`,
               url: `./?module=${item.targetModule || 'reminders'}`,
               mood: item.daysLeft < 0 || item.urgency === 'urgent' ? 'crying' : 'surprised',
@@ -5410,6 +5627,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         archivedPatientsRaw: fullSnap.archivedPatientsRaw,
         patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
         patientConsentsRaw: fullSnap.patientConsentsRaw,
+        ledgerEntriesRaw: fullSnap.ledgerEntriesRaw,
+        taxInvoicesRaw: fullSnap.taxInvoicesRaw,
+        patientIntakesRaw: fullSnap.patientIntakesRaw,
+        smsOptOutsRaw: fullSnap.smsOptOutsRaw,
+        dsarRequestsRaw: fullSnap.dsarRequestsRaw,
+        storageObjectsRaw: fullSnap.storageObjectsRaw,
+        auditHashChainRaw: fullSnap.auditHashChainRaw,
       };
       const label = force
         ? `پشتیبان فوری سرور (${jalaliKey} · ${iranTimeLabel})`
@@ -5486,6 +5710,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         archivedPatientsRaw: fullSnap.archivedPatientsRaw,
         patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
         patientConsentsRaw: fullSnap.patientConsentsRaw,
+        ledgerEntriesRaw: fullSnap.ledgerEntriesRaw,
+        taxInvoicesRaw: fullSnap.taxInvoicesRaw,
+        patientIntakesRaw: fullSnap.patientIntakesRaw,
+        smsOptOutsRaw: fullSnap.smsOptOutsRaw,
+        dsarRequestsRaw: fullSnap.dsarRequestsRaw,
+        storageObjectsRaw: fullSnap.storageObjectsRaw,
+        auditHashChainRaw: fullSnap.auditHashChainRaw,
       };
       const payloadJson = JSON.stringify(snapshotPayload);
       const contentHash = crypto.createHash('sha256').update(payloadJson).digest('hex');
@@ -5555,6 +5786,33 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }, 6 * 60 * 60 * 1000).unref();
   }
 
+  app.get('/api/sql/backups/capacity', requireAuth, async (req: AuthRequest, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) return void res.status(403).json({ ok: false });
+    try {
+      const { rows } = await pool.query(`
+        SELECT sampled_at, db_bytes::float8 AS db_bytes, file_bytes::float8 AS file_bytes,
+               db_level, file_level, unknown_files > 0 AS incomplete,
+               verified_day::text, coalesce(verified_day >=
+                 ((now() AT TIME ZONE 'Asia/Tehran') - interval '23 hours 58 minutes')::date,false) AS verified
+        FROM md_daily.capacity_status
+        WHERE singleton AND sampled_at BETWEEN now() - interval '5 hours' AND now()`);
+      if (rows.length === 1) {
+        // Rolling upgrades: a missing repository monitor must not mask the backup status.
+        const repo = await pool.query(
+          `SELECT state FROM md_daily.repo_health
+           WHERE singleton AND checked_at BETWEEN now() - interval '25 hours' AND now()`
+        ).then(result => result.rows[0]?.state).catch(() => undefined);
+        return void res.json({ ...rows[0], repo: repo ?? 'unavailable' });
+      }
+    } catch {
+      // Older deployments may not have the private monitoring schema.
+    }
+    res.status(503).json({ ok: false });
+  });
+
   app.get('/api/sql/backups/auto-status', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
@@ -5573,6 +5831,34 @@ export async function createClinicApiApp(): Promise<express.Express> {
         ok: false,
         error: err instanceof Error ? err.message : 'Failed to load backup status',
       });
+    }
+  });
+
+  // Opaque, encrypted disaster-recovery archives. Never export the Vault key.
+  app.get('/api/sql/backups/daily-archive', requireAuth, async (req: AuthRequest, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) return void res.status(403).json({ ok: false });
+    const day = req.query.day;
+    if (day !== undefined && (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+      return void res.status(400).json({ ok: false });
+    }
+    try {
+      if (!day) {
+        const { rows } = await pool.query(
+          "SELECT day_tehran::text AS day FROM md_daily.runs ORDER BY day_tehran DESC LIMIT 7"
+        );
+        return void res.json({ days: rows.map(r => r.day) });
+      }
+      const { rows } = await pool.query(
+        "SELECT encode(sha256(p.body),'hex') AS sha, encode(p.body,'base64') AS body FROM md_daily.payloads p JOIN md_daily.runs r USING(digest) WHERE r.day_tehran = $1::date",
+        [day]
+      );
+      if (!rows.length) return void res.status(404).json({ ok: false });
+      res.json({ format: 'md-pgp-v1', day, ...rows[0] });
+    } catch {
+      res.status(503).json({ ok: false, error: 'DAILY_ARCHIVE_UNAVAILABLE' });
     }
   });
 
@@ -5603,6 +5889,13 @@ export async function createClinicApiApp(): Promise<express.Express> {
         archivedPatientsRaw: fullSnap.archivedPatientsRaw,
         patientAttachmentsRaw: fullSnap.patientAttachmentsRaw,
         patientConsentsRaw: fullSnap.patientConsentsRaw,
+        ledgerEntriesRaw: fullSnap.ledgerEntriesRaw,
+        taxInvoicesRaw: fullSnap.taxInvoicesRaw,
+        patientIntakesRaw: fullSnap.patientIntakesRaw,
+        smsOptOutsRaw: fullSnap.smsOptOutsRaw,
+        dsarRequestsRaw: fullSnap.dsarRequestsRaw,
+        storageObjectsRaw: fullSnap.storageObjectsRaw,
+        auditHashChainRaw: fullSnap.auditHashChainRaw,
       };
       const payloadJson = JSON.stringify(snapshotPayload);
       const sha256 = crypto.createHash('sha256').update(payloadJson).digest('hex');

@@ -394,7 +394,7 @@ export async function dispatchGlobalReminders(
 
   if (unsent.length > 3) {
     const urgentCount = unsent.filter((n) => n.urgency === 'urgent').length;
-    await showSystemNotification(
+    const channel = await showSystemNotification(
       `مینادنتال: ${toPersianDigits(unsent.length)} یادآور فعال`,
       `${toPersianDigits(urgentCount)} مورد فوری و ${toPersianDigits(unsent.length - urgentCount)} مورد نیازمند بررسی.`,
       `minadental-digest-${todayKey}`,
@@ -402,6 +402,7 @@ export async function dispatchGlobalReminders(
       mood,
       urgentCount > 0
     );
+    if (channel === 'failed') return;
     unsent.forEach((n) => sentToday.add(n.id));
     saveSentTodaySet(todayKey, sentToday);
     return;
@@ -417,15 +418,15 @@ export async function dispatchGlobalReminders(
         : item.daysLeft === 1
         ? 'فردا'
         : `${toPersianDigits(item.daysLeft)} روز مانده`;
-    await showSystemNotification(
-      `مینادنتال · ${item.title} (${when})`,
-      `${item.subtitle} — سررسید: ${formatJalaliDisplay(item.dueDateKey)}`,
+    const channel = await showSystemNotification(
+      `مینادنتال · یادآوری مطب (${when})`,
+      'برای دیدن جزئیات، برنامه را باز کنید.',
       item.id,
       `${getBaseUrl()}?module=${item.targetModule}`,
       itemMood,
       item.urgency === 'urgent'
     );
-    sentToday.add(item.id);
+    if (channel !== 'failed') sentToday.add(item.id);
   }
   saveSentTodaySet(todayKey, sentToday);
 }
@@ -785,8 +786,8 @@ export async function syncClinicRemindersToPushServer(
       .slice(0, 60)
       .map((n) => ({
         id: n.id,
-        title: n.title,
-        subtitle: n.subtitle,
+        title: 'یادآوری مطب',
+        subtitle: 'برای دیدن جزئیات، برنامه را باز کنید.',
         dueDateKey: n.dueDateKey,
         time: n.time,
         daysLeft: n.daysLeft,

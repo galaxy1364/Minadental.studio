@@ -1001,6 +1001,14 @@ export type SayadiCheckStatus =
   | 'bounced'
   | 'replaced';
 
+export interface InstallmentAllocationEntry {
+  installmentId: string;
+  dueDateKey: string;
+  appliedAmount: number;
+  remainingAfter: number;
+  statusAfter: 'pending' | 'paid';
+}
+
 export interface FinancialItem {
   id: string;
   patientId: string;
@@ -1038,8 +1046,15 @@ export interface FinancialItem {
   guarantorPhone?: string;
   installmentTotalCount?: number;
   installmentPaidCount?: number;
+  lastInstallmentReceiptId?: string;
+  receiptForInstallmentId?: string;
   installmentAmountEach?: number;
   installmentPlanId?: string;
+  installmentAllocatedAmount?: number;
+  planId?: string;
+  planAllocations?: InstallmentAllocationEntry[];
+  excessCreditAmount?: number;
+  currencyUnit?: 'TOMAN';
   expenseCategory?: ClinicExpenseCategory;
   isRecurringExpense?: boolean;
   recurringDay?: number;
@@ -1189,6 +1204,9 @@ export interface ClinicBackup {
   summary: string;
   driveFileId?: string;
   payloadJson: string;
+  captureSource?: 'local_state' | 'server_full';
+  serverConfirmed?: boolean;
+  localVerified?: boolean;
 }
 
 export interface AutoBackupStatus {

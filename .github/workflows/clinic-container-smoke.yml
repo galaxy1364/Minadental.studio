@@ -1,0 +1,44 @@
+name: Clinic container smoke test
+on:
+  pull_request:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable_ci
+          POSTGRES_DB: md_container_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d md_container_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build isolated image
+        run: docker build -t md-clinic:test .
+      - name: Prepare disposable clinic schema
+        env:
+          PGPASSWORD: disposable_ci
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d md_container_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION pg_trgm'
+          docker run --rm --network host -e PGPASSWORD md-clinic:test ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url=postgres://postgres@127.0.0.1:5432/md_container_test
+          psql -h 127.0.0.1 -U postgres -d md_container_test -v ON_ERROR_STOP=1 -c 'SELECT 1 FROM audit_logs, idempotency_keys, patients, financial_items, tax_invoices, sms_opt_outs, dsar_requests LIMIT 0'
+      - name: Verify API readiness and PWA on one origin
+        run: |
+          set -euo pipefail
+          docker run -d --name clinic --network host -e SQL_HOST=127.0.0.1 -e SQL_PORT=5432 -e SQL_DB_NAME=md_container_test -e SQL_USER=postgres -e SQL_PASSWORD=disposable_ci md-clinic:test
+          trap 'docker logs --tail 40 clinic; docker rm -f clinic' EXIT
+          curl -fsS --retry 12 --retry-all-errors --retry-delay 3 --max-time 5 http://127.0.0.1:3000/api/ready | jq -e '.app == "MinaDental" and .ok == true and .dbOk == true'
+          curl -fsS http://127.0.0.1:3000/ -o /tmp/clinic-index.html
+          grep -q 'id="root"' /tmp/clinic-index.html
+          curl -fsS http://127.0.0.1:3000/version.json | jq -e '.versionCode > 0'
+          if docker logs clinic 2>&1 | grep -E 'hydration unavailable|relation .* does not exist'; then exit 1; fi

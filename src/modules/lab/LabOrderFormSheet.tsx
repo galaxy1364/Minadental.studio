@@ -424,7 +424,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                               .filter(
                                 (t) =>
                                   t.patientId === rp.id ||
-                                  t.patientName.trim() === rp.fullName.trim()
+                                  (!t.patientId && t.patientName.trim() === rp.fullName.trim())
                               )
                               .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0];
                             if (latest?.toothPalmer) setLabTooth(latest.toothPalmer);
@@ -480,7 +480,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                           .filter(
                             (t) =>
                               t.patientId === id ||
-                              (snap && t.patientName.trim() === snap.fullName.trim())
+                              (!t.patientId && snap && t.patientName.trim() === snap.fullName.trim())
                           )
                           .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0]
                       : undefined;

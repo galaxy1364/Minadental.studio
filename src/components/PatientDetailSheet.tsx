@@ -1,3 +1,5 @@
+import { installmentStep } from '../domain/collection';
+import { ownsRecord, resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId, secureRandomDigits } from '../utils/secureId';
 import { copyTextSafely } from '../utils/clipboard';
@@ -59,7 +61,6 @@ import {
   buildImmediateExtractionRow,
   buildSeparateCrownRow,
   getDefaultExtractionFeeFromCatalog,
-  matchesFinancialToImplantCase,
   partitionStandaloneImplants,
   sanitizeAdjunctSurgeryItems,
   validateImplantDraft,
@@ -323,7 +324,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const isDoctorRole = activeStaff.role === 'doctor';
 
   const [activeTab, setActiveTab] = useState<PatientHubTab>(initialTab);
-  const [selectedTooth, setSelectedTooth] = useState('UR 6');
+  const [selectedTooth, setSelectedTooth] = useState('');
   const [printSlip, setPrintSlip] = useState<PrintSlipData | null>(null);
   const [smsTarget, setSmsTarget] = useState<SmartSmsTarget | null>(null);
   const [historyFilter, setHistoryFilter] = useState<HistoryCategory>('ledger');
@@ -364,7 +365,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
       if (successMessage) setSheetSuccess(successMessage);
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setSheetError(errorMessage);
+        setSheetError(err instanceof ImplantAllocationError ? err.message : errorMessage);
       }
     } finally {
       dossierActionLockRef.current = false;
@@ -552,10 +553,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     setChkError('');
     setMedicalAlertDismissed(false);
     setHistoryFilter('ledger');
-    const latestTrt = treatments.find(
-      (t) => t.patientId === patient.id || t.patientName.trim() === patient.fullName.trim()
-    );
-    const defaultTooth = latestTrt?.toothPalmer || 'UR 6';
+    const defaultTooth = '';
     setSelectedTooth(defaultTooth);
     setTrtTooth(defaultTooth);
     setTrtDiscount(0);
@@ -603,16 +601,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     };
   }, [patient?.id, activeTab, firebaseUser?.emailVerified]);
 
-  const normName = normalizePersianTextPure(patient?.fullName);
+
   const normPhone = cleanPhone(patient?.phone);
 
   const matchesRecord = (rec: { patientId?: string; patientName?: string; patientPhone?: string }) => {
-    if (!patient) return false;
-    // Strict patientId isolation: never pull another patient's record via shared family phone or identical name
-    if (rec.patientId) return rec.patientId === patient.id;
-    if (normName && rec.patientName && normalizePersianTextPure(rec.patientName) === normName) return true;
-    if (normPhone && rec.patientPhone && cleanPhone(rec.patientPhone) === normPhone) return true;
-    return false;
+    return ownsRecord(patient?.id, rec.patientId);
   };
 
   const pTreatments = patient ? treatments.filter((t) => matchesRecord(t)) : [];
@@ -628,13 +621,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const pPromissory = pFinancials.filter((f) => f.kind === 'promissory_note');
   const pLabs = patient ? labOrders.filter((l) => matchesRecord(l)) : [];
   const pImplants = patient ? implants.filter((i) => matchesRecord(i)) : [];
-  const pMessages = patient
-    ? messages.filter(
-        (m) =>
-          (normPhone && cleanPhone(m.targetPhone) === normPhone) ||
-          (normName && normalizePersianTextPure(m.targetName) === normName)
-      )
-    : [];
+  // Legacy messages have no patient foreign key. Keep them in the message directory.
+  const pMessages = messages.filter(m => 'patientId' in m && typeof m.patientId === 'string' &&
+    ownsRecord(patient?.id, m.patientId));
   const pCustomRems = patient ? customReminders.filter((r) => matchesRecord(r)) : [];
   const pAutoRems = patient ? notifications.filter((n) => matchesRecord(n) && !n.isCustom) : [];
 
@@ -1147,17 +1136,11 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const syncClearedFinancialToImplant = async (
     f: typeof financials[number],
     clearedAmount: number,
-    linkedFinancialIdOverride?: string
+    linkedFinancialIdOverride?: string,
+    method = f.paymentMethod
   ) => {
     if (clearedAmount <= 0 || (f.kind !== 'check' && f.kind !== 'installment')) return;
-    const samePatientImplants = implants.filter((im) =>
-      f.patientId
-        ? im.patientId === f.patientId
-        : normalizePersianTextPure(im.patientName) === normalizePersianTextPure(f.patientName)
-    );
-    const matchedImp = samePatientImplants.find((im) =>
-      matchesFinancialToImplantCase(f, im, samePatientImplants.length)
-    );
+    const matchedImp = resolveImplant(implants, f);
     if (!matchedImp) return;
     const linkId = linkedFinancialIdOverride || f.id;
     const alreadySynced = (matchedImp.sessionPayments || []).some(
@@ -1172,7 +1155,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         sessionTitle: `وصول ${f.kind === 'check' ? 'چک صیادی' : 'قسط'}: ${f.title}`,
         amount: clearedAmount,
         dateKey: today,
-        paymentMethod: 'transfer' as const,
+        paymentMethod: method,
         doctorName: f.doctorName || matchedImp.doctorName,
         linkedFinancialId: linkId,
         note: f.checkNumber ? `شماره سند: ${f.checkNumber}` : 'تسویه‌شده از پرونده بیمار',
@@ -1190,7 +1173,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
         { skipConfirmation: true }
       );
     } catch {
-      // non-blocking implant sync
+      throw new ImplantAllocationError();
     }
   };
 
@@ -1211,14 +1194,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             { label: 'سررسید قسط', afterValue: formatJalaliDisplay(item.dueDateKey) },
           ],
         });
-        await upsertFinancial(
-          {
-            ...item,
-            installmentPaidCount: 1,
-            status: 'paid',
-          },
-          { skipConfirmation: true }
-        );
         const createdPay = await upsertFinancial(
           {
             patientId: patient.id,
@@ -1237,22 +1212,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
             reminderDaysBefore: 0,
             notes: `سررسید ${formatJalaliDisplay(item.dueDateKey)}`,
           },
-          { skipConfirmation: true }
+          { skipConfirmation: true, collect: item }
         );
-        await syncClearedFinancialToImplant(item, item.amount, createdPay.id);
+        await syncClearedFinancialToImplant(item, item.amount, createdPay.id, createdPay.paymentMethod);
         setSheetSuccess(`پرداخت ${item.title} ثبت شد.`);
         return;
       }
 
       const totalSteps = Math.max(1, item.installmentTotalCount || 1);
       const paidSteps = Math.min(totalSteps, item.installmentPaidCount || 0);
-      const remBefore = getInstallmentRemainingAmount(item);
-      const stepAmt = Math.min(
-        remBefore,
-        item.installmentAmountEach || Math.round(remBefore / Math.max(1, totalSteps - paidSteps))
-      );
-      const nextPaid = Math.min(totalSteps, paidSteps + 1);
-      const nextRem = Math.max(0, remBefore - stepAmt);
+      const {amount: stepAmt, remaining: nextRem} = installmentStep(item);
+      const nextPaid = paidSteps + 1;
       await requestTwoStepConfirmation({
         kind: 'update',
         moduleLabel: 'اقساط و دریافتی بیمار',
@@ -1264,16 +1234,6 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           { label: 'مانده اقساط پس از پرداخت', afterValue: formatToman(nextRem), isChanged: true },
         ],
       });
-      await upsertFinancial(
-        {
-          ...item,
-          installmentTotalCount: totalSteps,
-          installmentPaidCount: nextPaid,
-          status: nextPaid >= totalSteps || nextRem <= 0 ? 'paid' : 'pending',
-          dueDateKey: addDaysToJalaliKey(item.dueDateKey, 30),
-        },
-        { skipConfirmation: true }
-      );
       const createdPay = await upsertFinancial(
         {
           patientId: patient.id,
@@ -1292,13 +1252,15 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
           reminderDaysBefore: 0,
           notes: `وصول قسط ${item.title}`,
         },
-        { skipConfirmation: true }
+        { skipConfirmation: true, collect: item }
       );
-      await syncClearedFinancialToImplant(item, stepAmt, createdPay.id);
+      await syncClearedFinancialToImplant(item, stepAmt, createdPay.id, createdPay.paymentMethod);
       setSheetSuccess(`قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalSteps)} ثبت شد.`);
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setSheetError('ثبت پرداخت قسط تکمیل نشد؛ لطفاً اتصال را بررسی کنید و دوباره تلاش کنید.');
+      if (err instanceof Error && err.message === 'COLLECTION_PENDING') {
+        setSheetError('درخواست در صف است. برای تأیید وصول منتظر همگام‌سازی بمانید.');
+      } else if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setSheetError(err instanceof ImplantAllocationError ? err.message : 'وصول کامل تأیید نشد. پیش از تکرار، قسط و سند دریافت را بررسی کنید.');
       }
     } finally {
       dossierActionLockRef.current = false;
@@ -2373,6 +2335,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                   : undefined
               }
             />
+              {!selectedTooth ? <p role="status">برای مشاهده یا ثبت درمان، دندان را از چارت انتخاب کنید.</p> : <>
             <ToothSurfaceEndoPanel
               toothPalmer={selectedTooth}
               patientName={patient.fullName}
@@ -2428,8 +2391,9 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                 </button>
               </div>
             </div>
+              </>}
 
-            {(() => {
+            {selectedTooth && (() => {
               const toothTrts = pTreatments.filter((t) => t.toothPalmer === selectedTooth);
               const toothLabs = pLabs.filter((l) => l.toothPalmer === selectedTooth);
               const toothImps = pImplants.filter((im) => im.toothPalmer === selectedTooth);
@@ -6046,7 +6010,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
 
             {pMessages.length === 0 ? (
               <p className="text-center text-xs font-bold text-slate-500 py-8">
-                پیامکی برای این بیمار ثبت نشده است
+                      پیامی با شناسهٔ این پرونده موجود نیست. پیام‌های قدیمی را در بخش پیام‌ها بررسی کنید.
               </p>
             ) : (
               pMessages.map((m) => (

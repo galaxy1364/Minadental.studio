@@ -1,4 +1,19 @@
-import { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
+import type { ClinicBackup, ClinicSnapshotPayload, Patient } from '../types/clinic';
+import { cacheScopeForActor } from '../lib/clinicCacheScope.mjs';
+import { isLeaseFresh, canRenewLease } from '../lib/clinicSessionLease.mjs';
+import {
+  createVaultHeader,
+  unlockVaultHeader,
+  deriveVaultIndexKey,
+} from '../lib/clinicVault.mjs';
+import { outboxStatus, replayableOutbox } from '../lib/offlineOutboxPolicy.mjs';
+import {
+  outboxToken,
+  encodeQueuedRow,
+  encodeExistingQueuedRow,
+  decodeQueuedRow,
+  legacyRecoveryCount,
+} from '../lib/encryptedOutboxPolicy.mjs';
 
 const LEGACY_DB_NAME = 'minadental_idb_v2';
 const DB_NAME = 'minadental_idb_v3';
@@ -15,7 +30,7 @@ const SNAPSHOT_KEY = 'snapshot_v3';
 const BACKUPS_KEY = 'backups_v3';
 
 export const LOCAL_CACHE_CAPS = {
-  patientsIndexed: 1500,
+  patientsIndexed: Number.POSITIVE_INFINITY, // Subject to device storage quota.
   backupsStored: 30,
   attachmentsPerPatient: 80,
   consentsPerPatient: 60,
@@ -30,6 +45,8 @@ export interface EncryptedLocalEnvelope {
 
 export interface OutboxMutation {
   id: string;
+  /** Token of the encrypted row read by this flush, never a server revision. */
+  queueVersion?: string;
   idempotencyKey?: string;
   method:
     | 'UPSERT'
@@ -45,6 +62,9 @@ export interface OutboxMutation {
   payload: unknown;
   createdAt: number;
   ownerUid?: string | null;
+  vaultScope?: string;
+  revision?: string;
+  storageKey?: string;
   blockedReason?: 'forbidden' | 'delete_locked' | 'invalid';
   blockedAt?: number;
   attempts?: number;
@@ -134,6 +154,7 @@ export function computeOutboxRetryDecision(
 }
 
 export interface SyncConflictItem {
+  ownerUid?: string | null;
   id: string;
   entityType: string;
   entityId: string;
@@ -252,38 +273,23 @@ async function getOrCreateDeviceCryptoKey(db?: IDBDatabase): Promise<CryptoKey> 
   if (!subtle) {
     throw new Error('WebCrypto SubtleCrypto unavailable');
   }
-  if (db && db.objectStoreNames.contains(KEY_STORE)) {
-    const stored = await new Promise<CryptoKey | null>((resolve) => {
-      try {
-        const tx = db.transaction(KEY_STORE, 'readonly');
-        const req = tx.objectStore(KEY_STORE).get(DEVICE_KEY_ID);
-        req.onsuccess = () => resolve((req.result as CryptoKey) ?? null);
-        req.onerror = () => resolve(null);
-      } catch {
-        resolve(null);
-      }
-    });
-    if (stored) {
-      cachedDeviceKey = stored;
-      return stored;
-    }
-  }
-
-  const freshKey = await generateLocalAesGcmKey();
-  cachedDeviceKey = freshKey;
-  if (db && db.objectStoreNames.contains(KEY_STORE)) {
-    await new Promise<void>((resolve) => {
-      try {
-        const tx = db.transaction(KEY_STORE, 'readwrite');
-        tx.objectStore(KEY_STORE).put(freshKey, DEVICE_KEY_ID);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
-  }
-  return freshKey;
+  const storage = db ?? await openClinicDb();
+  // Generate outside the transaction. Read and initialize in one serialized transaction.
+  const candidate = await generateLocalAesGcmKey();
+  const selected = await new Promise<CryptoKey>((resolve, reject) => {
+    const tx = storage.transaction(KEY_STORE, 'readwrite');
+    const keys = tx.objectStore(KEY_STORE);
+    const request = keys.get(DEVICE_KEY_ID);
+    let key: CryptoKey;
+    request.onsuccess = () => {
+      key = request.result ?? candidate;
+      if (!request.result) keys.add(key, DEVICE_KEY_ID);
+    };
+    tx.oncomplete = () => resolve(key);
+    tx.onabort = tx.onerror = () => reject(new Error('DEVICE_KEY_STORAGE_FAILED'));
+  });
+  cachedDeviceKey = selected;
+  return selected;
 }
 
 export async function encryptLocalRecordAesGcm<T>(
@@ -445,70 +451,84 @@ async function readLegacyV2Snapshot(): Promise<ClinicSnapshotPayload | null> {
   }
 }
 
+// An unassigned pre-upgrade cache is never assigned to the first person to log in.
+let deviceSessionRevision = 0;
+let deviceActor: string | null | undefined;
+export function setDeviceCacheActor(uid: string | null) {
+  const next = uid?.trim() || null;
+  if (next !== deviceActor) deviceSessionRevision++;
+  deviceActor = next;
+}
+function deviceKey(key: string, actor: string | null | undefined): IDBValidKey {
+  if (actor === null || actor !== deviceActor) throw new Error('DEVICE_SESSION_CHANGED');
+  return actor === undefined ? key : [actor, key];
+}
+
 async function prepareEncryptedPhoneBuckets(
   db: IDBDatabase,
   key: CryptoKey,
-  pList: Patient[]
+  pList: Patient[], actor: typeof deviceActor
 ): Promise<Array<{ phoneKey: string } & EncryptedLocalEnvelope>> {
   const buckets = new Map<string, Map<string, LocalCallerEntry>>();
-  for (const p of pList) {
-    const entry = toCallerEntry(p);
-    const keys = [
-      normalizePhoneSuffixKey(p.phone),
-      normalizePhoneSuffixKey(p.secondaryPhone || ''),
-    ].filter((k) => k.length >= 7);
-    for (const rawKey of keys) {
-      const hashedKey = await hashPhoneKeyForLocalIndex(rawKey);
-      let byId = buckets.get(hashedKey);
-      if (!byId) {
-        byId = new Map();
+  // Bound WebCrypto work on mobile. Preserve order for shared family phone numbers.
+  const batchSize = 64;
+  for (let start = 0; start < pList.length; start += batchSize) {
+    const batch = await Promise.all(pList.slice(start, start + batchSize).map(async p => {
+      const keys = [normalizePhoneSuffixKey(p.phone), normalizePhoneSuffixKey(p.secondaryPhone || '')]
+        .filter(k => k.length >= 7);
+      return { entry: toCallerEntry(p), hashes: await Promise.all(keys.map(hashPhoneKeyForLocalIndex)) };
+    }));
+    for (const { entry, hashes } of batch) {
+      for (const hashedKey of hashes) {
+        const byId = buckets.get(hashedKey) ?? new Map<string, LocalCallerEntry>();
+        byId.set(entry.id, entry);
         buckets.set(hashedKey, byId);
       }
-      byId.set(entry.id, entry);
     }
   }
 
   const out: Array<{ phoneKey: string } & EncryptedLocalEnvelope> = [];
-  for (const [hashedKey, byId] of buckets.entries()) {
-    const existingRaw = await new Promise<unknown>((resolve) => {
+  const entries = Array.from(buckets.entries());
+  for (let start = 0; start < entries.length; start += batchSize) {
+    const group = entries.slice(start, start + batchSize);
+    // Queue all reads synchronously before yielding, including on Safari.
+    const records = await new Promise<unknown[]>((resolve, reject) => {
       const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
-      const req = tx.objectStore(PHONE_DIR_STORE).get(hashedKey);
-      req.onsuccess = () => resolve(req.result ?? null);
-      req.onerror = () => resolve(null);
+      const store = tx.objectStore(PHONE_DIR_STORE);
+      const requests = group.map(([hash]) => store.get(deviceKey(hash, actor)));
+      tx.oncomplete = () => resolve(requests.map(request => request.result));
+      tx.onabort = tx.onerror = () => reject(new Error('PHONE_DIRECTORY_READ_FAILED'));
     });
-    const existing = existingRaw
-      ? await decryptLocalRecordAesGcm<LocalPhoneBucket>(existingRaw, key)
-      : null;
-    const merged = new Map<string, LocalCallerEntry>();
-    for (const e of existing?.entries ?? []) {
-      merged.set(e.id, e);
-    }
-    byId.forEach((e, id) => merged.set(id, e));
-    const bucket: LocalPhoneBucket = {
-      phoneKey: hashedKey,
-      entries: Array.from(merged.values()),
-      updatedAt: Date.now(),
-    };
-    const enc = await encryptLocalRecordAesGcm(bucket, key);
-    out.push({ phoneKey: hashedKey, ...enc });
+    const encrypted = await Promise.all(group.map(async ([phoneKey, byId], index) => {
+      const raw = records[index];
+      const existing = raw ? await decryptLocalRecordAesGcm<LocalPhoneBucket>(raw, key) : null;
+      if (raw && !existing) throw new Error('PHONE_DIRECTORY_DECRYPT_FAILED');
+      const merged = new Map<string, LocalCallerEntry>();
+      for (const e of existing?.entries ?? []) merged.set(e.id, e);
+      byId.forEach((e, id) => merged.set(id, e));
+      const bucket: LocalPhoneBucket = { phoneKey, entries: Array.from(merged.values()), updatedAt: Date.now() };
+      return { phoneKey, ...await encryptLocalRecordAesGcm(bucket, key) };
+    }));
+    out.push(...encrypted);
   }
   return out;
 }
 
-export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
+export async function idbReadSnapshot(actor = deviceActor): Promise<ClinicSnapshotPayload | null> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const raw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
-      const req = tx.objectStore(SNAPSHOT_STORE).get(SNAPSHOT_KEY);
+      const req = tx.objectStore(SNAPSHOT_STORE).get(deviceKey(SNAPSHOT_KEY, actor));
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
     });
     if (raw) {
       const decrypted = await decryptLocalRecordAesGcm<ClinicSnapshotPayload>(raw, key);
-      if (decrypted) return decrypted;
+      if (decrypted && actor === deviceActor) return decrypted;
     }
+    if (actor !== undefined || deviceActor !== undefined) return null;
     const legacy = await readLegacyV2Snapshot();
     if (legacy) {
       await idbWriteSnapshot(legacy);
@@ -520,41 +540,52 @@ export async function idbReadSnapshot(): Promise<ClinicSnapshotPayload | null> {
   }
 }
 
-export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<void> {
+// Keep writes from this page in request order, even when the older snapshot is larger.
+let snapshotTail: Promise<boolean> = Promise.resolve(true);
+let wipeEpoch = 0;
+let snapshotWiping = false;
+export async function idbWriteSnapshot(payload: ClinicSnapshotPayload, actor = deviceActor): Promise<boolean> {
+  if (snapshotWiping || actor === null || actor !== deviceActor) return false;
+  const epoch = wipeEpoch;
+  const run = () => epoch === wipeEpoch ? persistClinicSnapshot(payload, epoch, actor) : false;
+  snapshotTail = snapshotTail.then(run, run);
+  return snapshotTail;
+}
+
+async function persistClinicSnapshot(payload: ClinicSnapshotPayload, epoch: number, actor: typeof deviceActor): Promise<boolean> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const encSnapshot = await encryptLocalRecordAesGcm(payload, key);
-    if (payload.patients.length > LOCAL_CACHE_CAPS.patientsIndexed) {
-      console.warn(
-        `[idb] Local patient cache cap reached (${payload.patients.length} > ${LOCAL_CACHE_CAPS.patientsIndexed}); older patients remain searchable on server.`
-      );
+    // The batch size limits concurrent encryption, never patient coverage.
+    const encPatients: Array<{id:string} & EncryptedLocalEnvelope> = [];
+    for (let offset = 0; offset < payload.patients.length; offset += 64) {
+      if (epoch !== wipeEpoch) return false;
+      const batch = payload.patients.slice(offset, offset + 64);
+      encPatients.push(...await Promise.all(batch.map(async patient => ({
+        id: patient.id, ...await encryptLocalRecordAesGcm(patient, key),
+      }))));
     }
-    const slice = payload.patients.slice(0, LOCAL_CACHE_CAPS.patientsIndexed);
-    const encPatients = await Promise.all(
-      slice.map(async (p) => {
-        const enc = await encryptLocalRecordAesGcm(p, key);
-        return { id: p.id, ...enc };
-      })
-    );
-    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, slice);
+    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, payload.patients, actor);
+    if (epoch !== wipeEpoch) return false;
 
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction([SNAPSHOT_STORE, PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
-      tx.objectStore(SNAPSHOT_STORE).put(encSnapshot, SNAPSHOT_KEY);
-      const pStore = tx.objectStore(PATIENTS_STORE);
-      for (const encP of encPatients) {
-        pStore.put(encP);
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = () => resolve(false);
+      try {
+        tx.objectStore(SNAPSHOT_STORE).put(encSnapshot, deviceKey(SNAPSHOT_KEY, actor));
+        const patients = tx.objectStore(PATIENTS_STORE);
+        for (const row of encPatients) patients.put({...row, id: deviceKey(row.id, actor)});
+        const phones = tx.objectStore(PHONE_DIR_STORE);
+        for (const row of encPhoneBuckets) phones.put({...row, phoneKey: deviceKey(row.phoneKey, actor)});
+      } catch {
+        // A synchronous put failure does not automatically abort earlier queued writes.
+        try { tx.abort(); } catch { resolve(false); }
       }
-      const dirStore = tx.objectStore(PHONE_DIR_STORE);
-      for (const b of encPhoneBuckets) {
-        dirStore.put(b);
-      }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
     });
   } catch {
-    // ignore IndexedDB errors gracefully
+    return false;
   }
 }
 
@@ -562,7 +593,7 @@ export async function idbWriteSnapshot(payload: ClinicSnapshotPayload): Promise<
  * Incrementally caches patients fetched via cloud search, pagination, or dossier hydration
  * into the device's AES-256-GCM encrypted local IndexedDB store.
  */
-export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void> {
+export async function idbUpsertPatientsLocalCache(list: Patient[], actor = deviceActor): Promise<void> {
   if (!list.length) return;
   try {
     const db = await openClinicDb();
@@ -573,16 +604,16 @@ export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void
         return { id: p.id, ...enc };
       })
     );
-    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, list);
+    const encPhoneBuckets = await prepareEncryptedPhoneBuckets(db, key, list, actor);
     await new Promise<void>((resolve) => {
       const tx = db.transaction([PATIENTS_STORE, PHONE_DIR_STORE], 'readwrite');
       const pStore = tx.objectStore(PATIENTS_STORE);
       for (const encP of encPatients) {
-        pStore.put(encP);
+        pStore.put({...encP, id: deviceKey(encP.id, actor)});
       }
       const dirStore = tx.objectStore(PHONE_DIR_STORE);
       for (const b of encPhoneBuckets) {
-        dirStore.put(b);
+        dirStore.put({...b, phoneKey: deviceKey(b.phoneKey, actor)});
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
@@ -596,13 +627,13 @@ export async function idbUpsertPatientsLocalCache(list: Patient[]): Promise<void
  * Removes a patient record from the device's local IndexedDB cache when an optimistic
  * creation is rejected by the server (conflict / forbidden).
  */
-export async function idbRemovePatientLocalCache(patientId: string): Promise<void> {
+export async function idbRemovePatientLocalCache(patientId: string, actor = deviceActor): Promise<void> {
   if (!patientId) return;
   try {
     const db = await openClinicDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction([PATIENTS_STORE], 'readwrite');
-      tx.objectStore(PATIENTS_STORE).delete(patientId);
+      tx.objectStore(PATIENTS_STORE).delete(deviceKey(patientId, actor));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -614,7 +645,7 @@ export async function idbRemovePatientLocalCache(patientId: string): Promise<voi
 /**
  * Sub-millisecond O(1) Caller ID lookup from the encrypted local device IndexedDB `phone_directory`.
  */
-export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCallerEntry[]> {
+export async function idbLookupCallerByPhone(rawPhone: string, actor = deviceActor): Promise<LocalCallerEntry[]> {
   const normKey = normalizePhoneSuffixKey(rawPhone);
   if (normKey.length < 7) return [];
   try {
@@ -623,14 +654,15 @@ export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCal
     const hashedKey = await hashPhoneKeyForLocalIndex(normKey);
     const raw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
-      const req = tx.objectStore(PHONE_DIR_STORE).get(hashedKey);
+      const req = tx.objectStore(PHONE_DIR_STORE).get(deviceKey(hashedKey, actor));
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
     });
     if (raw) {
       const decrypted = await decryptLocalRecordAesGcm<LocalPhoneBucket>(raw, cryptoKey);
-      return decrypted?.entries ?? [];
+      return actor === deviceActor ? decrypted?.entries ?? [] : [];
     }
+    if (actor !== undefined || deviceActor !== undefined) return [];
     // Fallback for any pre-encryption legacy key
     const legacyRaw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(PHONE_DIR_STORE, 'readonly');
@@ -647,14 +679,14 @@ export async function idbLookupCallerByPhone(rawPhone: string): Promise<LocalCal
   }
 }
 
-export async function idbAppendCallLog(item: LocalCallLogItem): Promise<void> {
+export async function idbAppendCallLog(item: LocalCallLogItem, actor = deviceActor): Promise<void> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const enc = await encryptLocalRecordAesGcm(item, key);
     await new Promise<void>((resolve) => {
       const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
-      tx.objectStore(CALL_LOG_STORE).put({ id: item.id, timestamp: item.timestamp, ...enc });
+      tx.objectStore(CALL_LOG_STORE).put({ id: deviceKey(item.id, actor), timestamp: item.timestamp, ...enc });
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -663,19 +695,22 @@ export async function idbAppendCallLog(item: LocalCallLogItem): Promise<void> {
   }
 }
 
-export async function idbReadCallLogs(limit = 40): Promise<LocalCallLogItem[]> {
+export async function idbReadCallLogs(limit = 40, actor = deviceActor): Promise<LocalCallLogItem[]> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const rawItems = await new Promise<unknown[]>((resolve) => {
       const tx = db.transaction(CALL_LOG_STORE, 'readonly');
-      const req = tx.objectStore(CALL_LOG_STORE).getAll();
+      if (actor === null || actor !== deviceActor) return resolve([]);
+      const req = tx.objectStore(CALL_LOG_STORE).getAll(actor === undefined
+        ? IDBKeyRange.upperBound([], true) : IDBKeyRange.bound([actor], [actor, []]));
       req.onsuccess = () => resolve((req.result as unknown[]) ?? []);
       req.onerror = () => resolve([]);
     });
     const decrypted = await Promise.all(
       rawItems.map((r) => decryptLocalRecordAesGcm<LocalCallLogItem>(r, key))
     );
+    if (actor !== deviceActor) return [];
     return decrypted
       .filter((x): x is LocalCallLogItem => Boolean(x))
       .sort((a, b) => b.timestamp - a.timestamp)
@@ -685,12 +720,14 @@ export async function idbReadCallLogs(limit = 40): Promise<LocalCallLogItem[]> {
   }
 }
 
-export async function idbClearCallLogs(): Promise<void> {
+export async function idbClearCallLogs(actor = deviceActor): Promise<void> {
   try {
     const db = await openClinicDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction(CALL_LOG_STORE, 'readwrite');
-      tx.objectStore(CALL_LOG_STORE).clear();
+      if (actor === null || actor !== deviceActor) return resolve();
+      tx.objectStore(CALL_LOG_STORE).delete(actor === undefined
+        ? IDBKeyRange.upperBound([], true) : IDBKeyRange.bound([actor], [actor, []]));
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -766,25 +803,42 @@ export async function getLocalCacheStats(): Promise<LocalStorageStats> {
   }
 }
 
-export async function idbReadBackups(): Promise<ClinicBackup[] | null> {
+// A new login can reuse the same UID. Bind pending work to this session,
+// including the lease when present, while retaining device-only callers.
+function captureBackupSession(actor: typeof deviceActor): () => boolean {
+  const revision = deviceSessionRevision;
+  const grant = cacheGrant;
+  return () =>
+    actor !== null && actor === deviceActor && revision === deviceSessionRevision &&
+    grant === cacheGrant &&
+    (!grant || (grant.actorUid === actor && getClinicCacheScope() === grant.scope));
+}
+
+export async function idbReadBackups(actor = deviceActor): Promise<ClinicBackup[] | null> {
+  const current = captureBackupSession(actor);
   try {
+    if (!current()) return null;
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
+    if (!current()) return null;
     const raw = await new Promise<unknown>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
-      const req = tx.objectStore(SNAPSHOT_STORE).get(BACKUPS_KEY);
+      const req = tx.objectStore(SNAPSHOT_STORE).get(deviceKey(BACKUPS_KEY, actor));
       req.onsuccess = () => resolve(req.result ?? null);
       req.onerror = () => resolve(null);
     });
     if (!raw) return null;
-    return await decryptLocalRecordAesGcm<ClinicBackup[]>(raw, key);
+    const result = await decryptLocalRecordAesGcm<ClinicBackup[]>(raw, key);
+    return current() ? result : null;
   } catch {
     return null;
   }
 }
 
-export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
+export async function idbWriteBackups(backups: ClinicBackup[], actor = deviceActor): Promise<boolean> {
+  const current = captureBackupSession(actor);
   try {
+    if (!current()) return false;
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     if (backups.length > LOCAL_CACHE_CAPS.backupsStored) {
@@ -793,29 +847,101 @@ export async function idbWriteBackups(backups: ClinicBackup[]): Promise<void> {
       );
     }
     const enc = await encryptLocalRecordAesGcm(backups.slice(0, LOCAL_CACHE_CAPS.backupsStored), key);
-    await new Promise<void>((resolve) => {
+    if (!current()) return false;
+    return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
-      tx.objectStore(SNAPSHOT_STORE).put(enc, BACKUPS_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.objectStore(SNAPSHOT_STORE).put(enc, deviceKey(BACKUPS_KEY, actor));
+      tx.oncomplete = () => resolve(current());
+      tx.onabort = tx.onerror = () => resolve(false);
     });
   } catch {
-    // ignore
+    return false;
   }
 }
 
-export async function idbEnqueueOutbox(item: OutboxMutation): Promise<boolean> {
+// Active actor scope for outbox isolation (DB03/DB04/DB05).
+// undefined = legacy unscoped callers; null = signed-out; string = active actor UID.
+let activeOutboxOwnerUid: string | null | undefined = undefined;
+
+let outboxSessionEpoch = 0;
+
+export function setOutboxActiveOwnerUid(ownerUid: string | null | undefined): void {
+  const normalized = ownerUid === undefined ? undefined : ownerUid?.trim() || null;
+  if (normalized !== activeOutboxOwnerUid) outboxSessionEpoch++;
+  activeOutboxOwnerUid = normalized;
+}
+
+export function getOutboxActiveOwnerUid(): string | null | undefined {
+  return activeOutboxOwnerUid;
+}
+
+function queueEpochKey(owner?: string | null): string {
+  return `queueEpoch:${owner ?? '__global__'}`;
+}
+
+function nextQueueEpochToken(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export async function idbEnqueueOutbox(
+  item: OutboxMutation,
+  ownerUid?: string | null,
+  expectedScope?: string
+): Promise<boolean> {
+  if (expectedScope !== undefined) {
+    return enqueueVaultOutbox(item, ownerUid ?? null, expectedScope);
+  }
+  const activeGrant = activeUnlockedVaultGrant();
+  if (activeGrant) {
+    const resolved =
+      ownerUid !== undefined
+        ? ownerUid
+        : item.ownerUid !== undefined
+        ? item.ownerUid
+        : readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+    return enqueueVaultOutbox(item, resolved, activeGrant.scope);
+  }
   try {
+    if (activeOutboxOwnerUid === null) return false;
+    const session = outboxSessionEpoch;
+    // Reject stale cross-actor writes when an active actor scope is enforced (DB04)
+    if (
+      typeof activeOutboxOwnerUid === 'string' &&
+      item.ownerUid !== undefined &&
+      item.ownerUid !== null &&
+      item.ownerUid !== activeOutboxOwnerUid
+    ) {
+      console.warn('[idb] Blocked cross-actor outbox write:', item.id);
+      return false;
+    }
+    const resolvedOwner =
+      item.ownerUid !== undefined
+        ? item.ownerUid
+        : activeOutboxOwnerUid !== undefined
+        ? activeOutboxOwnerUid
+        : undefined;
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const enriched: OutboxMutation = {
       ...item,
+      ...(resolvedOwner !== undefined ? { ownerUid: resolvedOwner } : {}),
       idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
+    if (session !== outboxSessionEpoch) return false;
     return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
+      const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+      // Tracks enqueue + acknowledgement even when both queue snapshots are empty (MD-RC02-D17).
+      try {
+        tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), queueEpochKey(resolvedOwner));
+        tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
+      } catch {
+        tx.abort();
+        return resolve(false);
+      }
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => {
         console.warn('[idb] Failed to persist offline outbox item:', tx.error?.message || item.id);
@@ -833,7 +959,10 @@ export async function idbEnqueueOutbox(item: OutboxMutation): Promise<boolean> {
 }
 
 export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<number> {
-  if (!items.length) return 0;
+  if (!items.length || activeOutboxOwnerUid === null) return 0;
+  const session = outboxSessionEpoch;
+  const owner = activeOutboxOwnerUid;
+  if (owner && items.some(item => item.ownerUid != null && item.ownerUid !== owner)) return 0;
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -853,14 +982,19 @@ export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<nu
       );
       encryptedEntries.push(...encChunk);
     }
+    if (session !== outboxSessionEpoch) return 0;
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      const store = tx.objectStore(OUTBOX_STORE);
-      for (const entry of encryptedEntries) {
-        store.put(entry);
-      }
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Outbox batch enqueue failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('Outbox batch aborted'));
+      try {
+        const store = tx.objectStore(OUTBOX_STORE);
+        for (const entry of encryptedEntries) store.put(entry);
+      } catch (error) {
+        // A synchronous put failure must also roll back earlier queued requests.
+        tx.abort();
+        reject(error);
+      }
     });
     return encryptedEntries.length;
   } catch {
@@ -868,36 +1002,193 @@ export async function idbEnqueueOutboxBatch(items: OutboxMutation[]): Promise<nu
   }
 }
 
-export async function idbReadOutbox(): Promise<OutboxMutation[]> {
+async function readAllDecryptedOutboxWithEpoch(
+  strict = false,
+  ownerForEpoch?: string | null
+): Promise<{ items: OutboxMutation[]; epoch: string | null }> {
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
-    const rawItems = await new Promise<unknown[]>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readonly');
-      const req = tx.objectStore(OUTBOX_STORE).getAll();
-      req.onsuccess = () => resolve((req.result as unknown[]) ?? []);
-      req.onerror = () => resolve([]);
-    });
-    const decrypted = await Promise.all(
-      rawItems.map((r) => decryptLocalRecordAesGcm<OutboxMutation>(r, key))
+    const { rawItems, epoch } = await new Promise<{ rawItems: unknown[]; epoch: string | null }>(
+      (resolve, reject) => {
+        const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readonly');
+        const marker = tx.objectStore(SNAPSHOT_STORE).get(queueEpochKey(ownerForEpoch));
+        const req = tx.objectStore(OUTBOX_STORE).getAll();
+        tx.oncomplete = () =>
+          resolve({
+            rawItems: req.result,
+            epoch: typeof marker.result === 'string' ? marker.result : null,
+          });
+        tx.onabort = tx.onerror = () => reject(new Error('QUEUE_READ_FAILED'));
+      }
     );
-    return decrypted.filter((x): x is OutboxMutation => Boolean(x));
+    const decrypted = await Promise.all(
+      rawItems.map(async (raw) => {
+        const item = await decryptLocalRecordAesGcm<OutboxMutation>(raw, key);
+        if (strict && (!item?.id || !item.method || !isEncryptedLocalEnvelope(raw) ||
+            (raw as {id?: string}).id !== item.id)) throw new Error('QUEUE_READ_FAILED');
+        if (item && isEncryptedLocalEnvelope(raw)) item.queueVersion = raw.iv;
+        return item;
+      })
+    );
+    return { items: decrypted.filter((x): x is OutboxMutation => Boolean(x)), epoch };
   } catch {
-    return [];
+    if (strict) throw new Error('QUEUE_READ_FAILED');
+    return { items: [], epoch: null };
   }
 }
 
-export async function idbRemoveOutboxItem(id: string): Promise<void> {
+async function readAllDecryptedOutbox(strict = false): Promise<OutboxMutation[]> {
+  const { items } = await readAllDecryptedOutboxWithEpoch(strict, activeOutboxOwnerUid);
+  return items;
+}
+
+export async function idbReadOutbox(
+  strict = false,
+  ownerUidOverride?: string | null
+): Promise<OutboxMutation[]> {
+  const activeGrant = activeUnlockedVaultGrant();
+  if (activeGrant && ownerUidOverride === undefined) {
+    const { actor, records } = await readVaultOutboxWithGeneration(activeGrant);
+    return replayableOutbox(records, actor).map((record: Record<string, unknown>) => ({
+      ...record,
+      vaultScope: activeGrant.scope,
+    })) as unknown as OutboxMutation[];
+  }
+  const valid = await readAllDecryptedOutbox(strict);
+  const effectiveOwner =
+    ownerUidOverride !== undefined ? ownerUidOverride : activeOutboxOwnerUid;
+  if (effectiveOwner === null) {
+    // Signed-out scope never exposes any user's queued mutations (DB03)
+    return [];
+  }
+  if (typeof effectiveOwner === 'string') {
+    return valid.filter((item) => item.ownerUid === effectiveOwner);
+  }
+  return valid;
+}
+
+/**
+ * Returns unassigned/legacy queued mutations quarantined from normal actor sync
+ * so zero records are ever silently lost or auto-replayed under a wrong user.
+ */
+export async function idbReadQuarantinedOutbox(): Promise<OutboxMutation[]> {
+  const all = await readAllDecryptedOutbox(false);
+  return all.filter((item) => !item.ownerUid);
+}
+
+// A delayed acknowledgment, retry or block must not mutate a newer offline edit.
+async function changeQueuedVersion(
+  item: OutboxMutation, replacement?: EncryptedLocalEnvelope,
+  conflict?: EncryptedLocalEnvelope & {id: string}
+): Promise<boolean> {
+  if (!item.queueVersion) return false;
+  if (
+    typeof activeOutboxOwnerUid === 'string' &&
+    item.ownerUid !== undefined &&
+    item.ownerUid !== null &&
+    item.ownerUid !== activeOutboxOwnerUid
+  ) {
+    return false;
+  }
   try {
     const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+    return await new Promise<boolean>((resolve) => {
+      const stores = conflict
+        ? [OUTBOX_STORE, CONFLICTS_STORE, SNAPSHOT_STORE]
+        : [OUTBOX_STORE, SNAPSHOT_STORE];
+      const tx = db.transaction(stores, 'readwrite');
+      const store = tx.objectStore(OUTBOX_STORE);
+      let changed = false;
+      tx.oncomplete = () => resolve(changed);
+      tx.onabort = tx.onerror = () => resolve(false);
+      const request = store.get(item.id);
+      request.onsuccess = () => {
+        const row = request.result;
+        if (!isEncryptedLocalEnvelope(row) || row.iv !== item.queueVersion) return;
+        if (conflict) tx.objectStore(CONFLICTS_STORE).add(conflict);
+        if (replacement) store.put({id: item.id, ...replacement});
+        else store.delete(item.id);
+        tx.objectStore(SNAPSHOT_STORE).put(
+          nextQueueEpochToken(),
+          queueEpochKey(item.ownerUid ?? activeOutboxOwnerUid)
+        );
+        changed = true;
+      };
     });
   } catch {
-    // ignore
+    return false;
+  }
+}
+
+export async function moveOutboxToConflict(item: OutboxMutation, conflict: SyncConflictItem): Promise<boolean> {
+  try {
+    const encrypted = await encryptLocalRecordAesGcm(conflict, await getOrCreateDeviceCryptoKey());
+    return await changeQueuedVersion(item, undefined, {id: conflict.id, ...encrypted});
+  } catch {
+    return false;
+  }
+}
+
+export function acknowledgeOutboxItem(item: OutboxMutation): Promise<boolean> {
+  return changeQueuedVersion(item);
+}
+
+/**
+ * Removes an outbox entry safely (DB06):
+ * - When given an OutboxMutation snapshot, delegates to atomic changeQueuedVersion()
+ *   so a delayed ACK for an older edit CANNOT delete a newer edit of the same ID.
+ * - When given a bare string ID, checks activeOutboxOwnerUid inside the tx before deleting.
+ */
+export async function idbRemoveOutboxItem(target: string | OutboxMutation): Promise<boolean> {
+  if (typeof target !== 'string') {
+    if (target.vaultScope) {
+      return updateVaultOutboxCAS(target);
+    }
+    return changeQueuedVersion(target);
+  }
+  try {
+    const db = await openClinicDb();
+    if (activeOutboxOwnerUid !== undefined) {
+      const key = await getOrCreateDeviceCryptoKey(db);
+      const raw = await new Promise<unknown>((resolve) => {
+        const tx = db.transaction(OUTBOX_STORE, 'readonly');
+        const req = tx.objectStore(OUTBOX_STORE).get(target);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+      if (!raw) return false;
+      const decrypted = await decryptLocalRecordAesGcm<OutboxMutation>(raw, key);
+      if (activeOutboxOwnerUid === null) return false;
+      if (decrypted && decrypted.ownerUid !== activeOutboxOwnerUid) return false;
+      // Bare string delete when active actor is set must NOT delete unversioned conflicts blindly
+      return await new Promise<boolean>((resolve) => {
+        const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+        let changed = false;
+        const req = tx.objectStore(OUTBOX_STORE).get(target);
+        req.onsuccess = () => {
+          const row = req.result;
+          if (!isEncryptedLocalEnvelope(raw) || !isEncryptedLocalEnvelope(row) || row.iv !== raw.iv) return;
+          tx.objectStore(OUTBOX_STORE).delete(target);
+          tx.objectStore(SNAPSHOT_STORE).put(
+            nextQueueEpochToken(),
+            queueEpochKey(decrypted?.ownerUid ?? activeOutboxOwnerUid)
+          );
+          changed = true;
+        };
+        tx.oncomplete = () => resolve(changed);
+        tx.onabort = tx.onerror = () => resolve(false);
+      });
+    }
+    return await new Promise<boolean>((resolve) => {
+      const tx = db.transaction([OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+      tx.objectStore(OUTBOX_STORE).delete(target);
+      tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), queueEpochKey(undefined));
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = tx.onerror = () => resolve(false);
+    });
+  } catch {
+    return false;
   }
 }
 
@@ -982,19 +1273,7 @@ export async function idbUpdateOutboxItem(item: OutboxMutation): Promise<boolean
       idempotencyKey: item.idempotencyKey || `outbox-${item.id}-${item.createdAt}`,
     };
     const enc = await encryptLocalRecordAesGcm(enriched, key);
-    return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).put({ id: enriched.id, ...enc });
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => {
-        console.warn('[idb] Failed to update outbox item:', tx.error?.message || item.id);
-        resolve(false);
-      };
-      tx.onabort = () => {
-        console.warn('[idb] Outbox update aborted:', tx.error?.message || item.id);
-        resolve(false);
-      };
-    });
+    return await changeQueuedVersion(item, enc);
   } catch (err) {
     console.warn('[idb] idbUpdateOutboxItem error:', err instanceof Error ? err.message : String(err));
     return false;
@@ -1007,9 +1286,30 @@ export async function idbReadOutboxSnapshot(): Promise<{
   unassigned: number;
   generation: string | null;
 }> {
-  const items = await idbReadOutbox();
+  const activeGrant = activeUnlockedVaultGrant();
+  if (activeGrant) {
+    const { actor, records, generation } = await readVaultOutboxWithGeneration(activeGrant);
+    const legacyUnassigned = await readLegacyOutboxUnassignedCount(actor);
+    assertVaultGrantStillCurrent(activeGrant);
+    const status = outboxStatus(records, actor);
+    return {
+      pending: status.pending,
+      blocked: status.blocked,
+      unassigned: status.unassigned + legacyUnassigned,
+      generation,
+    };
+  }
+  const effectiveOwner = activeOutboxOwnerUid;
+  if (effectiveOwner === null) {
+    return { pending: 0, blocked: 0, unassigned: 0, generation: null };
+  }
+  const { items: all, epoch } = await readAllDecryptedOutboxWithEpoch(false, effectiveOwner);
+  const items =
+    typeof effectiveOwner === 'string'
+      ? all.filter((item) => item.ownerUid === effectiveOwner)
+      : all;
   const counts = summarizeOutboxItems(items);
-  return { ...counts, generation: computeOutboxGeneration(items) };
+  return { ...counts, generation: epoch ?? computeOutboxGeneration(items) };
 }
 
 export async function idbReadOutboxStatus(): Promise<{
@@ -1025,6 +1325,9 @@ export async function idbBlockOutboxItem(
   item: OutboxMutation,
   reason: 'forbidden' | 'delete_locked' | 'invalid'
 ): Promise<boolean> {
+  if (item.vaultScope) {
+    return updateVaultOutboxCAS(item, reason);
+  }
   try {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
@@ -1035,12 +1338,7 @@ export async function idbBlockOutboxItem(
       blockedAt: Date.now(),
     };
     const enc = await encryptLocalRecordAesGcm(blockedEntry, key);
-    return await new Promise<boolean>((resolve) => {
-      const tx = db.transaction(OUTBOX_STORE, 'readwrite');
-      tx.objectStore(OUTBOX_STORE).put({ id: blockedEntry.id, ...enc });
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-    });
+    return await changeQueuedVersion(item, enc);
   } catch {
     return false;
   }
@@ -1051,14 +1349,14 @@ export async function idbUpsertConflict(item: SyncConflictItem): Promise<void> {
     const db = await openClinicDb();
     const key = await getOrCreateDeviceCryptoKey(db);
     const enc = await encryptLocalRecordAesGcm(item, key);
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(CONFLICTS_STORE, 'readwrite');
-      tx.objectStore(CONFLICTS_STORE).put({ id: item.id, ...enc });
+      tx.objectStore(CONFLICTS_STORE).add({ id: item.id, ...enc });
       tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      tx.onabort = tx.onerror = () => reject(new Error('CONFLICT_STORE_FAILED'));
     });
   } catch {
-    // ignore
+    throw new Error('CONFLICT_STORE_FAILED');
   }
 }
 
@@ -1084,17 +1382,13 @@ export async function idbReadConflicts(): Promise<SyncConflictItem[]> {
 }
 
 export async function idbRemoveConflict(id: string): Promise<void> {
-  try {
-    const db = await openClinicDb();
-    await new Promise<void>((resolve) => {
-      const tx = db.transaction(CONFLICTS_STORE, 'readwrite');
-      tx.objectStore(CONFLICTS_STORE).delete(id);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    });
-  } catch {
-    // ignore
-  }
+  const db = await openClinicDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(CONFLICTS_STORE, 'readwrite');
+    tx.objectStore(CONFLICTS_STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(new Error('CONFLICT_REMOVE_FAILED'));
+  });
 }
 
 export async function idbReadPatientAttachmentsLocal(
@@ -1198,6 +1492,9 @@ export async function idbRemoteWipeAll(): Promise<{
   keyDestroyed: boolean;
   wipedAtIso: string;
 }> {
+  snapshotWiping = true;
+  wipeEpoch += 1;
+  await snapshotTail;
   cachedDeviceKey = null;
   const wipedStores: string[] = [];
 
@@ -1254,9 +1551,426 @@ export async function idbRemoteWipeAll(): Promise<{
     // ignore
   }
 
+  snapshotWiping = false;
   return {
     wipedStores,
     keyDestroyed: cachedDeviceKey === null,
     wipedAtIso: new Date().toISOString(),
   };
+}
+
+export async function assertNoPendingRecoveryWork(): Promise<void> {
+  const db = await openClinicDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([OUTBOX_STORE, CONFLICTS_STORE], 'readonly');
+    const queued = tx.objectStore(OUTBOX_STORE).count();
+    const conflicts = tx.objectStore(CONFLICTS_STORE).count();
+    tx.onabort = tx.onerror = () => reject(new Error('QUEUE_READ_FAILED'));
+    tx.oncomplete = () => {
+      if (queued.result || conflicts.result) reject(new Error('RESTORE_PENDING_EDITS'));
+      else resolve();
+    };
+  });
+}
+
+// =====================================================================
+// Scoped Vault & Cache-Lease API (restored from 8f06f6e for C2A/ClinicAccessBoundary)
+// Additive on top of minadental_idb_v3 without breaking DB01-DB10 or RC02/RC03.
+// =====================================================================
+type CacheGrant = { actorUid: string; scope: string; verifiedAt: number };
+type VaultGrant = { scope: string; key: CryptoKey; indexKey: CryptoKey };
+const VAULT_HEADER_KEY = '__vault_header_v1__';
+let cacheGrant: CacheGrant | null = null;
+let vaultGrant: VaultGrant | null = null;
+let registeredActorReader: (() => string | null) | null = null;
+
+export function registerClinicActorReader(reader: (() => string | null) | null): void {
+  registeredActorReader = reader;
+}
+
+function readCurrentVaultActor(): string | null {
+  if (registeredActorReader) return registeredActorReader();
+  return typeof activeOutboxOwnerUid === 'string' ? activeOutboxOwnerUid : null;
+}
+
+const VAULT_OUTBOX_STORE = 'encrypted_outbox_v1';
+const VAULT_OUTBOX_GEN_KEY = 'outbox_generation_v1';
+type VaultOutboxRow = { id: string; revision: string; encrypted: unknown };
+
+function openScopedVaultDb(scope: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(scope, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(SNAPSHOT_STORE)) {
+        db.createObjectStore(SNAPSHOT_STORE);
+      }
+      if (!db.objectStoreNames.contains(VAULT_OUTBOX_STORE)) {
+        db.createObjectStore(VAULT_OUTBOX_STORE, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('VAULT_OPEN_FAILED'));
+  });
+}
+
+function activeUnlockedVaultGrant(): VaultGrant | null {
+  const scope = getClinicCacheScope();
+  if (!scope || vaultGrant?.scope !== scope) return null;
+  return vaultGrant;
+}
+
+function requireUnlockedVaultGrant(scope: string): VaultGrant {
+  if (!scope || scope !== getClinicCacheScope() || vaultGrant?.scope !== scope) {
+    throw new Error('VAULT_LOCKED');
+  }
+  return vaultGrant;
+}
+
+function assertVaultGrantStillCurrent(grant: VaultGrant): void {
+  if (requireUnlockedVaultGrant(grant.scope) !== grant) {
+    throw new Error('VAULT_SESSION_CHANGED');
+  }
+}
+
+async function readLegacyOutboxUnassignedCount(actor: string): Promise<number> {
+  const db = await openClinicDb();
+  try {
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const tx = db.transaction(OUTBOX_STORE, 'readonly');
+      let settled = false;
+      const fail = (err: unknown, fallback: string) => {
+        if (settled) return;
+        settled = true;
+        reject(err instanceof Error || (typeof DOMException !== 'undefined' && err instanceof DOMException) ? err : new Error(fallback));
+      };
+      tx.onabort = () => fail(tx.error, 'LEGACY_OUTBOX_READ_ABORTED');
+      tx.onerror = () => fail(tx.error, 'LEGACY_OUTBOX_READ_FAILED');
+      let req: IDBRequest<unknown[]>;
+      try {
+        req = tx.objectStore(OUTBOX_STORE).getAll();
+      } catch (err) {
+        try {
+          tx.abort();
+        } catch {
+          // ignore abort failure after sync throw
+        }
+        fail(err, 'LEGACY_OUTBOX_READ_FAILED');
+        return;
+      }
+      req.onerror = () => fail(req.error, 'LEGACY_OUTBOX_READ_FAILED');
+      tx.oncomplete = () => {
+        if (settled) return;
+        if (!Array.isArray(req.result)) {
+          settled = true;
+          reject(new Error('LEGACY_OUTBOX_INVALID_RESULT'));
+          return;
+        }
+        settled = true;
+        resolve(req.result);
+      };
+    });
+    // Legacy plaintext/v3 records without confirmed matching ownerUid block fresh dossier claims
+    // without ever deleting or auto-replaying them. Malformed non-object rows map to {} so they
+    // are conservatively counted as unresolved legacy recovery records.
+    return legacyRecoveryCount(
+      rows.map((r) => (r && typeof r === 'object' ? r : {})),
+      actor
+    );
+  } finally {
+    db.close();
+  }
+}
+
+async function readVaultOutboxWithGeneration(grant: VaultGrant): Promise<{
+  actor: string;
+  records: Array<Record<string, unknown>>;
+  generation: string | null;
+}> {
+  const actor = readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+  if (!actor) throw new Error('OUTBOX_ACTOR_REQUIRED');
+  const db = await openScopedVaultDb(grant.scope);
+  try {
+    const { rows, generation } = await new Promise<{ rows: VaultOutboxRow[]; generation: string | null }>(
+      (resolve, reject) => {
+        const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readonly');
+        const rowsReq = tx.objectStore(VAULT_OUTBOX_STORE).getAll();
+        const genReq = tx.objectStore(SNAPSHOT_STORE).get(VAULT_OUTBOX_GEN_KEY);
+        tx.oncomplete = () =>
+          resolve({
+            rows: (rowsReq.result || []) as VaultOutboxRow[],
+            generation: typeof genReq.result === 'string' ? genReq.result : null,
+          });
+        tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_FAILED'));
+      }
+    );
+    const records = await Promise.all(rows.map((row) => decodeQueuedRow(grant, actor, row)));
+    assertVaultGrantStillCurrent(grant);
+    return { actor, records, generation };
+  } finally {
+    db.close();
+  }
+}
+
+async function enqueueVaultOutbox(
+  item: OutboxMutation,
+  ownerUid: string | null,
+  expectedScope: string
+): Promise<boolean> {
+  const grant = requireUnlockedVaultGrant(expectedScope);
+  const activeActor = readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+  if (!ownerUid || ownerUid !== activeActor) {
+    throw new Error('OUTBOX_ACTOR_CHANGED');
+  }
+  const db = await openScopedVaultDb(expectedScope);
+  try {
+    const id = await outboxToken(grant, item.id);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const prior = await new Promise<VaultOutboxRow | undefined>((resolve, reject) => {
+        const tx = db.transaction(VAULT_OUTBOX_STORE, 'readonly');
+        const req = tx.objectStore(VAULT_OUTBOX_STORE).get(id);
+        tx.oncomplete = () => resolve(req.result as VaultOutboxRow | undefined);
+        tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_FAILED'));
+      });
+      const decoded = prior ? await decodeQueuedRow(grant, ownerUid, prior) : undefined;
+      if (decoded?.blockedReason) throw new Error('OUTBOX_REVIEW_REQUIRED');
+      const next = (await encodeQueuedRow(grant, ownerUid, item, nextQueueEpochToken(), decoded)) as VaultOutboxRow;
+      const committed = await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+        const store = tx.objectStore(VAULT_OUTBOX_STORE);
+        let conflict = false;
+        tx.oncomplete = () => resolve(true);
+        tx.onabort = () =>
+          conflict ? resolve(false) : reject(tx.error ?? new Error('VAULT_OUTBOX_WRITE_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_WRITE_FAILED'));
+        const req = store.get(next.id);
+        req.onsuccess = () => {
+          try {
+            assertVaultGrantStillCurrent(grant);
+          } catch {
+            tx.abort();
+            return;
+          }
+          const curRev = (req.result as VaultOutboxRow | undefined)?.revision ?? null;
+          const priorRev = prior?.revision ?? null;
+          if (curRev !== priorRev) {
+            conflict = true;
+            tx.abort();
+            return;
+          }
+          store.put(next);
+          tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), VAULT_OUTBOX_GEN_KEY);
+        };
+      });
+      if (committed) return true;
+    }
+    throw new Error('OUTBOX_CONFLICT');
+  } finally {
+    db.close();
+  }
+}
+
+async function updateVaultOutboxCAS(
+  item: OutboxMutation,
+  blockedReason?: 'forbidden' | 'delete_locked' | 'invalid'
+): Promise<boolean> {
+  if (!item.vaultScope || !item.revision || !item.ownerUid) return false;
+  const grant = requireUnlockedVaultGrant(item.vaultScope);
+  const activeActor = readCurrentVaultActor() ?? cacheGrant?.actorUid ?? null;
+  if (item.ownerUid !== activeActor) return false;
+  const db = await openScopedVaultDb(grant.scope);
+  try {
+    const id = await outboxToken(grant, item.id);
+    const prior = await new Promise<VaultOutboxRow | undefined>((resolve, reject) => {
+      const tx = db.transaction(VAULT_OUTBOX_STORE, 'readonly');
+      const req = tx.objectStore(VAULT_OUTBOX_STORE).get(id);
+      tx.oncomplete = () => resolve(req.result as VaultOutboxRow | undefined);
+      tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_ABORTED'));
+      tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_READ_FAILED'));
+    });
+    if (!prior || prior.revision !== item.revision) return false;
+    const decoded = await decodeQueuedRow(grant, item.ownerUid, prior);
+    if (decoded.logicalId !== item.id) return false;
+
+    if (blockedReason) {
+      const next = (await encodeExistingQueuedRow(grant, id, {
+        ...decoded,
+        revision: nextQueueEpochToken(),
+        blockedReason,
+      })) as VaultOutboxRow;
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+        const store = tx.objectStore(VAULT_OUTBOX_STORE);
+        let updated = false;
+        const req = store.get(id);
+        req.onsuccess = () => {
+          const curRev = (req.result as VaultOutboxRow | undefined)?.revision ?? null;
+          if (curRev !== item.revision) return;
+          try {
+            assertVaultGrantStillCurrent(grant);
+          } catch {
+            tx.abort();
+            return;
+          }
+          store.put(next);
+          tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), VAULT_OUTBOX_GEN_KEY);
+          updated = true;
+        };
+        tx.oncomplete = () => resolve(updated);
+        tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_BLOCK_ABORTED'));
+        tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_BLOCK_FAILED'));
+      });
+    }
+
+    assertVaultGrantStillCurrent(grant);
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction([VAULT_OUTBOX_STORE, SNAPSHOT_STORE], 'readwrite');
+      const store = tx.objectStore(VAULT_OUTBOX_STORE);
+      let removed = false;
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const curRev = (req.result as VaultOutboxRow | undefined)?.revision ?? null;
+        if (curRev !== item.revision) return;
+        try {
+          assertVaultGrantStillCurrent(grant);
+        } catch {
+          tx.abort();
+          return;
+        }
+        store.delete(id);
+        tx.objectStore(SNAPSHOT_STORE).put(nextQueueEpochToken(), VAULT_OUTBOX_GEN_KEY);
+        removed = true;
+      };
+      tx.oncomplete = () => resolve(removed);
+      tx.onabort = () => reject(tx.error ?? new Error('VAULT_OUTBOX_ACK_ABORTED'));
+      tx.onerror = () => reject(tx.error ?? new Error('VAULT_OUTBOX_ACK_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+function readVaultKv(db: IDBDatabase, key: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SNAPSHOT_STORE, 'readonly');
+    const req = tx.objectStore(SNAPSHOT_STORE).get(key);
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error ?? new Error('VAULT_READ_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('VAULT_READ_FAILED'));
+  });
+}
+
+function writeVaultKv(db: IDBDatabase, key: string, value: unknown, createOnly = false): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(SNAPSHOT_STORE, 'readwrite');
+    const store = tx.objectStore(SNAPSHOT_STORE);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('VAULT_WRITE_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('VAULT_WRITE_FAILED'));
+    if (createOnly) store.add(value, key);
+    else store.put(value, key);
+  });
+}
+
+export function activateClinicCacheScope(actorUid: string, scope: string): void {
+  const active = readCurrentVaultActor();
+  if ((active !== null && active !== actorUid) || !scope.startsWith('minadental_cache_v4:')) {
+    throw new Error('CACHE_SCOPE_DENIED');
+  }
+  vaultGrant = null;
+  cacheGrant = { actorUid, scope, verifiedAt: Date.now() };
+  setDeviceCacheActor(actorUid);
+  setOutboxActiveOwnerUid(actorUid);
+}
+
+export function clearClinicCacheScope(expected?: string): void {
+  if (!expected || cacheGrant?.scope === expected) {
+    if (cacheGrant && deviceActor === cacheGrant.actorUid) setDeviceCacheActor(null);
+    if (cacheGrant && activeOutboxOwnerUid === cacheGrant.actorUid) setOutboxActiveOwnerUid(null);
+    cacheGrant = null;
+    vaultGrant = null;
+  }
+}
+
+export function getClinicCacheScope(): string | null {
+  if (!cacheGrant || !isLeaseFresh(cacheGrant.verifiedAt, Date.now())) {
+    clearClinicCacheScope();
+    return null;
+  }
+  const active = readCurrentVaultActor() ?? cacheGrant.actorUid;
+  const scope = cacheScopeForActor(cacheGrant, active);
+  if (!scope) clearClinicCacheScope();
+  return scope;
+}
+
+export function renewClinicCacheScope(actorUid: string, scope: string): boolean {
+  const current = cacheGrant;
+  const active = readCurrentVaultActor() ?? actorUid;
+  if (!current || active !== actorUid || !canRenewLease(current, actorUid, scope, Date.now())) {
+    return false;
+  }
+  current.verifiedAt = Date.now();
+  return true;
+}
+
+export function captureClinicVaultGuard(scope: string): () => boolean {
+  const capturedCache = cacheGrant;
+  const capturedVault = vaultGrant;
+  if (!scope || scope !== getClinicCacheScope() || capturedVault?.scope !== scope) {
+    throw new Error('VAULT_LOCKED');
+  }
+  return () =>
+    getClinicCacheScope() === scope &&
+    cacheGrant === capturedCache &&
+    vaultGrant === capturedVault;
+}
+
+export function isClinicVaultUnlocked(scope: string): boolean {
+  return Boolean(vaultGrant?.scope === scope && getClinicCacheScope() === scope);
+}
+
+export async function hasClinicVaultHeader(scope: string): Promise<boolean> {
+  const db = await openScopedVaultDb(scope);
+  try {
+    return (await readVaultKv(db, VAULT_HEADER_KEY)) !== undefined;
+  } finally {
+    db.close();
+  }
+}
+
+export async function unlockClinicVault(
+  scope: string,
+  passphrase: string,
+  create: boolean
+): Promise<void> {
+  const initialGrant = cacheGrant;
+  if (!initialGrant || getClinicCacheScope() !== scope) {
+    throw new Error('CACHE_SCOPE_CHANGED');
+  }
+  const db = await openScopedVaultDb(scope);
+  try {
+    let header = await readVaultKv(db, VAULT_HEADER_KEY);
+    let key: CryptoKey;
+    if (header === undefined) {
+      if (!create) throw new Error('VAULT_SETUP_REQUIRED');
+      const created = await createVaultHeader(passphrase, scope);
+      if (scope !== getClinicCacheScope() || cacheGrant !== initialGrant) {
+        throw new Error('CACHE_SCOPE_CHANGED');
+      }
+      await writeVaultKv(db, VAULT_HEADER_KEY, created.header, true);
+      header = created.header;
+      key = created.key;
+    } else {
+      key = await unlockVaultHeader(passphrase, scope, header);
+    }
+    const indexKey = await deriveVaultIndexKey(passphrase, (header as { salt: Uint8Array }).salt);
+    if (scope !== getClinicCacheScope() || cacheGrant !== initialGrant) {
+      throw new Error('CACHE_SCOPE_CHANGED');
+    }
+    vaultGrant = { scope, key, indexKey };
+  } finally {
+    db.close();
+  }
 }

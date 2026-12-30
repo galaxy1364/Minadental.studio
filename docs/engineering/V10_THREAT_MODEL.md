@@ -1,0 +1,18 @@
+# V10 Threat Model (STRIDE & Privacy — `MD-V10-004`)
+
+**مرجع:** `MASTER_ENGINEERING_DIRECTIVE_V10.md` · **کامیت پایه:** `fb1495b` · **محیط:** ایزوله (بدون دستکاری داده زنده)
+
+| Threat ID | Asset | Attack Surface | STRIDE | Impact | Likelihood | Mitigation (Real Control) | Verification | Residual Risk | Owner |
+|---|---|---|---|---|---|---|---|---|---|
+| `MD-V10-AUTH-THR-0001` | Session tokens | Cookie / Bearer API | Spoofing | High | Medium | HMAC-SHA256 `mdstaff.*` + `timingSafeEqual` + `alg:none` block + `kid` rotation (`src/lib/staffSession.ts`) | `MD-V10-INV-003-A/B` (`AUTOMATED_PASS`) | Low (production `STAFF_SESSION_SECRET` pending: `BUG-P1-004`) | Codex / Infra |
+| `MD-V10-AUTH-THR-0002` | Revoked sessions | Logout / deactivation | Spoofing | High | Low | `jti` revocation + `revokedStaffBeforeMs` cutoff + DB-hydrated revocations | `MD-V10-INV-003-B` (`AUTOMATED_PASS`) | Low | Codex |
+| `MD-V10-WEB-THR-0003` | Cookie-auth mutations | `/api/*` POST/PUT/DELETE | Tampering (CSRF) | High | Medium | `csrfOriginGuardMiddleware` (`CSRF_ORIGIN_MISSING` / `MISMATCH` / `INVALID`) | `MD-V10-INV-018-A` (`AUTOMATED_PASS`) | Low | Codex |
+| `MD-V10-API-THR-0004` | Request JSON | `/api/*` body parsing | Tampering / PrivEsc | High | Low | `hasPrototypePollutionKey` recursive check + `express@4.22.3` | `MD-V10-INV-018-B` (`AUTOMATED_PASS`) | Low | Codex |
+| `MD-V10-DATA-THR-0005` | Patient records | Identical-name queries | Info Disclosure / Tampering | Critical | Medium | Strict immutable `patientId` partitioning + PG RLS (`27/27` on Supabase PG17) | `v8-clinical-integrity.test.ts` + Supabase CSV (`AUTOMATED_PASS`) | Low | Antigravity / Codex |
+| `MD-V10-FIN-THR-0006` | Ledger & installments | Offline retry / concurrency | Tampering / Double-spend | Critical | Medium | Ack-gated outbox (`ack.ok === true`), idempotency keys, integer ledger (`BUG-P1-007` bigint upgrade open) | `v6-bug-v5-004-replay-audit.ts` + `v9-financial-invariants.test.ts` (`AUTOMATED_PASS`) | Medium (`BUG-P1-007`) | Codex |
+| `MD-V10-SEC-THR-0007` | DB credentials | Chat exposure | Info Disclosure | Critical | High | `V10-SEC-ROTATE` password reset required by owner; `0` secrets in repo | `MD-V10-INV-015-A` (`AUTOMATED_PASS`) | **High until rotated** | Owner |
+| `MD-V10-DEP-THR-0008` | Production packages | Supply chain / CVEs | Tampering / DoS / RCE | Critical | Medium | Upgraded `vite@8.4.6`, `express@4.22.3`, `firebase@13.5.1` (`0 critical, 0 high`). 8 build-tool moderates remain (`drizzle-kit`, `vite-plugin-pwa`). | `npm audit --omit=dev` + `V10_SBOM.json` | Medium (build-only moderates) | Codex / Infra |
+| `MD-V10-AUDIT-THR-0009` | Audit logs | Insider alteration | Repudiation | High | Low | `audit_hash_chain` + PG triggers (`21` active on Supabase PG17) | `V10_SECURITY_AND_DR_EVIDENCE.md` restore drill (`1|3|71|23`) | Low | Codex |
+| `MD-V10-DR-THR-0010` | Clinic DB | Data loss / corruption | DoS / Destruction | Critical | Medium | Local PG16 `pg_dump` restore drill verified (`RTO=3.13s`); offsite immutable backup & PITR not yet verified | `V10_SECURITY_AND_DR_EVIDENCE.md` (`LOCAL_PASS`, offsite `NOT_RUN`) | High (offsite/PITR) | Infra |
+| `MD-V10-MOB-THR-0011` | Native iOS/Android | Shared/lost device | Info Disclosure | High | Medium | Keychain/Keystore & physical device verification pending | `NOT_RUN` (no physical lab run recorded) | High | Owner / QA |
+| `MD-V10-PRIV-THR-0012` | Browser cache / PWA | Shared clinic workstation | Info Disclosure | High | Low | `Cache-Control: no-store` on API + `CSP`/`CORP`/`HSTS` headers | `MD-V10-INV-020-A` (`AUTOMATED_PASS`) | Low | Antigravity |

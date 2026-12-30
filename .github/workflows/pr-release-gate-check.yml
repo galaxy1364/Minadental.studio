@@ -1,0 +1,26 @@
+name: PR Release Gate Validation (read-only, no release)
+on:
+  pull_request:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  release-gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify lockfile & install deterministically
+        run: |
+          set -euo pipefail
+          PRE_LOCK_SHA="$(node scripts/phase0/check-lockfile-integrity.mjs | awk -F= '/^lockfile_sha256=/{print $2}')"
+          test -n "${PRE_LOCK_SHA}"
+          npm ci --no-audit --no-fund
+          node scripts/phase0/check-lockfile-integrity.mjs --expected-sha256 "${PRE_LOCK_SHA}"
+      - name: Execute release workflow gate & negative control tests
+        run: node scripts/phase0/test-release-workflow-gates.mjs
