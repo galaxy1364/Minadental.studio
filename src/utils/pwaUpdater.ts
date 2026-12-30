@@ -1,3 +1,4 @@
+import { isReplaceableAppCache } from '../lib/appCachePolicy.mjs';
 import { useCallback, useEffect, useState } from 'react';
 import { secureRandomToken } from './secureId';
 import { getCurrentIranTehranTimeHHMM } from './iranValidation';
@@ -133,6 +134,7 @@ export async function forceSyncPhoneUpdate(
   targetCode?: number,
   targetBuildTime?: string
 ): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   try {
     if (typeof window !== 'undefined') {
       sessionStorage.setItem(
@@ -164,10 +166,10 @@ export async function forceSyncPhoneUpdate(
       }
     }
 
-    // 2. Clear all browser CacheStorage caches (never touches IndexedDB or localStorage user data)
+    // 2. Preserve encrypted daily archives and unrelated caches by default.
     if (typeof window !== 'undefined' && 'caches' in window) {
       const cacheNames = await caches.keys();
-      await Promise.all(cacheNames.map((name) => caches.delete(name)));
+      await Promise.all(cacheNames.filter(isReplaceableAppCache).map((name) => caches.delete(name)));
     }
 
     // 3. Revalidate HTML entry in browser HTTP disk cache before reloading

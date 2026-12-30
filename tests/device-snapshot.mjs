@@ -1,3 +1,4 @@
+import './app-cache-policy.mjs';
 import { stripTypeScriptTypes } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
