@@ -696,7 +696,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [stMonthlySalary, setStMonthlySalary] = useState(0);
   const [stPerms, setStPerms] = useState<StaffPermission[]>([]);
 
-  // Backup Label & Optional Drive AES-256 Encryption Passphrase
+  // Backup Label & Required Drive AES-256 Encryption Passphrase
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
   const [driveEncPassphrase, setDriveEncPassphrase] = useState('');
   const [driveRestorePrompt, setDriveRestorePrompt] = useState<{ fileId: string; fileName: string } | null>(null);
@@ -2212,7 +2212,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
             <label className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/70 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-100">
               <span className="leading-relaxed">
-                پشتیبان‌گیری خودکار با ثبت هر تغییر (لوکال، ابری و گوگل درایو)
+                پشتیبان‌گیری محلی و ابری پس از تغییر و ارسال به درایو پس از فعال‌سازی رمز در این نشست
               </span>
               <input
                 type="checkbox"
@@ -2312,30 +2312,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   {serverAutoBackupBusy ? 'در حال ثبت پشتیبان سرور...' : 'پشتیبان ۲۴ ساعته سرور'}
                 </button>
               )}
-              {driveConnected && (
+              {driveConnected && isAdminUser && (
                 <div className="flex flex-wrap items-center gap-2">
+                  <p className="w-full text-xs">رمز را جداگانه نگه دارید. برای ارسال خودکار تغییرات به درایو، در هر نشست یک پشتیبان رمزدار بسازید. آرشیو روزانهٔ سرور مستقل است.</p>
                   <input
                     type="password"
                     autoComplete="new-password"
                     value={driveEncPassphrase}
                     onChange={(e) => setDriveEncPassphrase(e.target.value)}
-                    placeholder="رمز رمزنگاری درایو (اختیاری، حداقل ۸ کاراکتر)"
+                    placeholder="رمز پشتیبان درایو (الزامی، حداقل ۸ کاراکتر)"
                     aria-label="رمز رمزنگاری پشتیبان گوگل درایو"
                     className="min-h-[44px] flex-1 min-w-[200px] px-3 py-2 rounded-2xl bg-sky-50/70 dark:bg-slate-800 border border-sky-200 dark:border-sky-800 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-500"
                   />
                   <button
                     type="button"
-                    disabled={driveBusy}
+                    disabled={driveBusy || driveEncPassphrase.length < 8}
                     onClick={async () => {
                       try {
                         triggerHaptic('medium');
                         await backupToGoogleDrive(backupLabel, driveEncPassphrase || undefined);
                         triggerHaptic('success');
-                        setFeedback(
-                          driveEncPassphrase.length >= 8
-                            ? 'پشتیبان رمزنگاری‌شده (AES-256) در پوشه MinaDental_Backups گوگل درایو ذخیره شد.'
-                            : 'در پوشه MinaDental_Backups گوگل درایو ذخیره شد.'
-                        );
+                        setFeedback('پشتیبان رمزگذاری شد و محتوای فایل پس از دریافت از درایو تأیید شد.');
                         setDriveEncPassphrase('');
                       } catch (err) {
                         const code = err instanceof Error ? err.message : '';
@@ -3561,7 +3558,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             </label>
 
             <label className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 pt-1">
-              <span>پشتیبان‌گیری خودکار با ثبت هر تغییر (لوکال، ابری و گوگل درایو)</span>
+              <span>پشتیبان‌گیری محلی و ابری پس از تغییر و ارسال به درایو پس از فعال‌سازی رمز در این نشست</span>
               <input
                 type="checkbox"
                 checked={reminderPrefs.autoBackupOnChange !== false}

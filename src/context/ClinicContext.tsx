@@ -125,7 +125,7 @@ import {
   decryptBackupPayloadFromCloud,
   deleteGoogleDriveBackup,
   downloadGoogleDriveBackup,
-  encryptBackupPayloadForCloud,
+  createDriveEncryptor,
   GoogleDriveBackupFile,
   isEncryptedCloudBackupEnvelope,
   listGoogleDriveBackups,
@@ -6580,6 +6580,26 @@ export const ClinicProvider: React.FC<{
     }
   }, []);
 
+  // Only retain a non-exportable encryption key for this signed-in admin session.
+  const driveEncrypt = useRef<null | ((raw: string) => Promise<string>)>(null);
+  const driveEpoch = useRef(0);
+  useEffect(() => () => {
+    driveEpoch.current++;
+    driveEncrypt.current = null;
+  }, [firebaseUser?.uid, activeStaff.id, isAdminUser, driveConnected]);
+
+  const uploadChangedSnapshot = useCallback(async (token: string, fileName: string) => {
+    const encrypt = driveEncrypt.current;
+    if (!encrypt || !isAdminUser) throw new Error('DRIVE_LOCKED');
+    const { payloadJson, source } = await fetchFullExportJsonWithFallback();
+    if (source !== 'server_full' || !hasRestoreCollections(JSON.parse(payloadJson))) throw new Error('INCOMPLETE_EXPORT');
+    const ciphertext = await encrypt(payloadJson);
+    if (driveEncrypt.current !== encrypt || getDriveAccessToken() !== token) throw new Error('DRIVE_LOCKED');
+    const file = await uploadBackupToGoogleDrive(token, fileName, ciphertext);
+    if (await downloadGoogleDriveBackup(token, file.id) !== ciphertext) throw new Error('DRIVE_VERIFY');
+    return file;
+  }, [fetchFullExportJsonWithFallback, isAdminUser]);
+
   const backupToGoogleDrive = useCallback(
     async (label = 'پشتیبان گوگل درایو مینادنتال', passphrase?: string): Promise<ClinicBackup | null> => {
       const token = getDriveAccessToken();
@@ -6588,7 +6608,9 @@ export const ClinicProvider: React.FC<{
         throw new Error('DRIVE_AUTH_REQUIRED');
       }
       const cleanPass = String(passphrase || '');
-      if (cleanPass.length > 0 && cleanPass.length < 8) {
+      if (!isAdminUser) throw new Error('ADMIN_REQUIRED');
+      const epoch = driveEpoch.current;
+      if (cleanPass.length < 8) {
         throw new Error('BACKUP_PASSPHRASE_TOO_SHORT');
       }
       setDriveBusy(true);
@@ -6597,25 +6619,26 @@ export const ClinicProvider: React.FC<{
         if (source !== 'server_full' || !hasRestoreCollections(JSON.parse(payloadJson))) {
           throw new Error('INCOMPLETE_EXPORT');
         }
-        const isEncrypted = cleanPass.length >= 8;
-        const uploadJson = isEncrypted
-          ? await encryptBackupPayloadForCloud(payloadJson, cleanPass)
-          : payloadJson;
-        const fileName = isEncrypted
-          ? `MinaDental-Backup-ENC-${getTodayJalaliKey()}-${Date.now()}.json`
-          : `MinaDental-Backup-${getTodayJalaliKey()}-${Date.now()}.json`;
+        const encrypt = await createDriveEncryptor(cleanPass);
+        const uploadJson = await encrypt(payloadJson);
+        if (epoch !== driveEpoch.current || getDriveAccessToken() !== token) throw new Error('DRIVE_LOCKED');
+        const fileName = `MinaDental-Backup-ENC-${getTodayJalaliKey()}-${Date.now()}.json`;
         const driveFile = await uploadBackupToGoogleDrive(token, fileName, uploadJson);
+        if (await downloadGoogleDriveBackup(token, driveFile.id) !== uploadJson) throw new Error('DRIVE_VERIFY');
+        if (epoch !== driveEpoch.current) throw new Error('DRIVE_LOCKED');
+        driveEncrypt.current = encrypt;
+        driveAutoPendingRef.current = false;
         const timeStr = getCurrentIranTehranTimeHHMM();
         const backup: ClinicBackup = {
           id: genId('bkp'),
-          label: isEncrypted ? `${label} (گوگل درایو · رمزنگاری‌شده AES-256)` : `${label} (گوگل درایو)`,
+          label: `${label} (گوگل درایو · رمزنگاری‌شده AES-256)`,
           jalaliDateKey: getTodayJalaliKey(),
           jalaliTime: timeStr,
           createdBy: activeStaff.name,
           summary:
             summaryOverride
-              ? `${summaryOverride} · گوگل درایو${isEncrypted ? ' · رمزنگاری‌شده' : ''}`
-              : `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · گوگل درایو${isEncrypted ? ' · رمزنگاری‌شده' : ''}`,
+              ? `${summaryOverride} · گوگل درایو · رمزنگاری‌شده`
+              : `${totalCloudPatients ?? patients.length} بیمار · ${treatments.length} درمان · گوگل درایو · رمزنگاری‌شده`,
           driveFileId: driveFile.id,
           payloadJson: uploadJson,
         };
@@ -6632,7 +6655,7 @@ export const ClinicProvider: React.FC<{
         setDriveBusy(false);
       }
     },
-    [fetchFullExportJsonWithFallback, activeStaff.name, totalCloudPatients, patients.length, treatments.length, firebaseUser]
+    [isAdminUser, fetchFullExportJsonWithFallback, activeStaff.name, totalCloudPatients, patients.length, treatments.length, firebaseUser]
   );
 
   // Restore locally + SQL (with automatic pre-restore checkpoint!) + Firestore batch sync
@@ -8602,10 +8625,9 @@ export const ClinicProvider: React.FC<{
           drive: { ...prev.drive, connected: true, syncing: true, error: undefined },
         }));
         try {
-          const { payloadJson: latestJson } = await fetchFullExportJsonWithFallback();
           const latestHash = computeFastChecksum(exportClinicJson());
-          const fileName = `MinaDental-AutoBackup-${getTodayJalaliKey()}-${Date.now()}.json`;
-          const uploaded = await uploadBackupToGoogleDrive(token, fileName, latestJson);
+          const fileName = `MinaDental-AutoBackup-ENC-${getTodayJalaliKey()}-${Date.now()}.json`;
+          const uploaded = await uploadChangedSnapshot(token, fileName);
           lastDriveAutoHashRef.current = latestHash;
           driveAutoPendingRef.current = false;
           setAutoBackupStatus((prev) => ({
@@ -8633,7 +8655,7 @@ export const ClinicProvider: React.FC<{
               connected: !authExpired,
               syncing: false,
               pending: true,
-              error: authExpired
+              error: msg === 'DRIVE_LOCKED' ? 'برای ارسال تغییرات، یک پشتیبان رمزدار در این نشست بسازید.' : authExpired
                 ? 'دسترسی گوگل درایو منقضی شده — برای همگام‌سازی خودکار دوباره متصل شوید.'
                 : 'ارسال خودکار به گوگل درایو ناموفق بود؛ در اتصال بعدی تکرار می‌شود.',
             },
@@ -8669,7 +8691,7 @@ export const ClinicProvider: React.FC<{
     messages,
     customReminders,
     exportClinicJson,
-    fetchFullExportJsonWithFallback,
+    uploadChangedSnapshot,
     activeStaff.name,
     totalCloudPatients,
     firebaseUser,
@@ -8692,9 +8714,8 @@ export const ClinicProvider: React.FC<{
         drive: { ...prev.drive, connected: true, syncing: true, error: undefined },
       }));
       const localHashAtStart = computeFastChecksum(exportClinicJson());
-      const fileName = `MinaDental-AutoBackup-${getTodayJalaliKey()}-${Date.now()}.json`;
-      void fetchFullExportJsonWithFallback()
-        .then(({ payloadJson: latestJson }) => uploadBackupToGoogleDrive(token, fileName, latestJson))
+      const fileName = `MinaDental-AutoBackup-ENC-${getTodayJalaliKey()}-${Date.now()}.json`;
+      void uploadChangedSnapshot(token, fileName)
         .then((uploaded) => {
           lastDriveAutoHashRef.current = localHashAtStart;
           driveAutoPendingRef.current = false;
@@ -8722,7 +8743,7 @@ export const ClinicProvider: React.FC<{
               connected: !authExpired,
               syncing: false,
               pending: true,
-              error: authExpired
+              error: msg === 'DRIVE_LOCKED' ? 'برای ارسال تغییرات، یک پشتیبان رمزدار در این نشست بسازید.' : authExpired
                 ? 'دسترسی گوگل درایو منقضی شده — برای همگام‌سازی خودکار دوباره متصل شوید.'
                 : 'ارسال خودکار به گوگل درایو ناموفق بود؛ دوباره تلاش خواهد شد.',
             },
@@ -8744,7 +8765,7 @@ export const ClinicProvider: React.FC<{
     return () => {
       window.removeEventListener('online', flushPendingDriveAndCloud);
     };
-  }, [driveConnected, firebaseUser, reminderPrefs.autoBackupOnChange, exportClinicJson, fetchFullExportJsonWithFallback, refreshAutoBackupStatus]);
+  }, [driveConnected, firebaseUser, reminderPrefs.autoBackupOnChange, exportClinicJson, uploadChangedSnapshot, refreshAutoBackupStatus]);
 
   // Daily off-device archives are produced by Supabase, even with the PWA closed.
   // Catch up the last week on foreground/resume. Keep these separate from
@@ -8811,7 +8832,7 @@ export const ClinicProvider: React.FC<{
         if (!stopped) setAutoBackupStatus(prev => ({
           ...prev,
           local: {...prev.local, ok: localOk, ...(localOk ? {lastAtIso:new Date().toISOString()} : {})},
-          drive: {...prev.drive, pending: !driveOk, ...(driveOk ? {lastAtIso:new Date().toISOString(),error:undefined} : {})},
+          drive: {...prev.drive, pending: !driveOk || driveAutoPendingRef.current, ...(driveOk && !driveAutoPendingRef.current ? {lastAtIso:new Date().toISOString(),error:undefined} : {})},
         }));
       } catch {
         if (!stopped) setAutoBackupStatus(prev => ({...prev, drive:{...prev.drive, pending:true, error:'بررسی نسخه روزانه ناموفق بود'}}));
