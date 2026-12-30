@@ -2,7 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { getFirebaseIdToken, getStaffPasswordSessionUser } from '../firebase';
 
 const levels = {ok: 'عادی', watch: 'هشدار ظرفیت', critical: 'ظرفیت بحرانی', unknown: 'نامشخص'};
+const repoLabels = {
+  ok: 'اتصال به GitHub برقرار است',
+  watch: 'حداقل ۴۵ روز از آخرین ارسال کد گذشته است. زمان‌بندی‌های GitHub را بررسی کنید.',
+  critical: 'حداقل ۵۵ روز از آخرین ارسال کد گذشته است. وضعیت GitHub Actions را بررسی کنید.',
+  disabled: 'مخزن بایگانی یا غیرفعال شده است.',
+  unavailable: 'گزارش تازهٔ GitHub در دسترس نیست.',
+};
 type Sample = {
+  repo?: keyof typeof repoLabels;
   sampled_at: string;
   db_bytes: number;
   file_bytes: number;
@@ -55,7 +63,8 @@ export function CloudCapacity() {
 
   if (!sample) return <p role="status" className="text-xs">{sample === undefined ?
     'در حال بررسی ظرفیت…' : 'اطلاعات تازهٔ ظرفیت و بررسی بازیابی در دسترس نیست.'}</p>;
-  const alert = !sample.verified || sample.incomplete || sample.db_level !== 'ok' || sample.file_level !== 'ok';
+  const repo = sample.repo ?? 'unavailable';
+  const alert = repo !== 'ok' || !sample.verified || sample.incomplete || sample.db_level !== 'ok' || sample.file_level !== 'ok';
   return <section role="status" className={'text-xs leading-6 ' + (alert ? 'text-rose-700 dark:text-rose-300' : '')}>
     <strong>مصرف تقریبی این پروژه در Supabase</strong>
     <p>دیتابیس {mb(sample.db_bytes)} از ۵۰۰ مگابایت · {levels[sample.db_level]}</p>
@@ -63,6 +72,7 @@ export function CloudCapacity() {
     {sample.incomplete && <p>حجم بعضی فایل‌ها مشخص نیست.</p>}
     <p>سهمیهٔ ۱ گیگابایتی فایل‌ها بین پروژه‌های سازمان مشترک است.</p>
     <p>{sample.verified ? 'بررسی بازیابی روزانه ثبت شد' : 'بررسی بازیابی روزانه به‌روز نیست'} {sample.verified_day}</p>
+    <p>{repoLabels[repo] ?? repoLabels.unavailable}</p>
     <p>زمان اندازه‌گیری به وقت تهران {new Date(sample.sampled_at).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})}</p>
   </section>;
 }

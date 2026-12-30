@@ -5779,7 +5779,14 @@ export async function createClinicApiApp(): Promise<express.Express> {
                  ((now() AT TIME ZONE 'Asia/Tehran') - interval '23 hours 58 minutes')::date,false) AS verified
         FROM md_daily.capacity_status
         WHERE singleton AND sampled_at BETWEEN now() - interval '5 hours' AND now()`);
-      if (rows.length === 1) return void res.json(rows[0]);
+      if (rows.length === 1) {
+        // Rolling upgrades: a missing repository monitor must not mask the backup status.
+        const repo = await pool.query(
+          `SELECT state FROM md_daily.repo_health
+           WHERE singleton AND checked_at BETWEEN now() - interval '25 hours' AND now()`
+        ).then(result => result.rows[0]?.state).catch(() => undefined);
+        return void res.json({ ...rows[0], repo: repo ?? 'unavailable' });
+      }
     } catch {
       // Older deployments may not have the private monitoring schema.
     }
