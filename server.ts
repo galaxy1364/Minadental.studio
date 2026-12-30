@@ -5787,6 +5787,34 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
   });
 
+  // Opaque, encrypted disaster-recovery archives. Never export the Vault key.
+  app.get('/api/sql/backups/daily-archive', requireAuth, async (req: AuthRequest, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const ctx = await resolveAuthorizedStaff(req, res);
+    if (!ctx) return;
+    if (!isClinicAdmin(ctx)) return void res.status(403).json({ ok: false });
+    const day = req.query.day;
+    if (day !== undefined && (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+      return void res.status(400).json({ ok: false });
+    }
+    try {
+      if (!day) {
+        const { rows } = await pool.query(
+          "SELECT day_tehran::text AS day FROM md_daily.runs ORDER BY day_tehran DESC LIMIT 7"
+        );
+        return void res.json({ days: rows.map(r => r.day) });
+      }
+      const { rows } = await pool.query(
+        "SELECT encode(sha256(p.body),'hex') AS sha, encode(p.body,'base64') AS body FROM md_daily.payloads p JOIN md_daily.runs r USING(digest) WHERE r.day_tehran = $1::date",
+        [day]
+      );
+      if (!rows.length) return void res.status(404).json({ ok: false });
+      res.json({ format: 'md-pgp-v1', day, ...rows[0] });
+    } catch {
+      res.status(503).json({ ok: false, error: 'DAILY_ARCHIVE_UNAVAILABLE' });
+    }
+  });
+
   app.get('/api/sql/backups/export-full', requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx) return;
