@@ -1,0 +1,13 @@
+# V10 Risk Register (`MD-V10-004` / `MD-V10-058`)
+
+| Risk ID | Title | Severity | Status | Evidence / Rationale | Required Action | Owner |
+|---|---|---|---|---|---|---|
+| `V10-SEC-ROTATE` | Supabase DB password pasted in chat | **P0 Critical** | **`OPEN`** | Credential exposure outside secret manager | Reset DB password in Supabase Dashboard (`Settings → Database → Reset database password`) | Owner |
+| `BUG-P1-004` | `STAFF_SESSION_SECRET` unset in live hosting env | **P1 High** | **`OPEN`** | `src/lib/staffSession.ts` falls back to ephemeral in-memory key on restart | Configure `>=32` char random `STAFF_SESSION_SECRET` in host env | Infra / Owner |
+| `BUG-P1-007` | Core monetary columns use `integer` in `src/db/schema.ts` | **P1 High** | **`OPEN`** | Lines `117, 147-151, 244, 423` cap at `~2.14B` Toman (`bigint` already used in `ledger_entries` & `tax_invoices`) | Expand-and-contract migration with verified backup + dual-read/write test | Codex |
+| `V10-DEP-001` | Production npm vulnerabilities (`npm audit --omit=dev`) | **P2 Medium** (downgraded from Critical) | **`PARTIALLY_CLOSED`** | Upgraded `vite@8.4.6`, `express@4.22.3`, `firebase@13.5.1`: dropped from `17 (1C/7H/9M)` → **`8 (0C/0H/8M)`**. Remaining moderates are build-time (`drizzle-kit`, `vite-plugin-pwa`) whose auto-fix is destructive major downgrade. | Track upstream patched major/minor releases without downgrading | Codex |
+| `V10-DR-OFFSITE` | Offsite immutable 3-2-1-1-0 backup & PITR drill | **P1 High** | **`NOT_RUN`** | Local PG16 restore drill PASSED (`RTO=3.13s`), but cloud offsite immutable copy & PITR timestamp recovery are not verified | Enable Supabase PITR or scheduled encrypted offsite backup + isolated drill | Infra |
+| `V10-PEN-001` | Independent penetration test & `24/72/168h` soak test | **P2 Medium** | **`NOT_RUN`** | Outside sandbox capability/time budget | Schedule before live clinic cutover | Independent Security Reviewer |
+| `V10-MOB-001` | Physical iPhone (incl. iOS 27 check), Android & Windows barcode tests | **P2 Medium** | **`NOT_RUN`** | Browser emulation is never claimed as native physical device test | Owner executes physical checklist on real devices | Owner |
+| `V10-CI-MOUNTED` | Pre-existing `mounted (chromium)` / `mounted (webkit)` failures on PR #4 | **P2 Medium** | **`OPEN`** | C2A login fixture/UX divergence predates V10 | Reconcile test fixture with approved C2A login UX | Antigravity / Codex |
+| `V10-SMS-PRINTER` | Live SMS gateway & thermal printer APIs | **P3 Low** | **`DEFERRED`** | Deferred explicitly by owner until API credentials are provided | Implement & test once APIs are supplied | Owner |

@@ -68,25 +68,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   })();
 
   if (isInIframe) {
-    // Inside preview iframe: clear caches & unregister SW so preview always opens cleanly
-    try {
-      if ('caches' in window) {
-        void caches
-          .keys()
-          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-          .catch(() => {});
-      }
-      void navigator.serviceWorker
-        .getRegistrations()
-        .then(async (regs) => {
-          for (const reg of regs) {
-            await reg.unregister();
-          }
-        })
-        .catch(() => {});
-    } catch {
-      // ignore strict sandboxed iframe access errors
-    }
+    // Preview frames must never unregister the installed app or erase offline archives.
   } else if (import.meta.env.DEV) {
     // Outside iframe in dev/mobile browser: register clean pass-through SW for real OS/Phone notifications
     const baseUrl = import.meta.env.BASE_URL || './';

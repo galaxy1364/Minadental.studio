@@ -1,3 +1,4 @@
+import { normalizePersianTextPure } from '../domain/clinicRules';
 import {
   ClinicBankAccount,
   ClinicExpenseCategory,
@@ -17,7 +18,6 @@ import {
   DoctorLabLedgerSummary,
   ImplantItemShareRow,
 } from './implantShareCalc';
-import { normalizePersianTextPure } from '../domain/clinicRules';
 import { getInstallmentRemainingAmount } from './guaranteeValidation';
 import { normalizeToothPalmerKey } from './implantDomain';
 import { diffJalaliDays, formatPersianNumber, parseJalaliKey, toPersianDigits } from './jalali';
@@ -59,12 +59,9 @@ export function isImplantCoveredByTreatment(
   im: ImplantCase,
   treatments: Treatment[]
 ): boolean {
-  const imName = normalizePersianTextPure(im.patientName);
   return treatments.some(
     (t) =>
-      (t.patientId === im.patientId ||
-        (imName.length >= 2 &&
-          normalizePersianTextPure(t.patientName) === imName)) &&
+      Boolean(im.patientId && t.patientId === im.patientId) &&
       t.toothPalmer === im.toothPalmer &&
       (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp'))
   );
@@ -75,19 +72,14 @@ export function getStandaloneActiveImplants(
   treatments: Treatment[]
 ): ImplantCase[] {
   const byIdTooth = new Set<string>();
-  const byNameTooth = new Set<string>();
   for (const t of treatments) {
     if (String(t.title || '').includes('ایمپلنت') || String(t.serviceId || '').includes('imp')) {
       if (t.patientId) byIdTooth.add(`${t.patientId}::${t.toothPalmer}`);
-      const nm = normalizePersianTextPure(t.patientName);
-      if (nm.length >= 2) byNameTooth.add(`${nm}::${t.toothPalmer}`);
     }
   }
   return implants.filter((im) => {
     if (im.stage === 'planned') return false;
     if (im.patientId && byIdTooth.has(`${im.patientId}::${im.toothPalmer}`)) return false;
-    const nm = normalizePersianTextPure(im.patientName);
-    if (nm.length >= 2 && byNameTooth.has(`${nm}::${im.toothPalmer}`)) return false;
     return true;
   });
 }
@@ -767,6 +759,11 @@ export function computeDoctorSharesReport(params: {
   });
 
   // Pre-group treatments by doctor ID and normalized doctor name in O(T)
+  const nameCount = new Map<string, number>();
+  for (const d of docs) {
+    const key = normalizePersianTextPure(d.name);
+    if (key) nameCount.set(key, (nameCount.get(key) ?? 0) + 1);
+  }
   const trtsByDocId = new Map<string, Treatment[]>();
   const trtsByDocName = new Map<string, Treatment[]>();
   for (const t of periodTreatmentsAll) {
@@ -779,7 +776,7 @@ export function computeDoctorSharesReport(params: {
       arr.push(t);
     }
     const dn = normalizePersianTextPure(t.doctorName);
-    if (dn) {
+    if (!t.doctorId && dn && nameCount.get(dn) === 1) {
       let arr = trtsByDocName.get(dn);
       if (!arr) {
         arr = [];

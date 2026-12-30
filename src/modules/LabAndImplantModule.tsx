@@ -622,18 +622,12 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         sessionStorage.removeItem('minadental_focus_patient_module');
         if (payload.patientName) setSearchQuery(payload.patientName);
         if (payload.autoOpenNew) {
-          const matchedPat = patients.find(
-            (p) =>
-              (payload.patientId && p.id === payload.patientId) ||
-              (payload.patientName && p.fullName.trim() === payload.patientName.trim())
-          );
+          const matchedPat = payload.patientId
+            ? patients.find((p) => p.id === payload.patientId)
+            : undefined;
           const patTrts = matchedPat
             ? treatments
-                .filter(
-                  (t) =>
-                    t.patientId === matchedPat.id ||
-                    t.patientName.trim() === matchedPat.fullName.trim()
-                )
+                .filter((t) => Boolean(t.patientId) && t.patientId === matchedPat.id)
                 .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
             : [];
           const latestTrt = patTrts[0];
@@ -1119,11 +1113,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       (labPatientSnapshot && labPatientSnapshot.id === patientId ? labPatientSnapshot : undefined);
     const savedCtx = getActiveClinicalContextForPatient(patientId, p?.fullName);
     const patTrts = treatments
-      .filter(
-        (t) =>
-          t.patientId === patientId ||
-          (p?.fullName && t.patientName.trim() === p.fullName.trim())
-      )
+      .filter((t) => Boolean(t.patientId) && t.patientId === patientId)
       .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
     const latestTrt = patTrts[0];
     const resolvedTooth = savedCtx?.toothPalmer || latestTrt?.toothPalmer || '';

@@ -83,6 +83,13 @@ export async function uploadBackupToGoogleDrive(
   fileName: string,
   jsonContent: string
 ): Promise<GoogleDriveBackupFile> {
+  if (!isEncryptedCloudBackupEnvelope(jsonContent)) {
+    const archive = JSON.parse(jsonContent);
+    if (archive?.format !== 'md-pgp-v1' || !/^\d{4}-\d{2}-\d{2}$/.test(archive.day)
+        || !/^[a-f0-9]{64}$/.test(archive.sha) || !archive.body
+        || fileName !== 'MinaDental-Archive-' + archive.day + '-' + archive.sha + '.pgp.json'
+        || Object.keys(archive).length !== 4) throw new Error('DRIVE_ENCRYPTION_REQUIRED');
+  }
   const folderId = await ensureDriveBackupFolder(accessToken);
   const { bodyBytes, contentType } = buildDriveMultipartBody(fileName, folderId, jsonContent);
   const bodyBuffer = new ArrayBuffer(bodyBytes.byteLength);
@@ -103,10 +110,12 @@ export async function uploadBackupToGoogleDrive(
 }
 
 export async function listGoogleDriveBackups(
-  accessToken: string
+  accessToken: string,
+  encryptedArchives = false
 ): Promise<GoogleDriveBackupFile[]> {
   const folderId = await ensureDriveBackupFolder(accessToken);
-  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+  const filter = encryptedArchives ? "name contains 'MinaDental-Archive-'" : "not name contains 'MinaDental-Archive-'";
+  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false and ${filter}`);
   const data = await driveJsonFetch<{ files?: GoogleDriveBackupFile[] }>(
     `${DRIVE_FILES_API}?q=${q}&orderBy=modifiedTime desc&pageSize=25&fields=files(id,name,size,modifiedTime,webViewLink)`,
     accessToken
@@ -145,7 +154,7 @@ export interface EncryptedCloudBackupEnvelope {
   ct: string;
 }
 
-const BACKUP_PBKDF2_ITERATIONS = 100_000;
+const BACKUP_PBKDF2_ITERATIONS = 600_000;
 
 function encodeB64(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
@@ -198,7 +207,7 @@ export function isEncryptedCloudBackupEnvelope(raw: string): boolean {
       typeof parsed.iv === 'string' &&
       typeof parsed.ct === 'string' &&
       typeof parsed.iter === 'number' &&
-      parsed.iter >= 10_000
+      parsed.iter >= 10_000 && parsed.iter <= 2_000_000 && Number.isInteger(parsed.iter) && Object.keys(parsed).length === 6
     );
   } catch {
     return false;
@@ -209,6 +218,11 @@ export async function encryptBackupPayloadForCloud(
   jsonContent: string,
   passphrase: string
 ): Promise<string> {
+  const encrypt = await createDriveEncryptor(passphrase);
+  return encrypt(jsonContent);
+}
+
+export async function createDriveEncryptor(passphrase: string) {
   const cleanPass = String(passphrase || '');
   if (cleanPass.length < 8) {
     throw new Error('BACKUP_PASSPHRASE_TOO_SHORT');
@@ -216,19 +230,26 @@ export async function encryptBackupPayloadForCloud(
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) throw new Error('WebCrypto SubtleCrypto unavailable');
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveBackupAesKey(cleanPass, salt, BACKUP_PBKDF2_ITERATIONS);
+  return makeEncryptor(key, encodeB64(salt));
+}
+
+function makeEncryptor(key: CryptoKey, saltB64: string) {
+  return async (jsonContent: string): Promise<string> => {
+  const subtle = globalThis.crypto.subtle;
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   const plainBytes = new TextEncoder().encode(jsonContent);
   const cipherBuf = await subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
   const envelope: EncryptedCloudBackupEnvelope = {
     __minadental_backup_enc: 'AES-256-GCM-PBKDF2',
     v: 1,
     iter: BACKUP_PBKDF2_ITERATIONS,
-    salt: encodeB64(salt),
+    salt: saltB64,
     iv: encodeB64(iv),
     ct: encodeB64(new Uint8Array(cipherBuf)),
   };
   return JSON.stringify(envelope);
+  };
 }
 
 export async function decryptBackupPayloadFromCloud(

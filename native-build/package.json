@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/cli": "8.7.2",
+    "@capacitor/core": "8.7.2",
+    "@capacitor/ios": "8.7.2"
+  },
+  "private": true,
+  "name": "minadental-native-qa"
+}

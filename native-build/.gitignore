@@ -1,0 +1,9 @@
+/node_modules/
+/android/
+/ios/
+/Derived/
+/www/
+/output/
+/identity.json
+/capacitor.config.json
+/badging.txt

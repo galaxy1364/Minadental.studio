@@ -1,3 +1,8 @@
+import { installmentStep } from '../domain/collection';
+import { getInstallmentPaidAmount, getPlanRowRemaining } from '../domain/variableCollection';
+import { resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
+import { DirectFlow } from './DirectFlow';
+import { VariableInstallmentModal } from '../components/VariableInstallmentModal';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import {
@@ -255,6 +260,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     isAdminUser,
     defaultDoctorNameForStaff,
     requestTwoStepConfirmation,
+    syncNow,
   } = useClinic();
 
   const isDoctorRole = activeStaff.role === 'doctor';
@@ -396,6 +402,13 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
 
   // Spendable Check Endorse (خرج کردن چک) Sheet + Installment Plan Expand State
   const [endorsingCheck, setEndorsingCheck] = useState<FinancialItem | null>(null);
+  const [variablePayTarget, setVariablePayTarget] = useState<{
+    planId: string;
+    patientId: string;
+    patientName: string;
+    focusedInstallment: FinancialItem;
+    planInstallments: FinancialItem[];
+  } | null>(null);
   const [endorseRecipient, setEndorseRecipient] = useState('');
   const [endorseLabOrderId, setEndorseLabOrderId] = useState<string>('');
   const [expandedPlans, setExpandedPlans] = useState<Record<string, boolean>>({});
@@ -993,7 +1006,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     return {
       count: pendingItems.length,
       overdueCount,
-      remaining: pendingItems.reduce((s, f) => s + f.amount, 0),
+      remaining: pendingItems.reduce(
+        (s, f) => s + (targetKind === 'installment' ? getInstallmentRemainingAmount(f) : f.amount),
+        0
+      ),
     };
   }, [financials, activeChip, today]);
 
@@ -1201,11 +1217,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       const sorted = [...items].sort((a, b) => a.dueDateKey.localeCompare(b.dueDateKey));
       const primary = sorted[0];
       const totalAmount = sorted.reduce((s, x) => s + x.amount, 0);
-      const paidAmount = sorted.filter((x) => x.status === 'paid').reduce((s, x) => s + x.amount, 0);
-      const remainingAmount = Math.max(0, totalAmount - paidAmount);
-      const paidSteps = sorted.filter((x) => x.status === 'paid').length;
-      const nextDueItem = sorted.find((x) => x.status !== 'paid') ?? null;
-      const hasOverdue = sorted.some((x) => x.status !== 'paid' && x.dueDateKey < today);
+      const paidAmount = sorted.reduce((s, x) => s + getInstallmentPaidAmount(x), 0);
+      const remainingAmount = sorted.reduce((s, x) => s + getPlanRowRemaining(x), 0);
+      const paidSteps = sorted.filter((x) => getPlanRowRemaining(x) === 0).length;
+      const nextDueItem = sorted.find((x) => getPlanRowRemaining(x) > 0) ?? null;
+      const hasOverdue = sorted.some((x) => getPlanRowRemaining(x) > 0 && x.dueDateKey < today);
       groups.push({
         id: planId,
         isPlanGroup: true,
@@ -1417,7 +1433,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setSayadiTargetCheck(null);
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setErrorFeedback('به‌روزرسانی وضعیت صیادی چک انجام نشد؛ لطفاً دوباره تلاش کنید.');
+        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
       }
     } finally {
       sayadiSaveLockRef.current = false;
@@ -1971,21 +1987,11 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
   const syncClearedFinancialToImplant = async (
     f: FinancialItem,
     clearedAmount: number,
-    linkedFinancialIdOverride?: string
+    linkedFinancialIdOverride?: string,
+    method = f.paymentMethod
   ) => {
     if (clearedAmount <= 0 || (f.kind !== 'check' && f.kind !== 'installment')) return;
-    const matchedImp =
-      implants.find(
-        (im) =>
-          im.patientId === f.patientId &&
-          f.toothPalmer &&
-          im.toothPalmer === f.toothPalmer
-      ) ||
-      implants.find(
-        (im) =>
-          (im.patientId === f.patientId || im.patientName === f.patientName) &&
-          f.title.includes('ایمپلنت')
-      );
+    const matchedImp = resolveImplant(implants, f);
     if (!matchedImp) return;
     const linkId = linkedFinancialIdOverride || f.id;
     const alreadySynced = (matchedImp.sessionPayments || []).some(
@@ -1999,7 +2005,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       sessionTitle: `وصول ${f.kind === 'check' ? 'چک صیادی' : 'قسط'}: ${f.title}`,
       amount: clearedAmount,
       dateKey: today,
-      paymentMethod: 'transfer' as const,
+      paymentMethod: method,
       doctorName: f.doctorName || matchedImp.doctorName,
       linkedFinancialId: linkId,
       note: f.checkNumber ? `شماره سند: ${f.checkNumber}` : 'تسویه‌شده از ماژول مالی',
@@ -2017,7 +2023,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         { skipConfirmation: true }
       );
     } catch {
-      // non-blocking implant sync
+      throw new ImplantAllocationError();
     }
   };
 
@@ -2034,11 +2040,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
     installmentPayLockRef.current = true;
     try {
       if (f.installmentPlanId) {
-        await upsertFinancial({
-          ...f,
-          installmentPaidCount: 1,
-          status: 'paid',
-        });
+        const dueRemaining = installmentStep(f).amount;
         const createdPay = await upsertFinancial(
           {
             patientId: f.patientId,
@@ -2047,7 +2049,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             toothPalmer: f.toothPalmer || '',
             kind: 'payment',
             title: `پرداخت ${f.title}`,
-            amount: f.amount,
+            amount: dueRemaining,
             issueDateKey: today,
             dueDateKey: today,
             status: 'paid',
@@ -2057,28 +2059,17 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
             reminderDaysBefore: 0,
             notes: `وصول قسط سررسید ${formatJalaliDisplay(f.dueDateKey)} (${PAYMENT_METHOD_LABELS[payMethod]})`,
           },
-          { skipConfirmation: true }
+          { collect: f }
         );
-        await syncClearedFinancialToImplant(f, f.amount, createdPay.id);
-        setFeedback(`${f.title} برای ${f.patientName} (${PAYMENT_METHOD_LABELS[payMethod]}) تسویه و در درآمد و پرونده همگام‌سازی شد.`);
+        await syncClearedFinancialToImplant(f, dueRemaining, createdPay.id, createdPay.paymentMethod);
+        setFeedback('درخواست ثبت قسط انجام شد. وضعیت همگام‌سازی سند را بررسی کنید.');
         return;
       }
 
       const totalCount = Math.max(1, f.installmentTotalCount ?? 1);
       const paidCount = Math.min(totalCount, f.installmentPaidCount ?? 0);
-      const remBefore = getInstallmentRemainingAmount(f);
-      const nextPaid = Math.min(totalCount, paidCount + 1);
-      const stepAmount = Math.min(
-        remBefore,
-        f.installmentAmountEach ?? Math.round(remBefore / Math.max(1, totalCount - paidCount))
-      );
-      const isCompleted = nextPaid >= totalCount || remBefore - stepAmount <= 0;
-      await upsertFinancial({
-        ...f,
-        installmentTotalCount: totalCount,
-        installmentPaidCount: nextPaid,
-        status: isCompleted ? 'paid' : 'pending',
-      });
+      const nextPaid = paidCount + 1;
+      const stepAmount = installmentStep(f).amount;
       const createdPay = await upsertFinancial(
         {
           patientId: f.patientId,
@@ -2097,17 +2088,15 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
           reminderDaysBefore: 0,
           notes: `وصول قسط ${f.title} (${PAYMENT_METHOD_LABELS[payMethod]})`,
         },
-        { skipConfirmation: true }
+        { collect: f }
       );
-      await syncClearedFinancialToImplant(f, stepAmount, createdPay.id);
-    setFeedback(
-      isCompleted
-        ? `تمام اقساط ${f.patientName} تسویه و در درآمد و پرونده همگام‌سازی شد.`
-        : `قسط ${toPersianDigits(nextPaid)} از ${toPersianDigits(totalCount)} برای ${f.patientName} ثبت و با پرونده همگام‌سازی شد.`
-    );
+      await syncClearedFinancialToImplant(f, stepAmount, createdPay.id, createdPay.paymentMethod);
+      setFeedback('درخواست ثبت قسط انجام شد. وضعیت همگام‌سازی سند را بررسی کنید.');
     } catch (err) {
-      if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setErrorFeedback('ثبت وصول قسط تکمیل نشد. لطفاً دوباره تلاش کنید.');
+      if (err instanceof Error && err.message === 'COLLECTION_PENDING') {
+        setErrorFeedback('درخواست در صف است. برای تأیید وصول منتظر همگام‌سازی بمانید.');
+      } else if (!(err instanceof Error && err.message === 'CANCELLED')) {
+        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
       }
     } finally {
       installmentPayLockRef.current = false;
@@ -2172,7 +2161,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
       setEndorseLabOrderId('');
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setErrorFeedback('ثبت خرج‌کرد چک تکمیل نشد. لطفاً دوباره تلاش کنید.');
+        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
       }
     } finally {
       spendCheckLockRef.current = false;
@@ -2730,6 +2719,12 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         </div>
       )}
 
+      {mode === 'finance' &&
+        activeChip === 'cash_register' &&
+        (canManageFinance || isAdminUser) &&
+        import.meta.env.VITE_MD_DIRECT_RECEIPTS === 'enabled' && (
+          <DirectFlow key={today} day={today} />
+        )}
       {/* ==================== EXTENDED FINANCE TABS ==================== */}
       {mode === 'finance' &&
         (activeChip === 'cash_register' ||
@@ -3236,12 +3231,35 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                 پرداخت قسط (
                                 {shortToman(
                                   grp.isPlanGroup
-                                    ? nextInst.amount
+                                    ? Math.max(0, nextInst.amount - (nextInst.installmentAllocatedAmount ?? 0))
                                     : nextInst.installmentAmountEach ??
                                         Math.round(nextInst.amount / Math.max(1, grp.totalSteps))
                                 )}
                                 )
                               </span>
+                            </button>
+                          )}
+                          {canManageFinance && nextInst && grp.isPlanGroup && nextInst.installmentPlanId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerHaptic('light');
+                                const planId = nextInst.installmentPlanId!;
+                                setVariablePayTarget({
+                                  planId,
+                                  patientId: nextInst.patientId,
+                                  patientName: nextInst.patientName,
+                                  focusedInstallment: nextInst,
+                                  planInstallments: financials.filter(
+                                    (x) =>
+                                      x.kind === 'installment' &&
+                                      x.installmentPlanId === planId
+                                  ),
+                                });
+                              }}
+                              className="min-h-[38px] px-3 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 text-xs font-black flex items-center justify-center gap-1.5 transition"
+                            >
+                              <span>دریافت مبلغ دلخواه</span>
                             </button>
                           )}
                           <button
@@ -3297,7 +3315,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             isCompleted
                               ? 'تمام اقساط این طرح تسویه شد (در صورت وجود چک ضمانت، قابل عودت است)'
                               : nextInst
-                              ? `قدم بعد: پرداخت قسط ${toPersianDigits(grp.paidSteps + 1)} از ${toPersianDigits(grp.totalSteps)} (${shortToman(nextInst.amount)})`
+                              ? `قدم بعد: پرداخت قسط ${toPersianDigits(grp.paidSteps + 1)} از ${toPersianDigits(grp.totalSteps)} (${shortToman(grp.isPlanGroup ? getPlanRowRemaining(nextInst) : installmentStep(nextInst).amount)})`
                               : undefined
                           }
                         />
@@ -3326,7 +3344,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                             <div className="flex items-center justify-between">
                               <span className="text-slate-500 dark:text-slate-400">قسط بعدی · {formatJalaliDisplay(nextInst.dueDateKey)}</span>
                               <span className={`font-black ${nextInst.dueDateKey < today ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                                {shortToman(nextInst.amount)}
+                                {shortToman(grp.isPlanGroup ? getPlanRowRemaining(nextInst) : installmentStep(nextInst).amount)}
                               </span>
                             </div>
                           )}
@@ -3342,7 +3360,10 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                         {grp.isPlanGroup && (
                           <div className="space-y-1.5">
                             {grp.items.map((step, sIdx) => {
-                              const stepDone = step.status === 'paid';
+                              const stepPaidAmt = getInstallmentPaidAmount(step);
+                              const stepRemAmt = getPlanRowRemaining(step);
+                              const stepDone = stepRemAmt === 0;
+                              const stepPartial = !stepDone && stepPaidAmt > 0;
                               const stepOverdue = !stepDone && step.dueDateKey < today;
                               return (
                                 <div
@@ -3354,7 +3375,9 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                       قسط {toPersianDigits(sIdx + 1)} · {formatJalaliDisplay(step.dueDateKey)}
                                     </span>
                                     <span className="font-bold text-slate-500 dark:text-slate-400 tabular-nums">
-                                      {shortToman(step.amount)}
+                                      {stepPartial
+                                        ? `${shortToman(step.amount)} (پرداخت‌شده: ${shortToman(stepPaidAmt)} · مانده: ${shortToman(stepRemAmt)})`
+                                        : shortToman(step.amount)}
                                     </span>
                                   </div>
                                   {stepDone ? (
@@ -3570,7 +3593,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                                     setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
                                                   } catch (err) {
                                                     if (!(err instanceof Error && err.message === 'CANCELLED')) {
-                                                      setErrorFeedback('ثبت وصول چک انجام نشد؛ لطفاً دوباره تلاش کنید.');
+                                                      setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
                                                     }
                                                   } finally {
                                                     if (finRowActionLockRef.current === f.id) {
@@ -3994,7 +4017,7 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
                                       setFeedback(`${f.title} (${shortToman(f.amount)}) وصول شد.`);
                                     } catch (err) {
                                       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-                                        setErrorFeedback('ثبت وصول/تسویه انجام نشد؛ لطفاً دوباره تلاش کنید.');
+                                        setErrorFeedback(err instanceof ImplantAllocationError ? err.message : 'ثبت کامل تأیید نشد. پیش از تکرار، وضعیت سند و دریافت را بررسی کنید.');
                                       }
                                     } finally {
                                       if (finRowActionLockRef.current === f.id) {
@@ -5871,6 +5894,20 @@ export const FinanceAndRemindersModule: React.FC<FinanceAndRemindersModuleProps>
         onSaved={(msg) => setFeedback(msg)}
         stackLevel={1}
       />
+      {variablePayTarget && (
+        <VariableInstallmentModal
+          planId={variablePayTarget.planId}
+          patientId={variablePayTarget.patientId}
+          patientName={variablePayTarget.patientName}
+          focusedInstallment={variablePayTarget.focusedInstallment}
+          planInstallments={variablePayTarget.planInstallments}
+          onClose={() => setVariablePayTarget(null)}
+          onCommitted={async (res) => {
+            setFeedback(`دریافت متغیر با رسید ${res.receiptId} ثبت شد.`);
+            await syncNow();
+          }}
+        />
+      )}
     </ModulePageShell>
   );
 };

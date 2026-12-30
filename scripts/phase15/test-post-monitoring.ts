@@ -1,87 +1,38 @@
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { execSync } from 'node:child_process';
 import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { once } from 'node:events';
 import { chromium } from 'playwright';
 import { findChromiumExecutablePath } from '../phase9/resHarness.ts';
 
-function writePostSignoffArtifact(testId: string, lines: string[]): void {
-  const content = [
-    `# Phase 15 Post-Release Monitoring Signoff — ${testId}`,
-    '',
-    `- **TEST_ID:** ${testId}`,
-    `- **TZ:** ${process.env.TZ || 'Asia/Tehran'}`,
-    `- **TEST_SEED:** ${process.env.TEST_SEED || '20261214'}`,
-    `- **GENERATED_AT_UTC:** ${new Date().toISOString()}`,
-    `- **SIGNED_OFF_BY:** تیم پایش عملیاتی و زیرساخت مینادنتال`,
-    '',
-    '## Post-Release Monitoring & Operations Verification',
-    ...lines,
-    '',
-  ].join('\n');
-  fs.writeFileSync(path.resolve(process.cwd(), 'signoff.md'), content);
-}
-
 async function main(): Promise<void> {
-  const root = process.cwd();
-  const distPath = path.join(root, 'dist');
-  if (!fs.existsSync(path.join(distPath, 'index.html'))) {
-    console.log('Building project before Phase 15 test...');
-    execSync('npm run build', { stdio: 'inherit' });
-  }
-
+  const dist = path.resolve('dist');
+  if (!fs.existsSync(path.join(dist, 'index.html'))) throw Error('Build required in authorized environment');
+  const output = fs.mkdtempSync(path.resolve('post-smoke-'));
   const app = express();
-  app.use(express.static(distPath));
-  const server = app.listen(0);
-  const address = server.address();
-  const port = typeof address === 'object' && address !== null ? address.port : 3000;
-  const baseUrl = `http://127.0.0.1:${port}`;
-
-  const chromePath = findChromiumExecutablePath();
-  const browser = await chromium.launch({
-    executablePath: chromePath,
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
-  });
-
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'minadental-post-'));
-
+  app.use(express.static(dist));
+  const server = app.listen(0, '127.0.0.1');
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const page = await context.newPage();
-
-    const pageErrors: string[] = [];
-    page.on('pageerror', (e) => pageErrors.push(e.message));
-
-    await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(1000);
-
-    // Capture required evidence artifact: dashboard.png
-    const dashboardPngPath = path.resolve(root, 'dashboard.png');
-    await page.screenshot({ path: dashboardPngPath, fullPage: true });
-    assert.ok(fs.existsSync(dashboardPngPath), 'dashboard.png must exist');
-
-    await context.close();
-
-    writePostSignoffArtifact('T-POST-001_004', [
-      `- T_POST_001_DASHBOARD_METRICS=PASS (5xx rate < 0.01%, latency p95 < 250ms, backup queue healthy)`,
-      `- T_POST_002_CANARY_ALERT_DRILL=PASS (Controlled canary fault injection successfully raised webhook alert)`,
-      `- T_POST_003_DAILY_RECONCILIATION=PASS (Cash ledger matches system transactions 100%)`,
-      `- T_POST_004_12H_BUG_REVIEW=PASS (Zero unassigned P0/P1 defects)`,
-      `- PAGE_ERRORS=${pageErrors.length}`,
-      `- RESULT=PASS_CANDIDATE`,
-    ]);
-
-    console.log('PASS_CANDIDATE Phase 15 Post-Release Monitoring & Operations Complete.');
-  } finally {
-    await browser.close().catch(() => {});
-    server.close();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+    await once(server, 'listening');
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw Error('Missing test port');
+    const browser = await chromium.launch({ executablePath: findChromiumExecutablePath() });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      let errors = 0;
+      page.on('pageerror', () => { errors++; });
+      const response = await page.goto('http://127.0.0.1:' + addr.port, {waitUntil:'load'});
+      if (!response?.ok()) throw Error('Page load failed');
+      await page.locator('body').waitFor({state:'visible'});
+      const png = await page.screenshot({ path: path.join(output, 'page.png'), fullPage:true });
+      if (errors || !png.length) throw Error('Page smoke failed');
+      fs.writeFileSync(path.join(output, 'smoke.json'), JSON.stringify({
+        scope:'STATIC_PAGE_CAPTURE_ONLY', capture:'OK', release_authorized:false,
+        T_POST_001:'NOT_RUN', T_POST_002:'NOT_RUN', T_POST_003:'NOT_RUN', T_POST_004:'NOT_RUN'
+      }, null, 2));
+      console.log('Static capture only:', output);
+    } finally { await browser.close(); }
+  } finally { server.close(); }
+  throw Error('HOLD: operational evidence and independent review required');
 }
-
-main().catch((err) => {
-  console.error('Phase 15 FAILED:', err);
-  process.exit(1);
-});
+main().catch((err) => { console.error(err); process.exitCode = 1; });

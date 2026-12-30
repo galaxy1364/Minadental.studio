@@ -1,3 +1,5 @@
+import { encryptBackupPayloadForCloud, decryptBackupPayloadFromCloud, isEncryptedCloudBackupEnvelope } from '../utils/googleDriveBackup';
+import { CloudCapacity } from './CloudCapacity';
 import React, { useEffect, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import { copyTextSafely } from '../utils/clipboard';
@@ -696,7 +698,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
   const [stMonthlySalary, setStMonthlySalary] = useState(0);
   const [stPerms, setStPerms] = useState<StaffPermission[]>([]);
 
-  // Backup Label & Optional Drive AES-256 Encryption Passphrase
+  // Backup Label & Required Drive AES-256 Encryption Passphrase
   const [backupLabel, setBackupLabel] = useState('پشتیبان دستی مطب');
   const [driveEncPassphrase, setDriveEncPassphrase] = useState('');
   const [driveRestorePrompt, setDriveRestorePrompt] = useState<{ fileId: string; fileName: string } | null>(null);
@@ -997,10 +999,34 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     setStPerms((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p]));
   };
 
+  const [filePassword, setFilePassword] = useState('');
+  const [repeatPassword, setRepeatPassword] = useState('');
+  const [preparedFile, setPreparedFile] = useState<Blob | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const prepareDeviceFile = async () => {
+    if (!canManageStaffAndBackup || preparing) return;
+    if (filePassword.trim().length < 12 || filePassword !== repeatPassword) {
+      setErrorFeedback('رمز فایل باید دست‌کم ۱۲ نویسه باشد و با تکرار آن مطابقت داشته باشد.');
+      return;
+    }
+    setPreparing(true);
+    setPreparedFile(null);
+    try {
+      const json = exportClinicJson();
+      const encrypted = await encryptBackupPayloadForCloud(json, filePassword);
+      if (!isEncryptedCloudBackupEnvelope(encrypted) ||
+          await decryptBackupPayloadFromCloud(encrypted, filePassword) !== json) throw new Error('VERIFY');
+      setPreparedFile(new Blob([encrypted], {type:'application/json'}));
+      setFilePassword('');
+      setRepeatPassword('');
+      setFeedback('نسخهٔ رمزگذاری‌شدهٔ همین دستگاه برای دانلود یا اشتراک آماده است.');
+    } catch {
+      setErrorFeedback('ساخت فایل رمزگذاری‌شده ناموفق بود. نسخهٔ بدون رمز ایجاد نشد.');
+    } finally { setPreparing(false); }
+  };
   const handleDownloadBackupJson = () => {
-    const json = exportClinicJson();
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
+    if (!preparedFile || !canManageStaffAndBackup) return;
+    const url = URL.createObjectURL(preparedFile);
     const a = document.createElement('a');
     a.href = url;
     a.download = `MinaDental-Backup-${getTodayJalaliKey()}.json`;
@@ -1008,7 +1034,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     a.click();
     document.body.removeChild(a);
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setFeedback('فایل پشتیبان دانلود شد.');
+    setFeedback('درخواست دانلود ارسال شد. وجود فایل را در پوشهٔ دانلود بررسی کنید.');
   };
 
   const handleUploadRestore = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1027,7 +1053,18 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
           setErrorFeedback('فایل پشتیبان خالی است.');
           return;
         }
-        const parsed = JSON.parse(raw) as unknown;
+        let content = raw;
+        if (isEncryptedCloudBackupEnvelope(raw)) {
+          try {
+            content = await decryptBackupPayloadFromCloud(raw, filePassword);
+            setFilePassword('');
+            setRepeatPassword('');
+          } catch {
+            setErrorFeedback('رمز فایل نادرست است یا فایل آسیب دیده است. اطلاعات تغییر نکرد.');
+            return;
+          }
+        }
+        const parsed = JSON.parse(content) as unknown;
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           setErrorFeedback('ساختار فایل پشتیبان معتبر نیست.');
           return;
@@ -1047,7 +1084,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
         setFeedback('اطلاعات مطب با موفقیت بازیابی شد.');
       } catch (err) {
         if (err instanceof Error && err.message === 'CANCELLED_BY_USER') return;
-        setErrorFeedback('فایل انتخاب‌شده معتبر نیست یا امکان پردازش آن وجود ندارد.');
+        setErrorFeedback(restoreFailureText(err));
       }
     };
     reader.readAsText(file);
@@ -2166,6 +2203,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                     ? `آخرین نسخه: ${formatPersianTimeHHMM(autoBackupStatus.cloud.lastAtIso)} (${toPersianDigits(autoBackupStatus.cloud.totalBackups)} نسخه)`
                     : 'با ثبت هر تغییر ذخیره می‌شود'}
                 </p>
+                {isAdminUser && <CloudCapacity key={firebaseUser?.uid ?? 'staff'} />}
                 {autoBackupStatus.cloud.error && (
                   <p className="text-xs text-rose-600 dark:text-rose-400">{autoBackupStatus.cloud.error}</p>
                 )}
@@ -2212,7 +2250,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
 
             <label className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/70 dark:border-emerald-800/60 bg-emerald-50/50 dark:bg-emerald-950/30 px-3.5 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-100">
               <span className="leading-relaxed">
-                پشتیبان‌گیری خودکار با ثبت هر تغییر (لوکال، ابری و گوگل درایو)
+                پشتیبان‌گیری محلی و ابری پس از تغییر و ارسال به درایو پس از فعال‌سازی رمز در این نشست
               </span>
               <input
                 type="checkbox"
@@ -2250,9 +2288,16 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   backupCreateLockRef.current = true;
                   setCreatingBackupBusy(true);
                   try {
-                    await createBackup(backupLabel.trim() || 'پشتیبان دستی مطب');
-                    triggerHaptic('success');
-                    setFeedback('پشتیبان در حافظه دستگاه و سرور ثبت شد.');
+                    const receipt = await createBackup(backupLabel.trim() || 'پشتیبان دستی مطب');
+                    if (receipt.serverConfirmed && receipt.localVerified) {
+                      triggerHaptic('success');
+                      setFeedback('نسخهٔ دستگاه بازخوانی شد و سرور ثبت پشتیبان را تأیید کرد.');
+                    } else {
+                      setErrorFeedback(receipt.localVerified
+                        ? 'فقط نسخهٔ محلی تأیید شد. ثبت پشتیبان کامل روی سرور تأیید نشد.'
+                        : receipt.serverConfirmed ? 'سرور ثبت را تأیید کرد. نسخهٔ دستگاه تأیید نشد.'
+                        : 'ذخیرهٔ پشتیبان روی دستگاه یا سرور تأیید نشد.');
+                    }
                   } catch (err) {
                     if (!(err instanceof Error && err.message === 'CANCELLED')) {
                       setErrorFeedback('ثبت پشتیبان فوری تکمیل نشد. لطفاً دوباره تلاش کنید.');
@@ -2305,30 +2350,27 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                   {serverAutoBackupBusy ? 'در حال ثبت پشتیبان سرور...' : 'پشتیبان ۲۴ ساعته سرور'}
                 </button>
               )}
-              {driveConnected && (
+              {driveConnected && isAdminUser && (
                 <div className="flex flex-wrap items-center gap-2">
+                  <p className="w-full text-xs">رمز را جداگانه نگه دارید. برای ارسال خودکار تغییرات به درایو، در هر نشست یک پشتیبان رمزدار بسازید. آرشیو روزانهٔ سرور مستقل است.</p>
                   <input
                     type="password"
                     autoComplete="new-password"
                     value={driveEncPassphrase}
                     onChange={(e) => setDriveEncPassphrase(e.target.value)}
-                    placeholder="رمز رمزنگاری درایو (اختیاری، حداقل ۸ کاراکتر)"
+                    placeholder="رمز پشتیبان درایو (الزامی، حداقل ۸ کاراکتر)"
                     aria-label="رمز رمزنگاری پشتیبان گوگل درایو"
                     className="min-h-[44px] flex-1 min-w-[200px] px-3 py-2 rounded-2xl bg-sky-50/70 dark:bg-slate-800 border border-sky-200 dark:border-sky-800 text-xs font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-500"
                   />
                   <button
                     type="button"
-                    disabled={driveBusy}
+                    disabled={driveBusy || driveEncPassphrase.length < 8}
                     onClick={async () => {
                       try {
                         triggerHaptic('medium');
                         await backupToGoogleDrive(backupLabel, driveEncPassphrase || undefined);
                         triggerHaptic('success');
-                        setFeedback(
-                          driveEncPassphrase.length >= 8
-                            ? 'پشتیبان رمزنگاری‌شده (AES-256) در پوشه MinaDental_Backups گوگل درایو ذخیره شد.'
-                            : 'در پوشه MinaDental_Backups گوگل درایو ذخیره شد.'
-                        );
+                        setFeedback('پشتیبان رمزگذاری شد و محتوای فایل پس از دریافت از درایو تأیید شد.');
                         setDriveEncPassphrase('');
                       } catch (err) {
                         const code = err instanceof Error ? err.message : '';
@@ -2348,9 +2390,25 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               )}
             </div>
 
+            <div className="space-y-2 text-sm">
+              <strong>انتقال رمزگذاری‌شدهٔ اطلاعات این دستگاه</strong>
+              <p>این فایل شامل اطلاعات بارگذاری‌شده روی دستگاه است و ممکن است کامل نباشد. رمز را جدا از فایل نگه دارید. برای بازیابی، رمز فایل را وارد کنید و فایل را انتخاب کنید. بازیابی کل مطب به اینترنت و تأیید نیاز دارد.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input type="password" autoComplete="off" aria-label="رمز فایل" placeholder="رمز فایل" disabled={preparing}
+                  className="rounded-xl border p-3 dark:bg-slate-900" value={filePassword}
+                  onChange={e=>{setFilePassword(e.target.value);setPreparedFile(null);}} />
+                <input type="password" autoComplete="new-password" aria-label="تکرار رمز برای ساخت فایل" placeholder="تکرار رمز برای ساخت فایل" disabled={preparing}
+                  className="rounded-xl border p-3 dark:bg-slate-900" value={repeatPassword}
+                  onChange={e=>{setRepeatPassword(e.target.value);setPreparedFile(null);}} />
+              </div>
+              <button type="button" className="min-h-[44px] rounded-xl bg-sky-700 text-white px-4" disabled={preparing || !canManageStaffAndBackup} onClick={prepareDeviceFile}>
+                {preparing ? 'در حال رمزگذاری…' : 'ساخت فایل با رمز ۱۲ نویسه‌ای یا بیشتر'}
+              </button>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={!preparedFile || !canManageStaffAndBackup}
                 onClick={handleDownloadBackupJson}
                 className="min-h-[44px] px-3.5 py-2 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
               >
@@ -2359,11 +2417,12 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
               </button>
               <button
                 type="button"
+                disabled={!preparedFile || !canManageStaffAndBackup}
                 onClick={async () => {
-                  const json = exportClinicJson();
-                  const blob = new Blob([json], { type: 'application/json' });
+                  if (!preparedFile || !canManageStaffAndBackup) return;
+                  const blob = preparedFile;
                   const res = await shareClinicContent({
-                    title: 'پشتیبان کامل مینادنتال',
+                    title: 'نسخهٔ رمزگذاری‌شدهٔ دستگاه',
                     text: 'نسخه پشتیبان کلینیک مینادنتال',
                     fileName: `MinaDental-Backup-${getTodayJalaliKey()}.json`,
                     fileBlob: blob,
@@ -2567,8 +2626,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
                         message: `اطلاعات به نسخه «${b.label}» برگردانده شود؟`,
                         confirmLabel: 'بازیابی',
                         onConfirm: async () => {
-                          await restoreFromBackupPayload(parsed);
-                          setFeedback(`نسخه «${b.label}» بازیابی شد.`);
+                          try {
+                            await restoreFromBackupPayload(parsed);
+                            setFeedback(`نسخه «${b.label}» بازیابی شد.`);
+                          } catch (err) {
+                            if (err instanceof Error && err.message === 'CANCELLED') return;
+                            setErrorFeedback(restoreFailureText(err));
+                          }
                         },
                       });
                     } catch {
@@ -3549,7 +3613,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             </label>
 
             <label className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200 pt-1">
-              <span>پشتیبان‌گیری خودکار با ثبت هر تغییر (لوکال، ابری و گوگل درایو)</span>
+              <span>پشتیبان‌گیری محلی و ابری پس از تغییر و ارسال به درایو پس از فعال‌سازی رمز در این نشست</span>
               <input
                 type="checkbox"
                 checked={reminderPrefs.autoBackupOnChange !== false}
@@ -4542,3 +4606,13 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     </ModulePageShell>
   );
 };
+
+function restoreFailureText(err: unknown): string {
+  const reason = err instanceof Error ? err.message : '';
+  if (reason === 'RESTORED_SERVER_ONLY') return 'سرور بازیابی شد. همگام‌سازی کامل نشد. بازیابی را تکرار نکنید.';
+  if (reason === 'RESTORE_PENDING_EDITS') return 'ابتدا صف آفلاین و تعارض‌های باز را بررسی کنید.';
+  if (reason === 'BACKUP_NOT_CONFIRMED') return 'پشتیبان پیش از بازیابی تأیید نشد. بازیابی متوقف شد.';
+  if (reason === 'RESTORE_REQUIRES_SERVER') return 'برای بازیابی باید به سرور متصل باشید.';
+  if (reason.startsWith('نسخه ناقص')) return reason;
+  return 'بازیابی تأیید نشد. پیش از تلاش مجدد، وضعیت سرور و فایل را بررسی کنید.';
+}

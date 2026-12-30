@@ -213,9 +213,7 @@ export const FullMouthVisitPlannerSheet: React.FC<FullMouthVisitPlannerSheetProp
   const patientTreatments = useMemo(() => {
     if (!resolvedPatient) return [];
     return treatments.filter(
-      (t) =>
-        t.patientId === resolvedPatient.id ||
-        t.patientName.trim() === resolvedPatient.fullName.trim()
+      (t) => Boolean(t.patientId) && t.patientId === resolvedPatient.id
     );
   }, [treatments, resolvedPatient]);
 
