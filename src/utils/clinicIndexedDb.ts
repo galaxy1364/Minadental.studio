@@ -1846,11 +1846,13 @@ export function activateClinicCacheScope(actorUid: string, scope: string): void 
   }
   vaultGrant = null;
   cacheGrant = { actorUid, scope, verifiedAt: Date.now() };
+  setDeviceCacheActor(actorUid);
   setOutboxActiveOwnerUid(actorUid);
 }
 
 export function clearClinicCacheScope(expected?: string): void {
   if (!expected || cacheGrant?.scope === expected) {
+    if (cacheGrant && deviceActor === cacheGrant.actorUid) setDeviceCacheActor(null);
     cacheGrant = null;
     vaultGrant = null;
   }
