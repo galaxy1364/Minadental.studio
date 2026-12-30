@@ -1553,6 +1553,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         entityType,
         record,
         expectedUpdatedAt,
+        requirePatientVersion: true,
         actorUid: req.user!.uid,
         actorEmail: req.user!.email!.toLowerCase(),
         ctx,

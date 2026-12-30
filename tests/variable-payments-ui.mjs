@@ -271,6 +271,28 @@ try {
       assert.ok(bodySecondDevice.includes('۴۰٬۰۰۰٬۰۰۰'), 'Second browser session must show 40,000,000 remaining');
       assert.ok(bodySecondDevice.includes('۱/۶') || bodySecondDevice.includes('۱ از ۶'), 'Second browser session must show 1 of 6 settled');
       await page2.screenshot({ path: join(artifactDir, `${browserName}-second-device-40m.png`), fullPage: false });
+
+      // Both signed-in browser contexts edit the same version of a disposable patient.
+      const patient = {...p,id:'qa-edit-race',phone:'09000000802',fileNumber:'5002'};
+      const seed = await upsertEntitySql({...ownerActor,entityType:'patient',record:patient});
+      const edit = (page, name, version) => page.evaluate(async payload => {
+        const response = await fetch('/api/sql/entity', {
+          method:'POST', headers:{'Content-Type':'application/json','X-Idempotency-Key':payload.key},
+          body:JSON.stringify(payload.body)
+        });
+        return {status:response.status,body:await response.json()};
+      }, {key:randomUUID(),body:{entityType:'patient',record:{...patient,fullName:name},expectedUpdatedAt:version}});
+      const names = ['ویرایش آزمایشی اول','ویرایش آزمایشی دوم'];
+      const writes = await Promise.all([edit(page1,names[0],seed.entityUpdatedAtIso),edit(page2,names[1],seed.entityUpdatedAtIso)]);
+      assert.deepEqual(writes.map(x=>x.status).sort(),[200,409]);
+      const winner = writes.findIndex(x=>x.status===200);
+      const saved = writes[winner].body;
+      assert.equal(writes[1-winner].body.code,'CONFLICT_STALE_VERSION');
+      assert.notEqual(saved.entityUpdatedAtIso,seed.entityUpdatedAtIso);
+      assert.equal((await edit(page2,'ویرایش بدون نسخه',undefined)).status,409);
+      assert.equal((await pool.query('select full_name from patients where id=$1',[patient.id])).rows[0].full_name,names[winner]);
+      assert.equal((await edit(page2,'ویرایش هماهنگ شده',saved.entityUpdatedAtIso)).status,200);
+      console.log('MD13 two sessions: single winner, stale and unversioned writes rejected, fresh retry accepted');
     } finally {
       await ctx2.close();
     }

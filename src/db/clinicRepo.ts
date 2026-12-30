@@ -1780,6 +1780,7 @@ export async function upsertEntitySql(params: {
     adjustment?: { kind: 'refund' | 'reversal'; originalId: string; reason: string };
   };
   expectedUpdatedAt?: string;
+  requirePatientVersion?: boolean;
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
@@ -2010,7 +2011,7 @@ export async function upsertEntitySql(params: {
           }
         } else {
           occWarning = true;
-          if (process.env.STRICT_OCC === 'true') {
+          if (process.env.STRICT_OCC === 'true' || (entityType === 'patient' && params.requirePatientVersion)) {
             throw new Error(`CONFLICT_STALE_VERSION:${currentIso}`);
           }
           console.warn('[OCC_BYPASS_WARNING]', {
@@ -2033,6 +2034,8 @@ export async function upsertEntitySql(params: {
         if (!patValidation.ok) {
           throw new Error(`INVALID_PATIENT_DATA:${patValidation.message}`);
         }
+        // Advance the revision even within one millisecond or after clock skew.
+        const patientWriteTime = new Date(Math.max(Date.now(), (existingMeta?.updatedAt?.getTime() ?? 0) + 1));
         const packedNotes = packPatientNotesForSql(p);
         await tx
           .insert(patients)
@@ -2049,7 +2052,7 @@ export async function upsertEntitySql(params: {
             notes: packedNotes,
             createdByUid: p.createdByUid || actorUid,
             isLocked: true,
-            updatedAt: new Date(),
+            updatedAt: patientWriteTime,
           })
           .onConflictDoUpdate({
             target: patients.id,
@@ -2063,7 +2066,7 @@ export async function upsertEntitySql(params: {
               medicalAlerts: p.medicalAlerts || 'ندارد',
               notes: packedNotes,
               archivedAt: null,
-              updatedAt: new Date(),
+              updatedAt: patientWriteTime,
             },
           });
       } else if (entityType === 'appointment') {
@@ -7396,7 +7399,9 @@ export async function storeIdempotencyKeySql(params: {
 
   // Opportunistic pruning (~5% of writes) to keep the table compact
   if (Math.random() < 0.05) {
-    await db.delete(idempotencyKeys).where(lt(idempotencyKeys.expiresAt, new Date()));
+    await db.delete(idempotencyKeys).where(and(
+      lt(idempotencyKeys.expiresAt, new Date()), sql`${idempotencyKeys.entityType} <> 'financial_plan'`
+    ));
   }
 }
 
@@ -7451,7 +7456,7 @@ export async function pruneExpiredOperationalTablesSql(): Promise<{
   const [deletedIdem, deletedRates] = await Promise.all([
     db
       .delete(idempotencyKeys)
-      .where(lt(idempotencyKeys.expiresAt, now))
+      .where(and(lt(idempotencyKeys.expiresAt, now), sql`${idempotencyKeys.entityType} <> 'financial_plan'`))
       .returning({ scopeKey: idempotencyKeys.scopeKey }),
     db
       .delete(rateLimits)
@@ -9734,19 +9739,25 @@ export async function collectVariableInstallmentPlanSql(params: {
     const existingIdem = await tx
       .select()
       .from(idempotencyKeys)
-      .where(and(eq(idempotencyKeys.scopeKey, scopeKey), gt(idempotencyKeys.expiresAt, new Date())))
+      .where(eq(idempotencyKeys.scopeKey, scopeKey))
       .limit(1);
     if (existingIdem[0]) {
+      // A receipt survives normal cache expiry. Never rebook an ambiguous retry.
+      if (existingIdem[0].actorUid !== actorUid || existingIdem[0].clinicId !== CLINIC_ID ||
+          existingIdem[0].entityType !== 'financial_plan') {
+        throw new Error('CONFLICT_RECEIPT_OWNER:شناسه عملیات متعلق به این کاربر نیست.');
+      }
       const stored = JSON.parse(existingIdem[0].responseJson || '{}') as {
         _digest?: string;
         result?: VariableCollectionSqlResult;
       };
-      if (stored._digest && stored._digest !== requestDigest) {
+      if (!stored._digest || stored._digest !== requestDigest) {
         throw new Error('IDEMPOTENCY_PAYLOAD_MISMATCH:شناسه یکتای عملیات با اطلاعات متفاوت قبلاً استفاده شده است.');
       }
       if (stored.result && stored.result.ok) {
         return { ...stored.result, replayed: true };
       }
+      throw new Error('CONFLICT_RECEIPT_STATE:رسید قبلی نیاز به بررسی دارد.');
     }
 
     const [clinicRow] = await tx

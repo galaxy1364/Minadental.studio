@@ -14,7 +14,7 @@ assert.equal(env.MINADENTAL_NO_AUTO_START, '1');
 const { validateVariableCollectionRequest, parseLockedFinanceMonths } = await import('../src/domain/variableCollection.ts');
 const { installmentStep, applyCollection } = await import('../src/domain/collection.ts');
 const { pool } = await import('../src/db/index.ts');
-const { CLINIC_ID, setStaffPasswordSql, upsertEntitySql } = await import('../src/db/clinicRepo.ts');
+const { CLINIC_ID, setStaffPasswordSql, upsertEntitySql, pruneExpiredOperationalTablesSql } = await import('../src/db/clinicRepo.ts');
 const { createClinicApiApp } = await import('../server.ts');
 
 // --- P0-03: Real Jalali calendar validation ---
@@ -204,6 +204,23 @@ try {
     const v5 = await varPay({ patientId: 'mx-p1', planId: 'mx-m01', amount: 5_000_000, currencyUnit: 'TOMAN', paymentMethod: 'cash', paidDateKey: '1405-10-08' }, 'mx-m01-v5');
     assert.equal(v5.status, 200);
     assert.equal(v5.json.outstandingAfter, 3_000_000);
+    // Forget the HTTP result, expire the short-lived cache and retry from two connections.
+    const key = 'mx-m01-v5';
+    const original = {patientId:'mx-p1',planId:'mx-m01',amount:5_000_000,currencyUnit:'TOMAN',paymentMethod:'cash',paidDateKey:'1405-10-08'};
+    const expired = await pool.query("update idempotency_keys set expires_at=now()-interval '2 days' where scope_key=$1", ['varplan:'+CLINIC_ID+':'+key]);
+    assert.equal(expired.rowCount,1);
+    await pruneExpiredOperationalTablesSql();
+    const snapshot = async () => (await pool.query("select (select count(*) from financial_items where kind='payment') payments,count(*) entries,sum(debit_rial) debits,sum(credit_rial) credits from ledger_entries")).rows[0];
+    const initial = await snapshot();
+    for(const retry of await Promise.all([varPay(original,key),varPay(original,key)])){
+      assert.equal(retry.status,200);
+      assert.equal(retry.json.replayed,true);
+      assert.equal(retry.json.receiptId,v5.json.receiptId);
+      assert.equal(retry.json.outstandingAfter,3_000_000);
+    }
+    assert.equal((await varPay({...original,amount:4_000_000},key)).status,409);
+    assert.deepEqual(await snapshot(), initial);
+    console.log('MD13 delayed duplicate retries after cleanup: one receipt and unchanged ledger');
 
     // M02: stale ordinary 8M must be rejected
     const stale8 = await ordPay({
