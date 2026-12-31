@@ -519,6 +519,40 @@ try {
   console.log('MD28 caller lookup selects earliest remaining booked appointment');
   console.log('MD28 reception arrival, doctor treatment, retry, completion and reminder removal passed');
 
+  // MD31: race two operations and inspect persisted state after a late failure.
+  const inventoryRecord={id:'md31-a',name:'QA gauze',category:'مواد مصرفی',quantity:5,minQuantity:1,unit:'عدد',supplier:''};
+  assert.equal((await write(d,inventoryRecord,randomUUID(),undefined,'inventory')).status,200);
+  const line={itemId:inventoryRecord.id,itemName:inventoryRecord.name,unit:'عدد',quantity:3};
+  const stocked={...procedure,id:'md31-first',consumedInventory:[line]};
+  const stock=(page,record,key=randomUUID())=>post(page,'/api/sql/treatment-stock',key,{entityType:'treatment',record});
+  const inspectStock=async()=>{
+    const view=await boot(d);
+    const rows=(await pool.query('select reminder_prefs_json from clinics where clinic_id=$1',[CLINIC_ID])).rows;
+    const prefs=JSON.parse(rows[0].reminder_prefs_json);
+    return [view.inventory.find(x=>x.id===inventoryRecord.id).quantity,
+      view.treatments.filter(x=>x.id.startsWith('md31-')).length,
+      (prefs.inventoryMovements||[]).filter(x=>x.itemId===inventoryRecord.id).length];
+  };
+  assert.equal((await stock(b,stocked)).status,403);
+  assert.equal((await stock(d,{...stocked,status:'planned'})).status,409);
+  assert.equal((await stock(d,{...stocked,consumedInventory:[line,{...line,itemId:'md31-z-missing'}]})).status,409);
+  assert.deepEqual(await inspectStock(),[5,0,0]);
+  const keys=[randomUUID(),randomUUID()];
+  const competing=[stocked,{...stocked,id:'md31-second'}];
+  const results=await Promise.all(competing.map((rec,i)=>stock(d,rec,keys[i])));
+  assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
+  const won=results.findIndex(x=>x.status===200);
+  assert.equal((await stock(d,competing[won],keys[won])).status,200);
+  assert.deepEqual(await inspectStock(),[2,1,1]);
+  const current=(await boot(d)).treatments.find(x=>x.id===competing[won].id);
+  assert.equal(current.consumedInventory[0].quantity,3);
+  const editStock=record=>post(d,'/api/sql/treatment-stock',randomUUID(),{
+    entityType:'treatment',record,expectedUpdatedAt:current.updatedAtIso});
+  assert.equal((await editStock({...current,consumedInventory:[{...line,quantity:1}]})).status,409);
+  assert.equal((await editStock({...current,notes:'QA edit'})).status,200);
+  assert.deepEqual(await inspectStock(),[2,1,1]);
+  console.log('MD31 permissions, plan, late rollback, concurrent depletion, replay and edit passed');
+
   await pool.query("update staff_members set active=false where role in ('doctor','admin')");
   const unavailable=await (await fetch(bookingURL+'info')).json();
   assert.equal(unavailable.enabled,false);

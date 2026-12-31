@@ -1416,7 +1416,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
     res.json({ ok: true, report });
   });
 
-  app.post(['/api/sql/entity', '/api/sql/collect-installment'], requireAuth, async (req: AuthRequest, res) => {
+  app.post(['/api/sql/entity', '/api/sql/treatment-stock', '/api/sql/collect-installment'], requireAuth, async (req: AuthRequest, res) => {
     const ctx = await resolveAuthorizedStaff(req, res);
     if (!ctx || !req.user?.email) return;
 
@@ -1427,6 +1427,11 @@ export async function createClinicApiApp(): Promise<express.Express> {
     }
     const entityType = parsed.data.entityType as ClinicEntityType;
     const { record, expectedUpdatedAt } = parsed.data;
+    const atomicStock = req.path === '/api/sql/treatment-stock';
+    if (atomicStock && (entityType !== 'treatment' || !Array.isArray(record.consumedInventory) || !record.consumedInventory.length)) {
+      res.status(400).json({error:'درخواست مصرف مواد ناقص است.'});
+      return;
+    }
     if (req.path === '/api/sql/collect-installment' &&
         (entityType !== 'financial' || !record.collectionRequest)) {
       res.status(400).json({error:'درخواست وصول قسط ناقص است.'});
@@ -1555,6 +1560,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
         record,
         expectedUpdatedAt,
         requirePatientVersion: true,
+        atomicStock,
         actorUid: req.user!.uid,
         actorEmail: req.user!.email!.toLowerCase(),
         ctx,
@@ -1639,6 +1645,10 @@ export async function createClinicApiApp(): Promise<express.Express> {
       }
       if (msg.startsWith('INVALID_IMPLANT_DATA:')) {
         res.status(400).json({ error: msg.slice('INVALID_IMPLANT_DATA:'.length) });
+        return;
+      }
+      if (msg === 'CONFLICT_STOCK') {
+        res.status(409).json({code: msg, error:'ثبت هم‌زمان درمان و انبار انجام نشد. موجودی و مصرف قبلی را بررسی کنید.'});
         return;
       }
       if (msg.startsWith('INVALID_TREATMENT_DATA:')) {
