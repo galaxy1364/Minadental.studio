@@ -1719,6 +1719,22 @@ export async function createClinicApiApp(): Promise<express.Express> {
         ctx,
       });
       res.setHeader('Cache-Control', 'no-store');
+      const pending = req.get('X-Pending-Payment');
+      if (pending) {
+        const key = normalizeIdempotencyKey(pending);
+        if (!key || !req.user?.uid) throw Error('INVALID_PAYMENT_KEY');
+        const receipt = await pool.query(
+          "select response_json from idempotency_keys where scope_key=$1 and clinic_id=$2 and actor_uid=$3 and entity_type='financial_plan'",
+          ['varplan:' + CLINIC_ID + ':' + key, CLINIC_ID, req.user.uid]
+        );
+        if (receipt.rows.length) {
+          const result = JSON.parse(receipt.rows[0].response_json).result;
+          if (!result?.ok || !result.receiptId || result.planId !== state.planId ||
+              result.patientId !== state.patientId) throw Error('INVALID_PAYMENT_SCOPE');
+          res.status(200).json({...state, recoveredReceipt:{...result,replayed:true}});
+          return;
+        }
+      }
       res.status(200).json(state);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
