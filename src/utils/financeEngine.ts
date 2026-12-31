@@ -278,11 +278,17 @@ export function computeClinicCashflowSummary(params: {
   const clinicManualExpenses = realExpenses.reduce((s, f) => s + Math.max(0, f.amount || 0), 0);
 
   // Indexed lab orders lookup O(L)
+  const legacyCosts = new Map<string, number[]>();
   const labOrderTrtIds = new Set<string>();
   const labOrderCostsByPatTooth = new Map<string, number[]>();
   for (const l of labOrders) {
-    if (l.linkedTreatmentId) labOrderTrtIds.add(l.linkedTreatmentId);
+    if (l.linkedTreatmentId) labOrderTrtIds.add(`${l.patientId}::${l.linkedTreatmentId}`);
     const key = `${l.patientId}::${l.toothPalmer}`;
+    if (!l.linkedTreatmentId) {
+      const values = legacyCosts.get(key) ?? [];
+      values.push(l.cost || 0);
+      legacyCosts.set(key, values);
+    }
     let costs = labOrderCostsByPatTooth.get(key);
     if (!costs) {
       costs = [];
@@ -300,8 +306,8 @@ export function computeClinicCashflowSummary(params: {
   let extraTreatmentLabCost = 0;
   for (const t of activeTreatments) {
     if ((t.labCost || 0) <= 0) continue;
-    if (labOrderTrtIds.has(t.id)) continue;
-    const patCosts = labOrderCostsByPatTooth.get(`${t.patientId}::${t.toothPalmer}`);
+    if (labOrderTrtIds.has(`${t.patientId}::${t.id}`)) continue;
+    const patCosts = legacyCosts.get(`${t.patientId}::${t.toothPalmer}`);
     const matched = patCosts?.some((c) => Math.abs(c - (t.labCost || 0)) < 1000);
     if (!matched) {
       extraTreatmentLabCost += Math.max(0, t.labCost || 0);
@@ -1499,8 +1505,8 @@ export function computeClinicPnLReport(params: {
   const labLinkedTrtIds = new Set<string>();
   const labPatToothKeys = new Set<string>();
   for (const l of labOrders) {
-    if (l.linkedTreatmentId) labLinkedTrtIds.add(l.linkedTreatmentId);
-    if (l.patientId && l.toothPalmer) labPatToothKeys.add(`${l.patientId}::${l.toothPalmer}`);
+    if (l.linkedTreatmentId) labLinkedTrtIds.add(`${l.patientId}::${l.linkedTreatmentId}`);
+    else if (l.patientId && l.toothPalmer) labPatToothKeys.add(`${l.patientId}::${l.toothPalmer}`);
   }
 
   const unbookedLabOrdersCost = labOrders
@@ -1519,7 +1525,7 @@ export function computeClinicPnLReport(params: {
     .filter(
       (t) =>
         (t.labCost || 0) > 0 &&
-        !labLinkedTrtIds.has(t.id) &&
+        !labLinkedTrtIds.has(`${t.patientId}::${t.id}`) &&
         !labPatToothKeys.has(`${t.patientId}::${t.toothPalmer}`)
     )
     .reduce((s, t) => s + Math.max(0, t.labCost || 0), 0);
@@ -2081,11 +2087,16 @@ export function computeTreatmentProfitabilityReport(params: {
     svcById.set(s.id, s);
     svcByTitle.set(s.title, s);
   });
-  const labByTrtId = new Map<string, LabOrder>();
+  const labByTrtId = new Map<string, number>();
+  const countedLabOrders = new Set<string>();
   const labByPatTooth = new Map<string, LabOrder>();
   labOrders.forEach((l) => {
-    if (l.linkedTreatmentId && !labByTrtId.has(l.linkedTreatmentId)) {
-      labByTrtId.set(l.linkedTreatmentId, l);
+    if (l.linkedTreatmentId) {
+      if (countedLabOrders.has(l.id)) return;
+      countedLabOrders.add(l.id);
+      const key = `${l.patientId}::${l.linkedTreatmentId}`;
+      labByTrtId.set(key, (labByTrtId.get(key) ?? 0) + safeNonNegMoney(l.cost));
+      return;
     }
     if (l.patientId && l.toothPalmer && !labByPatTooth.has(`${l.patientId}::${l.toothPalmer}`)) {
       labByPatTooth.set(`${l.patientId}::${l.toothPalmer}`, l);
@@ -2121,10 +2132,10 @@ export function computeTreatmentProfitabilityReport(params: {
     .forEach((t) => {
       const svc = svcById.get(t.serviceId) || svcByTitle.get(t.title);
       const linkedLab =
-        labByTrtId.get(t.id) ||
-        (t.patientId && t.toothPalmer ? labByPatTooth.get(`${t.patientId}::${t.toothPalmer}`) : undefined);
+        labByTrtId.get(`${t.patientId}::${t.id}`) ??
+        (t.patientId && t.toothPalmer ? labByPatTooth.get(`${t.patientId}::${t.toothPalmer}`)?.cost : undefined);
       const revenue = Math.max(0, t.finalPrice || 0);
-      const labCost = Math.max(t.labCost || 0, linkedLab?.cost || 0);
+      const labCost = Math.max(t.labCost || 0, linkedLab || 0);
       const materialCost =
         Math.max(0, t.materialCost || 0) +
         Math.max(0, t.otherCost || 0) ||

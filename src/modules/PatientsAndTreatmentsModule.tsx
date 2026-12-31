@@ -1,3 +1,4 @@
+import { matchesTreatmentOrder, planWithdrawal } from '../domain/treatmentSupply';
 import { syncTreatmentVisit, visitMatches, type VisitLink } from '../domain/treatmentVisit';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { copyTextSafely } from '../utils/clipboard';
@@ -1530,6 +1531,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setTreatmentSheetOpen(true);
   };
 
+  const recordedSupply = !!(editingTreatmentId &&
+    treatments.find(t => t.id === editingTreatmentId)?.consumedInventory?.length);
   const handleServiceSelect = (serviceId: string) => {
     setTrtServiceId(serviceId);
     const srv = services.find((s) => s.id === serviceId);
@@ -1655,6 +1658,17 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       ? treatments.find((x) => x.id === editingTreatmentId)
       : undefined;
 
+    if (editingTreatmentId && !existingTrt) {
+      setTrtFormError('درمان یافت نشد. پرونده را دوباره باز کنید.');
+      return;
+    }
+    const plan = planWithdrawal(trtStatus, recordedSupply, hasPermission('inventory_manage'), trtConsumables, inventory);
+    if (plan.error) {
+      setTrtFormError(plan.error);
+      setErrorFeedback(plan.error);
+      return;
+    }
+
     const explicitSurfaceConditions: Partial<Record<ToothSurfaceKey, ToothSurfaceCondition>> | undefined =
       trtSurfaces.length > 0
         ? trtSurfaces.reduce((acc, k) => {
@@ -1697,7 +1711,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         surfaceConditions: snapSurfaces,
         endoSnapshot: snapEndo,
         consumedInventory:
-          trtConsumables.length > 0
+          plan.withdraw
             ? trtConsumables.map((c) => ({
                 itemId: c.inventoryItemId,
                 itemName: c.itemName,
@@ -1731,7 +1745,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         );
       }
 
-      if (!editingTreatmentId && trtConsumables.length > 0) {
+      if (plan.withdraw) {
         await consumeInventoryForTreatment({
           patientId: patient.id,
           patientName: patient.fullName,
@@ -1758,8 +1772,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       if (trtAutoSendToLab && (trtStatus === 'completed' || trtStatus === 'in_progress')) {
         const existingLinkedLab = labOrders.find(
           (lo) =>
-            lo.linkedTreatmentId === savedTrt.id ||
-            (lo.patientId === patient.id &&
+            matchesTreatmentOrder(lo, patient.id, savedTrt.id,
               lo.toothPalmer === selectedTooth &&
               lo.sendDateKey === (trtDateKey || getTodayJalaliKey()) &&
               lo.workType === labReq.workType)
@@ -5846,7 +5859,12 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   </span>
                 )}
               </div>
-              <RadioSelectField
+              {recordedSupply || trtStatus === 'planned' || !hasPermission('inventory_manage') ? (
+                <p className="text-xs leading-6">{recordedSupply
+                  ? 'مصرف قبلاً ثبت شده است. اصلاح موجودی را در انبار انجام دهید.'
+                  : trtStatus === 'planned' ? 'پس از شروع درمان می‌توانید مواد مصرفی را انتخاب کنید.'
+                  : 'انتخاب مواد به دسترسی مدیریت انبار نیاز دارد.'}</p>
+              ) : <RadioSelectField
                 title="انتخاب متریال مصرفی جلسه درمان"
                 value=""
                 placeholder="+ انتخاب متریال مصرفی جلسه درمان..."
@@ -5883,7 +5901,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                     ];
                   });
                 }}
-              />
+              />}
               {trtConsumables.map((c, idx) => (
                 <div
                   key={c.inventoryItemId}
@@ -5893,6 +5911,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   <input
                     type="text"
                     inputMode="numeric"
+                    disabled={recordedSupply}
                     value={toPersianDigits(c.quantityPieces)}
                     onChange={(e) => {
                       const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
@@ -5905,6 +5924,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
                   />
                   <button
                     type="button"
+                    disabled={recordedSupply}
                     onClick={() => setTrtConsumables((prev) => prev.filter((_, i) => i !== idx))}
                     className="text-rose-600 font-black text-[11px]"
                   >

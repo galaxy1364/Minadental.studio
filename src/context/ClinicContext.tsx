@@ -6204,7 +6204,7 @@ export const ClinicProvider: React.FC<{
       }>;
     }) => {
       if (!params.consumables || params.consumables.length === 0) return;
-      if (!hasPermission('inventory_manage') && !hasPermission('treatments_write')) return;
+      if (!hasPermission('inventory_manage')) throw new Error('INVENTORY_PERMISSION');
 
       const today = getTodayJalaliKey();
       const timeStr = getCurrentIranTehranTimeHHMM();
@@ -6212,9 +6212,9 @@ export const ClinicProvider: React.FC<{
       const updatedMap = new Map<string, InventoryItem>();
 
       for (const c of params.consumables) {
-        if (c.quantityPieces <= 0) continue;
+        if (!Number.isSafeInteger(c.quantityPieces) || c.quantityPieces <= 0) throw new Error('INVALID_QUANTITY');
         const baseItem = updatedMap.get(c.inventoryItemId) || inventory.find((i) => i.id === c.inventoryItemId);
-        if (!baseItem) continue;
+        if (!baseItem || baseItem.quantity < c.quantityPieces) throw new Error('STOCK_UNAVAILABLE');
         const balanceBefore = baseItem.quantity;
         const { updatedItem, deductedBatches } = deductInventoryFefo(baseItem, {
           quantity: c.quantityPieces,
@@ -6258,7 +6258,7 @@ export const ClinicProvider: React.FC<{
         setInventory((prev) => prev.map((x) => (failedIds.has(x.id) ? prevInventoryById.get(x.id) || x : x)));
       }
       const persistedMovements = newMovements.filter((m) => !failedIds.has(m.itemId));
-      if (persistedMovements.length === 0) return;
+      if (!persistedMovements.length) throw new Error('STOCK_WRITE_FAILED');
       const nextMovements = [...persistedMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
       setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
       if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
@@ -6275,7 +6275,8 @@ export const ClinicProvider: React.FC<{
           lastSqlRevisionRef.current = rev.revision;
           lastSqlSyncTimeRef.current = rev.serverTime;
         } catch (err) {
-          if (!(err instanceof SqlForbiddenError)) {
+          if (err instanceof SqlForbiddenError) throw err;
+          else {
             await requireQueued(firebaseUser?.uid, {
               id: `invops:trt:${params.treatmentId}`,
               method: 'INVENTORY_OPS',
@@ -6286,6 +6287,7 @@ export const ClinicProvider: React.FC<{
           }
         }
       }
+      if (failedIds.size) throw new Error('STOCK_PARTIAL_WRITE');
     },
     [
       hasPermission,
