@@ -48,12 +48,14 @@ try{
     await page.waitForTimeout(2500);
     assert.ok((await page.locator('#root').innerText()).length>40);
     if(restart){
-      for(const width of [360,412]){
-        await page.setViewportSize({width,height:820});
+      for(const width of [320,360,412]){
+        await page.emulateMedia({reducedMotion:width===320?'reduce':'no-preference'});
+        await page.evaluate(w=>document.documentElement.style.fontSize=w===320?'125%':'',width);
+        await page.setViewportSize({width,height:width===320?560:820});
         await page.waitForTimeout(450);
         await page.screenshot({path:'md33-'+width+'.png'});
         assert.ok(await page.locator('.md-service-tile').count()>0);
-        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.md-service-tile')].every(t=>t.scrollWidth<=t.clientWidth+1)));
+        assert.deepEqual(await page.locator('.md-service-tile').evaluateAll(ts=>ts.filter(t=>t.scrollWidth>t.clientWidth+1).map(t=>[t.dataset.module,t.scrollWidth,t.clientWidth])),[]);
       }
       console.log('MD33 tiles fit 360 and 412');
       await page.locator('.md-service-tile').filter({hasText:'تنظیمات'}).last().click();
@@ -64,6 +66,32 @@ try{
       await page.screenshot({path:'md33-storage.png'});
       assert.equal(await page.getByText('نصب اپ',{exact:true}).count(),0);
       console.log('MD33 trial storage panel passed');
+      for (const mod of ['finance','lab']){
+        await page.goto(url+'?module='+mod);
+        await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click({timeout:10000});
+        await page.waitForTimeout(1800);
+        if(mod==='finance'){
+          await page.locator('.md-money').waitFor({timeout:8000});
+          await page.screenshot({path:'md33-finance.png'});
+          const next=page.locator('[data-testid="module-next"]:visible').first();
+          const tabs=next.locator('..');
+          console.log('MD34 tabs',await page.locator('.md-tabs button').evaluateAll(bs=>bs.map(b=>[b.dataset.testid,b.getAttribute('aria-label'),b.offsetWidth])));
+          assert.equal(await next.getAttribute('aria-label',{timeout:4000}),'تب بعدی');
+          const before=await tabs.locator('[aria-selected=true]').first().textContent();
+          await next.click({timeout:5000});
+          await page.waitForTimeout(650);
+          assert.notEqual(await tabs.locator('[aria-selected=true]').first().textContent(),before);
+        } else {
+          console.log('lab actions',await page.locator('button[aria-label]:visible').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label'))));
+          await page.getByLabel('کار لابراتوار جدید',{exact:true}).first().click({timeout:8500});
+          await page.locator('#lab-order-main-form').waitFor({timeout:8000});
+          await page.waitForTimeout(650);
+          await page.screenshot({path:'md33-lab.png'});
+          assert.ok(await page.locator('[form="lab-order-main-form"]').isDisabled());
+          assert.ok((await page.getByTestId('lab-issues').innerText()).length>4);
+        }
+        console.log('MD34 validated',mod);
+      }
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
     await ctx.close();ctx=null;

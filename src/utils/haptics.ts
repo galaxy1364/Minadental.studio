@@ -12,112 +12,36 @@ const HAPTIC_PREF_KEY = 'minadental_haptics_enabled_v1';
 const SOUND_PREF_STORAGE_NAME = 'minadental_taptic_sound_v1';
 
 let audioCtx: AudioContext | null = null;
-let iosSwitchInput: HTMLInputElement | null = null;
-let iosSwitchLabel: HTMLLabelElement | null = null;
-
-function isIOSDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return (
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  );
+interface NativeHaptics {
+  impact: (o:{style:string})=>Promise<void>;
+  notification:(o:{type:string})=>Promise<void>;
+  selectionStart:()=>Promise<void>;
+  selectionChanged:()=>Promise<void>;
+  selectionEnd:()=>Promise<void>;
 }
 
-/**
- * iOS Safari 17.4+ / 18+ / 26+ hardware Taptic Engine bridge:
- * Clicking a label tied to `<input type="checkbox" switch />` inside a user gesture
- * fires Apple's native physical Taptic Engine micro-vibration on iPhone!
- */
-function ensureIOSTapticSwitch(): HTMLLabelElement | null {
-  if (typeof document === 'undefined' || !isIOSDevice()) return null;
-  if (iosSwitchLabel && document.body.contains(iosSwitchLabel)) return iosSwitchLabel;
-
-  try {
-    const id = 'minadental-ios-taptic-switch';
-    let input = document.getElementById(id) as HTMLInputElement | null;
-    if (!input) {
-      input = document.createElement('input');
-      input.type = 'checkbox';
-      input.id = id;
-      input.setAttribute('switch', '');
-      input.setAttribute('aria-hidden', 'true');
-      input.tabIndex = -1;
-      input.style.cssText =
-        'position:fixed;top:-200px;left:-200px;width:1px;height:1px;opacity:0;pointer-events:none;';
-      document.body.appendChild(input);
-    }
-    iosSwitchInput = input;
-
-    let label = document.querySelector(`label[for="${id}"]`) as HTMLLabelElement | null;
-    if (!label) {
-      label = document.createElement('label');
-      label.htmlFor = id;
-      label.setAttribute('aria-hidden', 'true');
-      label.style.cssText =
-        'position:fixed;top:-200px;left:-200px;width:1px;height:1px;opacity:0;pointer-events:none;';
-      document.body.appendChild(label);
-    }
-    iosSwitchLabel = label;
-    return label;
-  } catch {
-    return null;
+async function nativeFeedback(style:HapticStyle) {
+  if(typeof window==='undefined') return false;
+  const cap=(window as unknown as {Capacitor?:{
+    isNativePlatform?:()=>boolean; Plugins?:{Haptics?:NativeHaptics};
+    nativePromise?:(plugin:string,method:string,args:object)=>Promise<void>;
+  }}).Capacitor;
+  if (!cap?.isNativePlatform?.()) return false;
+  const plugin=cap.Plugins?.Haptics;
+  const call=(method:keyof NativeHaptics,args:Record<string,string>={})=>{
+    if (plugin?.[method]) return (plugin[method] as (options:object)=>Promise<void>)(args);
+    if (cap.nativePromise) return cap.nativePromise('Haptics',method,args);
+    throw Error('HAPTICS_UNAVAILABLE');
+  };
+  if(style==='selection'){
+    await call('selectionStart');
+    try { await call('selectionChanged'); } finally { await call('selectionEnd'); }
+  } else if(['success','warning','error'].includes(style)){
+    await call('notification',{type:style.toUpperCase()});
+  } else {
+    await call('impact',{style:style==='keyPress'?'LIGHT':style.toUpperCase()});
   }
-}
-
-function triggerIOSTapticEngine(style: HapticStyle): void {
-  // 1. Native Capacitor IPA Haptics plugin if running inside wrapped iOS IPA
-  const capHaptics = (
-    window as unknown as {
-      Capacitor?: {
-        Plugins?: {
-          Haptics?: {
-            impact?: (opts: { style: string }) => Promise<void>;
-            selectionStart?: () => Promise<void>;
-            notification?: (opts: { type: string }) => Promise<void>;
-          };
-        };
-      };
-    }
-  )?.Capacitor?.Plugins?.Haptics;
-
-  if (capHaptics) {
-    try {
-      if (style === 'selection') {
-        void capHaptics.selectionStart?.();
-      } else if (style === 'success' || style === 'warning' || style === 'error') {
-        void capHaptics.notification?.({ type: style.toUpperCase() });
-      } else {
-        const map: Record<string, string> = {
-          light: 'LIGHT',
-          medium: 'MEDIUM',
-          keyPress: 'MEDIUM',
-          heavy: 'HEAVY',
-        };
-        void capHaptics.impact?.({ style: map[style] || 'LIGHT' });
-      }
-      return;
-    } catch {
-      // fall through to WebKit Taptic switch
-    }
-  }
-
-  // 2. Real iOS Safari WebKit `<input type="checkbox" switch />` Taptic trigger
-  const label = ensureIOSTapticSwitch();
-  if (!label) return;
-  try {
-    label.click();
-    if (style === 'heavy' || style === 'keyPress' || style === 'success') {
-      window.setTimeout(() => {
-        try {
-          iosSwitchInput && label.click();
-        } catch {
-          // ignore
-        }
-      }, 42);
-    }
-  } catch {
-    // ignore
-  }
+  return true;
 }
 
 function getAudioContext(): AudioContext | null {
@@ -219,10 +143,13 @@ function playTapticMicroPulse(style: HapticStyle): void {
 export function triggerHaptic(style: HapticStyle = 'light'): void {
   if (!isHapticsEnabled()) return;
 
-  // 1. iPhone / iOS hardware Taptic Engine
-  triggerIOSTapticEngine(style);
+  void nativeFeedback(style).catch(()=>false).then(handled=>{
+    if (!handled && isHapticsEnabled()) browserFeedback(style);
+  });
+  playTapticMicroPulse(style);
+}
 
-  // 2. Android / Chromium soft vibration patterns
+function browserFeedback(style:HapticStyle) {
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     const patterns: Record<HapticStyle, number | number[]> = {
       light: 8,
@@ -241,6 +168,5 @@ export function triggerHaptic(style: HapticStyle = 'light'): void {
     }
   }
 
-  // 3. Soft acoustic Taptic feedback
-  playTapticMicroPulse(style);
+
 }

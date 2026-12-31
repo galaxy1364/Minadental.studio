@@ -18,7 +18,7 @@ import {
 } from '../../components/MonthlyViewPrimitives';
 import { PaginatedCardList } from '../../components/PaginatedCardList';
 import type { SmartSmsTarget } from '../../components/SmartSmsModal';
-import { Badge, StatCard } from '../../components/ui';
+import { Badge } from '../../components/ui';
 import { MinaCard } from '../../components/UnifiedRecordCard';
 import type { FinancialItem } from '../../types/clinic';
 import { formatJalaliDisplay, formatPersianNumber } from '../../utils/jalali';
@@ -104,56 +104,24 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
   shortToman,
 }) => {
   return (
-    <div className="space-y-3">
+    <div className="md-finance space-y-3">
       {/* Responsive Financial KPI Grid + 4-Week Jalali Chart */}
       <div
-        className={`rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 border-t-4 p-4 sm:p-5 shadow-[0_4px_16px_rgba(15,23,42,0.05)] space-y-4 ${
+        className={`md-statement rounded-[24px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-700/80 border-t-4 p-4 sm:p-5 shadow-[0_4px_16px_rgba(15,23,42,0.05)] space-y-4 ${
           netBalance >= 0 ? 'border-t-emerald-500' : 'border-t-rose-500'
         }`}
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="text-sm sm:text-base font-black text-slate-900 dark:text-slate-50">
-              {currentMonthLabel}
-            </span>
-            <Badge tone="neutral">نمای کلی مالی</Badge>
-          </div>
-          <span className="text-xs font-black text-emerald-700 dark:text-emerald-300 tabular-nums inline-flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/70 dark:border-emerald-800/70 px-2.5 py-1 rounded-full">
-            <span className="text-[11px] font-bold text-emerald-800/80 dark:text-emerald-300/80">
-              دریافتی ماه:
-            </span>
-            <span dir="ltr">+{formatPersianNumber(monthlyWeeklyStats.monthTotal)}</span>
-            <span className="text-[11px]">ت</span>
-          </span>
-        </div>
-
-        {/* Primary KPI Cards (2x2 on mobile, 4-col on desktop) */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-          <StatCard
-            label="درآمد کل"
-            value={shortToman(totalCollected)}
-            tone="success"
-            icon={<TrendingUp className="w-3.5 h-3.5" strokeWidth={1.75} />}
-          />
-          <StatCard
-            label="هزینه کل"
-            value={shortToman(totalExpenses)}
-            tone="danger"
-            icon={<TrendingDown className="w-3.5 h-3.5" strokeWidth={1.75} />}
-          />
-          <StatCard
-            label="سود / زیان خالص"
-            value={shortToman(netBalance)}
-            tone={netBalance >= 0 ? 'info' : 'danger'}
-          />
-          <StatCard
-            label="دریافتی امروز"
-            value={shortToman(cashflow.todayCollected)}
-            tone="neutral"
-            icon={<Wallet className="w-3.5 h-3.5" strokeWidth={1.75} />}
-          />
-        </div>
-
+        <section className="md-money" aria-label="خلاصه دریافتی">
+          <div className="flex items-center justify-between gap-3"><span>دریافتی این ماه</span><strong>{currentMonthLabel}</strong></div>
+          <p><b dir="ltr">{formatPersianNumber(monthlyWeeklyStats.monthTotal)}</b> تومان</p>
+          <div className="flex items-center justify-between gap-2"><span>دریافتی امروز</span><strong>{formatPersianNumber(cashflow.todayCollected)} تومان</strong></div>
+        </section>
+        <section className="md-ledger">
+          <h3>جمع کل دوره‌ها</h3>
+          <div><span><TrendingUp size={17}/>دریافتی</span><b>{formatPersianNumber(totalCollected)} تومان</b></div>
+          <div><span><TrendingDown size={17}/>هزینه‌ها</span><b>{formatPersianNumber(totalExpenses)} تومان</b></div>
+          <div><span><Wallet size={17}/>ماندهٔ خالص</span><b><bdi dir="ltr">{formatPersianNumber(netBalance)}</bdi> تومان</b></div>
+        </section>
         {/* Secondary Financial Snapshot Row */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] font-bold tabular-nums">
           <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-700/60 px-3 py-2">
@@ -196,10 +164,10 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
               className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/50 border border-dashed border-slate-200 dark:border-slate-700 py-5 px-4 text-center"
             >
               <p className="text-xs font-black text-slate-600 dark:text-slate-300">
-                هنوز دریافتی‌ای در {currentMonthLabel} ثبت نشده است
+                در {currentMonthLabel} دریافتی ثبت نشده است
               </p>
               <p className="text-[11px] font-bold text-slate-400 dark:text-slate-500 mt-1">
-                پس از ثبت اولین دریافتی، نمودار مقایسه هفتگی این ماه نمایش داده می‌شود.
+                پس از اولین دریافت، نمودار هفتگی فعال می‌شود.
               </p>
             </div>
           ) : (

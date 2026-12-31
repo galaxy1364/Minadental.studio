@@ -254,7 +254,7 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
         className="w-full rounded-2xl border border-slate-200 px-3 py-2 text-sm bg-slate-50 hover:bg-white flex items-center justify-between gap-2 transition"
       >
         <div className="flex items-center gap-2">
-          <PalmerBadge code={value} accentHex={accentHex} size="sm" />
+          {value.trim() && <PalmerBadge code={value} accentHex={accentHex} size="sm" />}
           <span className="text-xs font-bold text-slate-700">
             {(() => {
               const p = parsePalmerCode(value);
@@ -263,7 +263,7 @@ export const PalmerToothPicker: React.FC<PalmerToothPickerProps> = ({
           </span>
         </div>
         <span className="text-[11px] font-extrabold" style={{ color: accentHex }}>
-          {open ? 'بستن چارت' : 'تغییر دندان'}
+          {open ? 'بستن چارت' : value.trim() ? 'تغییر دندان' : 'انتخاب'}
         </span>
       </button>
 

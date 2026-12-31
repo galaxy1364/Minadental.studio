@@ -1,3 +1,4 @@
+import { labReviewIssues } from '../../domain/labReview';
 import React from 'react';
 import { OperationTrustBadge } from '../../components/common/OperationTrustBadge';
 import type { OperationTrustState } from '../../domain/operationTrust';
@@ -248,6 +249,13 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
   trustState = 'IDLE',
   trustDetail,
 }) => {
+  const clearPatientData = () => {
+    setLabTooth(''); setLabDoctor(''); setLabLinkedTreatmentId('');
+    if (labPatientId) {
+      setLabNotes(''); setShade(''); setLabCost(0); setLabPatientCharge(0); setLabUnitCount(1);
+      setMaterialChoice(''); setCustomMaterial(''); setCustomWorkType(''); onSelectWorkOption('');
+    }
+  };
   const currentStageLabel =
     LAB_STEPS.find((st) => st.id === labInitialStage)?.shortLabel || 'ارسال';
   const patTreatmentsForLab = treatments.filter((t) => t.patientId === labPatientId);
@@ -257,15 +265,8 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
   const courierPhoneInvalid = Boolean(
     labCourierPhone.trim() && !isValidLandlineOrMobile(labCourierPhone)
   );
-  const canProceedLab =
-    Boolean(labPatientId) &&
-    Boolean(selectedLabName.trim()) &&
-    Boolean(resolvedWorkType) &&
-    Boolean(resolvedMaterial) &&
-    Boolean(labTooth.trim()) &&
-    Boolean(labDoctor.trim()) &&
-    !labDateOrderInvalid &&
-    !courierPhoneInvalid;
+  const issues = labReviewIssues({labPatientId,selectedLabName,labType,labUnitCount,resolvedWorkType,resolvedMaterial,labTooth,labDoctor,sendDate,dueDate,labCourierPhone,labCost,labPatientCharge,labLinkedTreatmentId,treatments});
+  const canProceedLab = issues.length === 0 && !courierPhoneInvalid;
 
   return (
     <>
@@ -296,12 +297,12 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
           labFormStep === 1 ? (
             <div className="space-y-1.5 w-full">
               {!canProceedLab && (
-                <p className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200 text-center">
+                <p role="status" data-testid="lab-issues" className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-200 text-center">
                   {labDateOrderInvalid
                     ? 'موعد تحویل نمی‌تواند قبل از تاریخ ارسال باشد.'
                     : courierPhoneInvalid
                     ? 'شماره تماس پیک معتبر نیست؛ در بخش «پیک و اتصال به درمان» اصلاح کنید.'
-                    : 'برای ادامه، فیلدهای ستاره‌دار سفارش لابراتوار را تکمیل کنید.'}
+                    : `بررسی کنید — ${issues.join('، ')}`}
                 </p>
               )}
               <button
@@ -311,7 +312,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 className="w-full min-h-[44px] py-3 rounded-2xl bg-pink-500 hover:bg-pink-600 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-sm font-black shadow-md transition flex items-center justify-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>مرحله بعد: بازبینی و تأیید</span>
+                <span>بازبینی سفارش</span>
               </button>
             </div>
           ) : (
@@ -357,16 +358,16 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
           </div>
         )}
         {labFormStep === 1 ? (
-          <form id="lab-order-main-form" onSubmit={onNextStep} className="space-y-2.5">
+          <form id="lab-order-main-form" data-md-lab="true" onSubmit={onNextStep} className="space-y-2.5">
             <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80 p-3 space-y-2.5">
               <ClinicalStepHeader
                 step={1}
-                title="بیمار، دندان (پالمر) و پزشک مسئول"
+                title="انتخاب بیمار"
                 tone="pink"
               />
               {/* Smart Latest-Case / Work One-Tap Suggestion */}
               {!labPatientId && (() => {
-                const latest = getRecentSmartWorks(3).find((w) => w.patientId && w.patientName);
+                const latest = getRecentSmartWorks(3).find((w) => w.patientId && patients.some(p=>p.id===w.patientId));
                 if (!latest?.patientId) return null;
                 return (
                   <button
@@ -375,12 +376,13 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                       setLabPatientId(latest.patientId!);
                       const matchedPat = patients.find((p) => p.id === latest.patientId);
                       if (matchedPat) setLabPatientSnapshot(matchedPat);
-                      if (latest.toothPalmer) setLabTooth(latest.toothPalmer);
+                      setLabTooth(latest.toothPalmer || '');
+                      setLabLinkedTreatmentId('');
                     }}
                     className="w-full min-h-[42px] rounded-2xl bg-pink-50/90 dark:bg-pink-950/35 border border-pink-200/80 dark:border-pink-800/70 px-3 py-2 flex items-center justify-between gap-2 text-right transition active:scale-[0.99]"
                   >
-                    <span className="text-[11px] font-black text-pink-900 dark:text-pink-200 truncate">
-                      پیشنهاد هوشمند: {latest.patientName} · {latest.title}
+                    <span className="text-[11px] font-black text-pink-900 dark:text-pink-200 break-words leading-5">
+                      آخرین پرونده: {latest.patientName} · {latest.title}
                     </span>
                     <span className="text-[11px] font-black text-pink-700 dark:text-pink-300 shrink-0">انتخاب سریع</span>
                   </button>
@@ -417,21 +419,13 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                           key={rp.id}
                           type="button"
                           onClick={() => {
+                            if(labPatientId && rp.id !== labPatientId && !window.confirm('با تغییر بیمار، اطلاعات وابسته به بیمار قبلی پاک می‌شود. ادامه می‌دهید؟')) return;
                             setLabPatientId(rp.id);
                             setLabPatientSnapshot(rp);
                             setLabPatientSearch('');
-                            const latest = treatments
-                              .filter(
-                                (t) =>
-                                  t.patientId === rp.id ||
-                                  (!t.patientId && t.patientName.trim() === rp.fullName.trim())
-                              )
-                              .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0];
-                            if (latest?.toothPalmer) setLabTooth(latest.toothPalmer);
-                            if (latest?.doctorName && !labDoctor.trim()) {
-                              setLabDoctor(latest.doctorName);
+                            if (rp.id !== labPatientId) {
+                              clearPatientData();
                             }
-                            if (latest) setLabLinkedTreatmentId(latest.id);
                           }}
                           className="w-full min-h-[40px] px-3 py-2 text-right hover:bg-pink-50 dark:hover:bg-pink-950/30 flex items-center justify-between gap-2 text-xs"
                         >
@@ -469,29 +463,15 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                         : undefined,
                   })}
                   onChange={(id) => {
+                    if(labPatientId && id !== labPatientId && !window.confirm('با تغییر بیمار، اطلاعات وابسته به بیمار قبلی پاک می‌شود. ادامه می‌دهید؟')) return;
                     setLabPatientId(id);
                     const snap =
                       patients.find((p) => p.id === id) ??
                       labRemotePatients.find((p) => p.id === id) ??
                       null;
                     setLabPatientSnapshot(snap);
-                    const latest = id
-                      ? treatments
-                          .filter(
-                            (t) =>
-                              t.patientId === id ||
-                              (!t.patientId && snap && t.patientName.trim() === snap.fullName.trim())
-                          )
-                          .sort((a, b) => b.dateKey.localeCompare(a.dateKey))[0]
-                      : undefined;
-                    if (latest?.toothPalmer) {
-                      setLabTooth(latest.toothPalmer);
-                      setLabLinkedTreatmentId(latest.id);
-                      if (latest.doctorName && !labDoctor.trim()) {
-                        setLabDoctor(latest.doctorName);
-                      }
-                    } else {
-                      setLabLinkedTreatmentId('');
+                    if (id !== labPatientId) {
+                      clearPatientData();
                     }
                   }}
                 />
@@ -505,7 +485,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
                 <ClinicalStepHeader
                   step={2}
-                  title="لابراتوار، نوع پروتز، متریال و دندان"
+                  title="مشخصات سفارش و زمان تحویل"
                   tone="pink"
                 />
               </div>
@@ -513,7 +493,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               {/* Category + Lab Partner */}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">دسته</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">دسته <span className="text-rose-600">*</span></label>
                   <RadioSelectField
                     title="دسته پروتز"
                     value={labType}
@@ -601,11 +581,11 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">واحد</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">تعداد واحد <span className="text-rose-600">*</span></label>
                   <input
                     type="text"
                     inputMode="numeric"
-                    value={toPersianDigits(labUnitCount)}
+                    aria-label="تعداد واحد" aria-required="true" value={toPersianDigits(labUnitCount)}
                     onChange={(e) => {
                       const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
                       const nextUnits = Math.max(1, Math.min(28, Number(d) || 1));
@@ -729,7 +709,7 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                 )}
                 <PalmerToothPicker
                   value={labTooth}
-                  onChange={setLabTooth}
+                  onChange={(tooth) => { setLabTooth(tooth); if(tooth!==labTooth) setLabLinkedTreatmentId(''); }}
                   required
                   label=""
                   accentHex="#EC4899"
@@ -938,24 +918,24 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer min-h-[36px]">
                 <input
                   type="checkbox"
-                  checked={orderVerifyCheck1}
+                  required checked={orderVerifyCheck1}
                   onChange={(e) => setOrderVerifyCheck1(e.target.checked)}
                   className="rounded accent-pink-600 w-4 h-4"
                 />
-                <span>تطابق بیمار، دندان پالمر و قالب تأیید شد</span>
+                <span>تطابق بیمار، دندان پالمر و قالب تأیید شد <b className="text-rose-600">*</b></span>
               </label>
               <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer min-h-[36px]">
                 <input
                   type="checkbox"
-                  checked={orderVerifyCheck2}
+                  required checked={orderVerifyCheck2}
                   onChange={(e) => setOrderVerifyCheck2(e.target.checked)}
                   className="rounded accent-pink-600 w-4 h-4"
                 />
-                <span>نوع کار، متریال، رنگ و تاریخ تحویل صحیح است</span>
+                <span>نوع کار، متریال، رنگ و تاریخ تحویل صحیح است <b className="text-rose-600">*</b></span>
               </label>
             </div>
 
-            {labInitialStage === 'sent' && (
+            {labInitialStage === 'sent' && document.documentElement.dataset.phoneTrial !== 'yes' && (
               <label className="flex items-center justify-between gap-2 rounded-2xl bg-amber-50/70 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 p-3 text-xs font-black text-amber-900 dark:text-amber-200 cursor-pointer">
                 <span className="flex items-center gap-1.5">
                   <Truck className="w-4 h-4 text-amber-600 dark:text-amber-400" />
@@ -1086,7 +1066,12 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
                     subtitle: formatJalaliDisplay(t.dateKey),
                   })),
                 ]}
-                onChange={(val) => setLabLinkedTreatmentId(val)}
+                onChange={(val) => {
+                  setLabLinkedTreatmentId(val);
+                  const selected=patTreatmentsForLab.find(t=>t.id===val);
+                  if(selected?.toothPalmer) setLabTooth(selected.toothPalmer);
+                  if(selected?.doctorName) setLabDoctor(selected.doctorName);
+                }}
               />
               {labLinkedTreatmentId && (
                 <label className="flex items-center justify-between rounded-xl bg-pink-50/70 dark:bg-pink-950/35 border border-pink-200 dark:border-pink-800/70 px-3 py-2 text-xs font-bold text-pink-800 dark:text-pink-200 cursor-pointer">

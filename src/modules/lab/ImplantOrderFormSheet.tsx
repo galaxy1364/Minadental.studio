@@ -71,6 +71,7 @@ import {
   buildSeparateCrownRow,
   getDefaultExtractionFeeFromCatalog,
   validateImplantDraft,
+  requiresNonZeroCrownFee,
 } from '../../utils/implantDomain';
 import { securePrefixedId } from '../../utils/secureId';
 import {
@@ -405,6 +406,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   const [activeUnitEditorId, setActiveUnitEditorId] = useState<string | null>(null);
   const [customBrandSheetOpen, setCustomBrandSheetOpen] = useState(false);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  React.useEffect(()=>{ if (open) setWizardStep(1); },[open]);
 
   const allBrandPresets = getAllImplantBrandPresets(customBrands);
   const activeEditorUnit = activeUnitEditorId
@@ -621,7 +623,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
   });
   const missingRequired = draftValidation.missingLabels;
   const canSaveImplant = draftValidation.valid;
-  const canSavePartial = Boolean(impPatientId) && Boolean(impTooth.trim());
+
   const scheduleOrderInvalid = Boolean(
     (surgeryDate && healingDate && !isValidJalaliDateOrder(surgeryDate, healingDate)) ||
       (surgeryDate && impressionDate && !isValidJalaliDateOrder(surgeryDate, impressionDate)) ||
@@ -698,18 +700,9 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   قبلی
                 </button>
               )}
-              {canSavePartial && !canSaveImplant && wizardStep === 3 && (
-                <button
-                  type="button"
-                  onClick={(ev) => onSave(ev, { allowPartial: true })}
-                  className="min-h-[44px] px-3.5 py-3 rounded-2xl bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white text-xs font-black shrink-0 flex items-center gap-1 transition"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>ذخیره موقت</span>
-                </button>
-              )}
               {wizardStep < 3 ? (
-                <button
+                <button disabled={wizardStep === 1 ? !step1Done : !step2Done || scheduleOrderInvalid}
+                  style={{opacity:(wizardStep === 1 ? !step1Done : !step2Done || scheduleOrderInvalid) ? 0.5 : 1}}
                   type="button"
                   onClick={() => {
                     triggerHaptic('selection');
@@ -748,6 +741,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   type="button"
                   onClick={() => {
                     triggerHaptic('selection');
+                    if (st.id > 1 && !step1Done) { setWizardStep(1); return; }
+                    if (st.id === 3 && (!step2Done || scheduleOrderInvalid)) { setWizardStep(2); return; }
                     setWizardStep(st.id);
                   }}
                   className={`min-h-[40px] rounded-xl text-[11px] font-black transition flex items-center justify-center gap-1 whitespace-nowrap px-1.5 ${
@@ -969,6 +964,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   );
                 })()}
 
+              <p className="text-xs font-bold">پایهٔ کاشت <span className="text-rose-600">*</span></p>
               <PalmerMultiToothPicker
                 primaryTooth={impTooth}
                 extraTeeth={impExtraUnits.map((u) => u.toothPalmer)}
@@ -1073,7 +1069,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           {/* ==================== STEP 2: BRAND, DOCTOR, SCHEDULE & CLINICAL OPTIONS ==================== */}
           <div className={wizardStep === 2 ? 'space-y-2' : 'hidden'}>
             <SheetDrillRow
-              label="برند، سایز و بارکد فیکسچر"
+              label="برند *، سایز و بارکد فیکسچر"
               value={
                 resolvedImpBrand
                   ? `${resolvedImpBrand}${impSize ? ` · ${impSize}` : ''}${impFixtureBarcode ? ' · بارکد ✓' : ''}`
@@ -1086,7 +1082,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <SheetDrillRow
-                label="مرحله و پزشک"
+                label="مرحله و پزشک *"
                 value={impDoctor ? currentStageLabel : 'انتخاب الزامی *'}
                 valueTone={impDoctor ? 'emerald' : 'rose'}
                 icon={<Stethoscope className="w-4 h-4" />}
@@ -1094,7 +1090,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                 onClick={() => setImplantSubSheet('stage_doctor')}
               />
               <SheetDrillRow
-                label="تاریخ مراحل"
+                label="تاریخ جراحی * و مراحل"
                 value={
                   scheduleOrderInvalid
                     ? 'ترتیب تاریخ نامعتبر'
@@ -1449,7 +1445,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               }));
             }}
             doctors={doctors}
-            label="پزشک ایمپلنت اصلی"
+            label="پزشک ایمپلنت اصلی *"
             defaultUnlocked
             allowOverrideCheckbox
             overrideLabel="تغییر پزشک (انجام ایمپلنت توسط پزشک دیگر)"
@@ -1594,8 +1590,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             <TomanAmountInput
               label={
                 totalSelectedTeethCount > 1
-                  ? `قیمت جمعی (${toPersianDigits(totalSelectedTeethCount)} پایه)`
-                  : 'قیمت پکیج ایمپلنت'
+                  ? `قیمت جمعی (${toPersianDigits(totalSelectedTeethCount)} پایه)${isWarrantyReimplant ? '' : ' *'}`
+                  : `قیمت پکیج ایمپلنت${isWarrantyReimplant ? '' : ' *'}`
               }
               value={breakdown.packageBaseFee}
               showReadableHint
@@ -1605,7 +1601,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
             {fixtureItems.length > 0 && (
               <div className="rounded-xl bg-amber-50/60 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/30 p-2">
                 <TomanAmountInput
-                  label="جمع هزینه خرید فیکسچر (مختص مطب)"
+                  label={`جمع هزینه خرید فیکسچر (مختص مطب)${isWarrantyReimplant ? '' : ' *'}`}
                   value={totalImpFixtureCost}
                   onChange={(v) => {
                     const safeV = Math.max(0, Math.round(v));
@@ -1808,7 +1804,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               </div>
             </div>
             <TomanAmountInput
-              label={`قیمت جمعی روکش (${toPersianDigits(effectiveCrownUnits)} واحد)`}
+              label={`قیمت جمعی روکش (${toPersianDigits(effectiveCrownUnits)} واحد)${requiresNonZeroCrownFee(impStage) ? ' *' : ''}`}
               value={breakdown.crownFee}
               showReadableHint
               onChange={handleSetCombinedCrownFee}
