@@ -11,7 +11,7 @@ const server=await preview({configFile:false,preview:{host:'127.0.0.1',port:4173
 let ctx;
 const url='http://127.0.0.1:4173/';
 async function start(offline){
-  ctx=await chromium.launchPersistentContext(dir,{headless:true,offline});
+  ctx=await chromium.launchPersistentContext(dir,{channel:'chromium',headless:true,offline});
   const page=await ctx.newPage();
   const response=await page.goto(url);
   assert.ok(response.ok());
@@ -22,7 +22,11 @@ async function start(offline){
 }
 try{
   const first=await start(false);
-  await first.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.active);
+  first.on('console',msg=>{if(msg.type()==='error')console.log('PWA error',msg.text().slice(0,130))});
+  await first.waitForFunction(()=>navigator.serviceWorker.controller?.state==='activated');
+  const info=await first.evaluate(async()=>[navigator.serviceWorker.controller.scriptURL,await caches.keys()]);
+  console.log('MD24 worker',info);
+  assert.equal(info[0],url+'sw.js');
   const key=await first.evaluate(async()=>{
     const scope=await md.paymentScope('staff-a','p','plan');
     const attempts=await Promise.allSettled(['key-a','key-b'].map(next=>md.paymentKey(scope,{expected:null,next})));
@@ -30,6 +34,10 @@ try{
     return md.paymentKey(scope);
   });
   assert.ok(key);
+  await ctx.setOffline(true);
+  assert.ok((await first.reload()).fromServiceWorker());
+  await first.waitForFunction(()=>document.querySelector('#root')?.innerText.trim().length>4);
+  console.log('MD24 controlled offline reload passed');
   await ctx.close();
   const reopened=await start(true);
   assert.deepEqual(await reopened.evaluate(async()=>{
