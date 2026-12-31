@@ -65,3 +65,5 @@ test "$(psqlqa -Atc "SELECT count(*) FROM pg_stat_ssl WHERE ssl AND pid IN (SELE
 docker logs "$web" 2>&1 | grep -F 'Clinic schema readable.'
 docker stats --no-stream --format '{{.MemUsage}}' "$web"
 echo 'MD18 isolated TLS, readiness, web assets and signed-out access passed'
+
+source tests/md19-recovery.sh
