@@ -1251,7 +1251,7 @@ html:not(.dark) .md-module-head [role=tab][aria-selected=true] span:not([style])
 .md-service-tile::before,.md-service-tile::after,.md-service-icon::before{
  content:"";position:absolute;pointer-events:none
 }
-.md-service-tile::before{width:154px;height:154px;left:-94px;bottom:-113px;border-radius:50%;border:1px solid color-mix(in srgb,var(--glow) 30%,transparent);box-shadow:0 0 0 10px color-mix(in srgb,var(--glow) 7%,transparent),0 0 0 21px color-mix(in srgb,var(--glow) 5%,transparent);z-index:-1}
+.md-service-tile::before{inset:0;z-index:-1;--arc:color-mix(in srgb,var(--glow) 8%,transparent);background:radial-gradient(circle at -17px calc(100% + 36px),transparent 76px,var(--arc) 77px 87px,transparent 88px 92px,var(--arc) 93px 105px,transparent 106px)}
 .md-service-tile::after{inset:0;background:radial-gradient(circle at var(--spot-x) var(--spot-y),#ffffff70,transparent 70%);opacity:0;transition:opacity .32s}
 .md-service-tile:active::after{opacity:.8;transition:none}
 .md-service-tile:focus-visible,.md-bottom-dock button:focus-visible{outline:3px solid #007bca;outline-offset:2px}
@@ -1268,7 +1268,7 @@ html:not(.dark) .md-module-head [role=tab][aria-selected=true] span:not([style])
  color:white;background:radial-gradient(ellipse at 0 0,var(--glow),transparent 79%),linear-gradient(125deg,var(--tone),color-mix(in srgb,var(--tone) 75%,black));border-color:transparent;box-shadow:inset 0 1px 1px #fff6,0 6px 15px -7px var(--tone)}
 .md-service-tile:is([data-module=appointments],[data-module=treatments]) :is(.md-service-caption,.md-service-top>svg){color:white}
 .md-service-tile:is([data-module=appointments],[data-module=treatments]) :is(.md-service-icon,.md-service-top>svg){background:#ffffff21;box-shadow:inset 0 1px 2px #ffffff70}
-.md-service-tile:is([data-module=appointments],[data-module=treatments])::before{border-color:#fff5;box-shadow:0 0 0 11px #ffffff14,0 0 0 23px #ffffff0e,0 0 0 36px #ffffff09}
+.md-service-tile:is([data-module=appointments],[data-module=treatments])::before{--arc:#ffffff14}
 .dark .md-service-tile{box-shadow:inset 0 1px 1px #ffffff1c}
 .dark .md-service-top>svg{background:#ffffff16;color:white}
 .md-bottom-dock>div{backdrop-filter:blur(24px) saturate(1.5);-webkit-backdrop-filter:blur(24px) saturate(1.5);box-shadow:0 6px 22px #0c244523,inset 0 1px #ffffff80}

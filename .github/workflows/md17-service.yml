@@ -311,7 +311,7 @@ jobs:
           }
           JAVA
           manifest=android/app/src/main/AndroidManifest.xml
-          sed -i '/<application/i\    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera.any" android:required="false" />' "$manifest"
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-feature android:name="android.hardware.camera.any" android:required="false" />' "$manifest"
           sed -i '/android.permission.INTERNET/d' "$manifest"
           sed -i 's|<manifest |<manifest xmlns:tools="http://schemas.android.com/tools" |' "$manifest"
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />' "$manifest"
@@ -330,6 +330,7 @@ jobs:
           "$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)" dump permissions "$apk" > permissions.txt
           cat permissions.txt
           grep -q android.permission.CAMERA permissions.txt
+          grep -q android.permission.VIBRATE permissions.txt
           if grep -q 'android.permission.INTERNET' permissions.txt; then exit 1; fi
           unzip -tq "$aab"
           unzip -p "$apk" assets/public/index.html | cmp - ../dist/index.html

@@ -55,7 +55,7 @@ try{
         await page.waitForTimeout(450);
         await page.screenshot({path:'md33-'+width+'.png'});
         assert.ok(await page.locator('.md-service-tile').count()>0);
-        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.md-service-tile')].every(t=>t.scrollWidth<=t.clientWidth+1)));
+        assert.deepEqual(await page.locator('.md-service-tile').evaluateAll(ts=>ts.filter(t=>t.scrollWidth>t.clientWidth+1).map(t=>[t.dataset.module,t.scrollWidth,t.clientWidth])),[]);
       }
       console.log('MD33 tiles fit 360 and 412');
       await page.locator('.md-service-tile').filter({hasText:'تنظیمات'}).last().click();
@@ -82,6 +82,7 @@ try{
           await page.waitForTimeout(650);
           assert.notEqual(await tabs.locator('[aria-selected=true]').first().textContent(),before);
         } else {
+          console.log('lab actions',await page.locator('button[aria-label]:visible').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label'))));
           await page.getByLabel('کار لابراتوار جدید',{exact:true}).first().click({timeout:8500});
           await page.locator('#lab-order-main-form').waitFor({timeout:8000});
           await page.waitForTimeout(650);
