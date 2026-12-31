@@ -1,10 +1,11 @@
-name: MD18 isolated QA hosting
+name: MD18 and MD19 hosting and recovery
 on:
   pull_request:
-    branches: [main, master, 'rc/md-release-17-server-637744e']
+    branches: [main, master, 'qa/md18-hosting-42abf8a', 'rc/md-release-17-server-637744e']
     paths:
       - 'deploy/railway-qa.json'
       - 'tests/md18-container.sh'
+      - 'tests/md19-recovery.sh'
       - '.github/workflows/md18-hosting.yml'
       - 'Dockerfile'
       - 'src/db/**'
