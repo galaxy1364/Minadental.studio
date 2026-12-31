@@ -1,3 +1,5 @@
+import { deductInventoryFefo } from '../utils/inventoryEngine.ts';
+import { getCurrentIranTehranTimeHHMM } from '../utils/iranValidation.ts';
 import { mappedColumns, readinessQuery } from './readiness.ts';
 import { applyCollection, type CollectionRequest } from '../domain/collection.ts';
 import {
@@ -1791,6 +1793,7 @@ export async function upsertEntitySql(params: {
   };
   expectedUpdatedAt?: string;
   requirePatientVersion?: boolean;
+  atomicStock?: boolean;
   actorUid: string;
   actorEmail: string;
   ctx: AuthorizedStaffContext;
@@ -2233,6 +2236,76 @@ export async function upsertEntitySql(params: {
         }
         const existingRows = await tx.select().from(treatments).where(eq(treatments.id, t.id)).limit(1);
         const existing = existingRows[0];
+        // MD31. Treatment advisory lock is held. Acquire item locks in stable order.
+        const previousUsage = existing
+          ? unpackTreatmentItem(existing as unknown as Treatment).consumedInventory : undefined;
+        const usage = t.consumedInventory;
+        if (usage != null && !Array.isArray(usage)) throw new Error('CONFLICT_STOCK');
+        if (previousUsage?.length) {
+          if (existing?.patientId !== t.patientId || (usage !== undefined &&
+              (usage?.length !== previousUsage.length || previousUsage.some((line, i) =>
+                line.itemId !== usage[i]?.itemId || line.quantity !== usage[i]?.quantity)))) {
+            throw new Error('CONFLICT_STOCK');
+          }
+          t.consumedInventory = previousUsage;
+        } else if (usage?.length) {
+          if (!params.atomicStock || !['in_progress', 'completed'].includes(t.status) ||
+              usage.length > 500 || (existing && existing.patientId !== t.patientId)) {
+            throw new Error('CONFLICT_STOCK');
+          }
+          if (!hasStaffPermission(ctx, 'inventory_manage') || !hasStaffPermission(ctx, 'treatments_write')) {
+            throw new Error('FORBIDDEN_PERMISSION');
+          }
+          const lines = new Map<string, typeof usage[number]>();
+          for (const line of usage) {
+            if (!line || typeof line.itemId !== 'string' || !line.itemId.trim() ||
+                lines.has(line.itemId) || !Number.isSafeInteger(line.quantity) || line.quantity <= 0) {
+              throw new Error('CONFLICT_STOCK');
+            }
+            lines.set(line.itemId, line);
+          }
+          const movements: InventoryMovement[] = [];
+          const now = new Date();
+          for (const itemId of [...lines.keys()].sort()) {
+            const line = lines.get(itemId)!;
+            await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'minadental:entity:' + CLINIC_ID + ':inventory:' + itemId}))`);
+            const [row] = await tx.select().from(inventoryItems).where(and(
+              eq(inventoryItems.clinicId, CLINIC_ID), eq(inventoryItems.id, itemId), isNull(inventoryItems.archivedAt)
+            )).for('update');
+            if (!row) throw new Error('CONFLICT_STOCK');
+            const item = unpackInventoryItem(row as unknown as InventoryItem);
+            const unitName = item.location || 'انبار مرکزی';
+            if (item.quantity < line.quantity || (item.unitStock && Object.keys(item.unitStock).length &&
+                !(item.unitStock[unitName] >= line.quantity))) throw new Error('CONFLICT_STOCK');
+            const { updatedItem, shortfall, deductedBatches } = deductInventoryFefo(item, {quantity: line.quantity, unitName});
+            if (shortfall || updatedItem.quantity !== item.quantity - line.quantity) throw new Error('CONFLICT_STOCK');
+            await tx.update(inventoryItems).set({
+              quantity: updatedItem.quantity, supplier: packInventorySupplierForSql(updatedItem),
+              expiryKey: updatedItem.expiryKey || '',
+              updatedAt: new Date(Math.max(Date.now(), (row.updatedAt?.getTime() ?? 0) + 1)),
+            }).where(and(eq(inventoryItems.id, itemId), eq(inventoryItems.clinicId, CLINIC_ID)));
+            line.itemName = item.name;
+            line.unit = item.unit;
+            line.unitCost = item.unitCost;
+            line.lotNumber = deductedBatches.map(batch => batch.lotNumber).join(', ') || item.lotNumber;
+            movements.push({
+              id: 'mov-' + crypto.randomUUID(), dateKey: getJalaliKeyInTehran(now), time: getCurrentIranTehranTimeHHMM(),
+              itemId, itemName: item.name, type: 'out_treatment', quantityDelta: -line.quantity,
+              balanceBefore: item.quantity, balanceAfter: updatedItem.quantity, unit: item.unit, unitName,
+              lotNumber: line.lotNumber, expiryKey: deductedBatches[0]?.expiryKey || item.expiryKey,
+              unitCost: item.unitCost, patientId: t.patientId, patientName: t.patientName,
+              treatmentId: t.id, staffName: ctx.staff.name, reason: 'مصرف در درمان',
+            });
+          }
+          const [clinic] = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).for('update');
+          if (!clinic) throw new Error('CONFLICT_STOCK');
+          const prefs = JSON.parse(clinic.reminderPrefsJson || '{}');
+          if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs) ||
+              (prefs.inventoryMovements != null && !Array.isArray(prefs.inventoryMovements))) throw new Error('CONFLICT_STOCK');
+          prefs.inventoryMovements = [...movements, ...(prefs.inventoryMovements ?? [])].slice(0, 500);
+          await tx.update(clinics).set({reminderPrefsJson: JSON.stringify(prefs), updatedAt: new Date()})
+            .where(eq(clinics.clinicId, CLINIC_ID));
+        }
         const nextTrtStatus = String(t.status || 'completed');
         const trtFsm = validateStateTransition('treatment', existing?.status, nextTrtStatus, {
           allowAdminOverride: adminActor,

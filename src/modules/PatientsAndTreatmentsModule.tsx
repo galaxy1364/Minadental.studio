@@ -243,7 +243,6 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     upsertAppointment,
     upsertTreatment,
     deleteTreatment,
-    consumeInventoryForTreatment,
     upsertLabOrder,
     upsertImplant,
     activeStaff,
@@ -1743,15 +1742,6 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
           },
           { skipConfirmation: true }
         );
-      }
-
-      if (plan.withdraw) {
-        await consumeInventoryForTreatment({
-          patientId: patient.id,
-          patientName: patient.fullName,
-          treatmentId: savedTrt.id,
-          consumables: trtConsumables,
-        });
       }
 
       const visitResult = await syncTreatmentVisit(

@@ -526,17 +526,6 @@ interface ClinicContextValue {
       lotOverrides?: Record<string, { lotNumber?: string; expiryKey?: string; unitCost?: number }>;
     }
   ) => Promise<{ po: InventoryPurchaseOrder; expense?: FinancialItem }>;
-  consumeInventoryForTreatment: (params: {
-    patientId?: string;
-    patientName: string;
-    treatmentId: string;
-    consumables: Array<{
-      inventoryItemId: string;
-      itemName: string;
-      quantityPieces: number;
-      unitName?: string;
-    }>;
-  }) => Promise<void>;
   upsertMessage: (
     m: Omit<ClinicMessage, 'id'> & { id?: string },
     options?: { skipConfirmation?: boolean }
@@ -3328,6 +3317,8 @@ export const ClinicProvider: React.FC<{
         return 'storage_failed' as const;
       };
       const sqlType = ENTITY_TYPE_MAP[colName];
+      const stockWrite = sqlType === 'treatment' && Array.isArray(data.consumedInventory) && data.consumedInventory.length > 0;
+      if (stockWrite) data = { ...data, stockProtocol: 'atomic-v1' };
       const capturedExpectedUpdatedAt = sqlType
         ? (typeof data.updatedAtIso === 'string' && data.updatedAtIso.trim()
             ? data.updatedAtIso.trim()
@@ -3372,8 +3363,19 @@ export const ClinicProvider: React.FC<{
           try {
             const rev = await upsertSqlEntity(sqlType, { ...data, id }, operationKey, capturedExpectedUpdatedAt);
             if (rev.ok !== true || !rev.revision) throw new Error('UNCONFIRMED_WRITE');
-            lastSqlRevisionRef.current = rev.revision;
-            lastSqlSyncTimeRef.current = rev.serverTime;
+            if (stockWrite) {
+              // Keep the previous cursor until the related stock rows have been read.
+              try {
+                const fresh = await fetchSqlBootstrap({offlineDirectory: true});
+                const pending = await idbReadOutbox(true);
+                if (currentQueueOwner() === firebaseUser.uid) applySqlBootstrap(fresh, pending);
+              } catch {
+                showSecurityAlert('درمان و برداشت ثبت شد. برای مشاهده موجودی جدید همگام‌سازی کنید.');
+              }
+            } else {
+              lastSqlRevisionRef.current = rev.revision;
+              lastSqlSyncTimeRef.current = rev.serverTime;
+            }
           } catch (err) {
             if (err instanceof SqlConflictError) {
               const conflictItem = await buildConflictRecord({
@@ -3424,7 +3426,10 @@ export const ClinicProvider: React.FC<{
       }
 
       // Collection is a single relational operation. Never mirror just the receipt.
-      if (HAS_FIRESTORE_DB && !data.collectionRequest) {
+      if (stockWrite && outcome === 'offline_queued') {
+        showSecurityAlert('درمان و مصرف مواد در صف همگام‌سازی است. برداشت هنوز تأیید نشده است.');
+      }
+      if (HAS_FIRESTORE_DB && !data.collectionRequest && !stockWrite) {
         const rt = await loadFirestoreRuntime();
         if (rt) {
           const { db: firestoreDb, fs } = rt;
@@ -3924,6 +3929,10 @@ export const ClinicProvider: React.FC<{
           `دوره مالی ${toPersianDigits(lockedKey)} قفل شده است. برای ثبت یا ویرایش، ابتدا قفل ماه را در بخش حسابرسی مالی باز کنید.`
         );
         throw new Error('FINANCE_PERIOD_LOCKED');
+      }
+      if (prevItem?.priceLocked && !canEditLockedPrices && input.consumedInventory?.length &&
+          !prevItem.consumedInventory?.length) {
+        throw new Error('ثبت مصرف برای درمان قفل‌شده به دسترسی ویرایش نیاز دارد.');
       }
       const effectiveRecord: Treatment =
         !isNew && prevItem?.priceLocked && !canEditLockedPrices
@@ -6188,115 +6197,6 @@ export const ClinicProvider: React.FC<{
       upsertFinancial,
       updateInventoryOps,
       emitWriteNotice,
-    ]
-  );
-
-  const consumeInventoryForTreatment = useCallback(
-    async (params: {
-      patientId?: string;
-      patientName: string;
-      treatmentId: string;
-      consumables: Array<{
-        inventoryItemId: string;
-        itemName: string;
-        quantityPieces: number;
-        unitName?: string;
-      }>;
-    }) => {
-      if (!params.consumables || params.consumables.length === 0) return;
-      if (!hasPermission('inventory_manage')) throw new Error('INVENTORY_PERMISSION');
-
-      const today = getTodayJalaliKey();
-      const timeStr = getCurrentIranTehranTimeHHMM();
-      const newMovements: InventoryMovement[] = [];
-      const updatedMap = new Map<string, InventoryItem>();
-
-      for (const c of params.consumables) {
-        if (!Number.isSafeInteger(c.quantityPieces) || c.quantityPieces <= 0) throw new Error('INVALID_QUANTITY');
-        const baseItem = updatedMap.get(c.inventoryItemId) || inventory.find((i) => i.id === c.inventoryItemId);
-        if (!baseItem || baseItem.quantity < c.quantityPieces) throw new Error('STOCK_UNAVAILABLE');
-        const balanceBefore = baseItem.quantity;
-        const { updatedItem, deductedBatches } = deductInventoryFefo(baseItem, {
-          quantity: c.quantityPieces,
-          unitName: c.unitName,
-        });
-        updatedMap.set(updatedItem.id, updatedItem);
-        newMovements.push({
-          id: genId('mov'),
-          dateKey: today,
-          time: timeStr,
-          itemId: updatedItem.id,
-          itemName: updatedItem.name,
-          type: 'out_treatment',
-          quantityDelta: -c.quantityPieces,
-          balanceBefore,
-          balanceAfter: updatedItem.quantity,
-          unit: updatedItem.unit,
-          unitName: c.unitName || updatedItem.location || 'انبار مرکزی',
-          lotNumber: deductedBatches.map((b) => b.lotNumber).join(', ') || updatedItem.lotNumber,
-          expiryKey: deductedBatches[0]?.expiryKey || updatedItem.expiryKey,
-          unitCost: updatedItem.unitCost,
-          patientId: params.patientId,
-          patientName: params.patientName,
-          treatmentId: params.treatmentId,
-          reason: `مصرف در درمان بیمار ${params.patientName}`,
-          staffName: activeStaff?.name || 'کاربر',
-        });
-      }
-
-      if (updatedMap.size === 0) return;
-      const prevInventoryById = new Map(inventory.map((x) => [x.id, x]));
-      setInventory((prev) => prev.map((x) => updatedMap.get(x.id) || x));
-      const failedIds = new Set<string>();
-      for (const item of updatedMap.values()) {
-        const writeRes = await writeDocCloud('inventory', item.id, item as unknown as Record<string, unknown>, false);
-        if (writeRes === 'conflict' || writeRes === 'forbidden' || writeRes === 'storage_failed') {
-          failedIds.add(item.id);
-        }
-      }
-      if (failedIds.size > 0) {
-        setInventory((prev) => prev.map((x) => (failedIds.has(x.id) ? prevInventoryById.get(x.id) || x : x)));
-      }
-      const persistedMovements = newMovements.filter((m) => !failedIds.has(m.itemId));
-      if (!persistedMovements.length) throw new Error('STOCK_WRITE_FAILED');
-      const nextMovements = [...persistedMovements, ...(reminderPrefs.inventoryMovements ?? [])].slice(0, 500);
-      setReminderPrefs((prev) => ({ ...prev, inventoryMovements: nextMovements }));
-      if (!firebaseUser || !firebaseUser.emailVerified || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-        await requireQueued(firebaseUser?.uid, {
-          id: `invops:trt:${params.treatmentId}`,
-          method: 'INVENTORY_OPS',
-          payload: { inventoryMovements: nextMovements },
-          createdAt: Date.now(),
-        });
-        void refreshOutboxCount();
-      } else {
-        try {
-          const rev = await updateInventoryOpsSqlApi({ inventoryMovements: nextMovements });
-          lastSqlRevisionRef.current = rev.revision;
-          lastSqlSyncTimeRef.current = rev.serverTime;
-        } catch (err) {
-          if (err instanceof SqlForbiddenError) throw err;
-          else {
-            await requireQueued(firebaseUser?.uid, {
-              id: `invops:trt:${params.treatmentId}`,
-              method: 'INVENTORY_OPS',
-              payload: { inventoryMovements: nextMovements },
-              createdAt: Date.now(),
-            });
-            void refreshOutboxCount();
-          }
-        }
-      }
-      if (failedIds.size) throw new Error('STOCK_PARTIAL_WRITE');
-    },
-    [
-      hasPermission,
-      inventory,
-      activeStaff,
-      writeDocCloud,
-      firebaseUser,
-      reminderPrefs.inventoryMovements,
-      refreshOutboxCount,
     ]
   );
 
@@ -9061,7 +8961,6 @@ export const ClinicProvider: React.FC<{
       recordInventoryMovement,
       savePurchaseOrder,
       receivePurchaseOrder,
-      consumeInventoryForTreatment,
       upsertMessage,
       deleteMessage,
       upsertStaff,
@@ -9190,7 +9089,6 @@ export const ClinicProvider: React.FC<{
       recordInventoryMovement,
       savePurchaseOrder,
       receivePurchaseOrder,
-      consumeInventoryForTreatment,
       upsertMessage,
       deleteMessage,
       upsertStaff,

@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md29-treatment-3694024', 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md30-supply-8aae9dd', 'qa/md29-treatment-3694024', 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -14,6 +14,7 @@ on:
       - 'tests/md26-shared.sh'
       - 'deploy/Caddyfile.shared'
       - 'src/App.tsx'
+      - 'src/components/PatientDetailSheet.tsx'
       - 'src/modules/PatientsAndTreatmentsModule.tsx'
       - 'src/modules/AppointmentsAndCalendarModule.tsx'
       - 'src/domain/treatmentVisit.ts'

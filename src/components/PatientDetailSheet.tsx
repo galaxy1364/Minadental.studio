@@ -1,3 +1,4 @@
+import { planWithdrawal } from '../domain/treatmentSupply';
 import { installmentStep } from '../domain/collection';
 import { ownsRecord, resolveImplant, ImplantAllocationError } from '../domain/clinicalIdentity';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
@@ -304,7 +305,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
     upsertImplant,
     deleteImplant,
     upsertInventory,
-    consumeInventoryForTreatment,
+    hasPermission,
     upsertCustomReminder,
     deleteCustomReminder,
     toggleCustomReminderDone,
@@ -344,6 +345,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   const [intakeError, setIntakeError] = useState('');
   const [sheetActionFeedback, setSheetActionFeedback] = useState('');
   const [sheetActionTone, setSheetActionTone] = useState<'success' | 'error'>('success');
+  const inlineTreatmentLock = useRef(false);
   const dossierActionLockRef = useRef(false);
   const setSheetSuccess = (msg: string) => {
     setSheetActionTone('success');
@@ -1112,6 +1114,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
   };
 
   const openInlineEditTrt = (t: Treatment) => {
+    setTrtConsumables([]);
     setEditingTrtId(t.id);
     setTrtServiceId(t.serviceId || '');
     setTrtTitle(t.title);
@@ -2803,7 +2806,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     }
                   />
                 </div>
-                {!editingTrtId && inventory.length > 0 && (
+                {!editingTrtId && hasPermission('inventory_manage') && (inventory.length > 0 || trtConsumables.length > 0) && (trtStatus !== 'planned' || trtConsumables.length > 0) && (
                   <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 p-2.5 space-y-2">
                     <button
                       type="button"
@@ -2995,7 +2998,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     const snapEndo =
                       existingTrt?.endoSnapshot ||
                       (trtTooth ? patient.endoRecords?.[trtTooth] : undefined);
-                    const savedTrt = await upsertTreatment({
+                    if (inlineTreatmentLock.current) return;
+                    if (editingTrtId && !existingTrt) {
+                      setTrtError('پرونده را دوباره باز کنید.');
+                      return;
+                    }
+                    const plan = planWithdrawal(trtStatus, !!editingTrtId, hasPermission('inventory_manage'), trtConsumables, inventory);
+                    if (plan.error) { setTrtError(plan.error); return; }
+                    inlineTreatmentLock.current = true;
+                    let saved = false;
+                    try {
+                    await upsertTreatment({
                       id: editingTrtId,
                       patientId: patient.id,
                       patientName: patient.fullName,
@@ -3015,7 +3028,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       surfaceConditions: snapSurfaces,
                       endoSnapshot: snapEndo,
                       consumedInventory:
-                        trtConsumables.length > 0
+                        plan.withdraw
                           ? trtConsumables.map((c) => ({
                               itemId: c.inventoryItemId,
                               itemName: c.itemName,
@@ -3029,14 +3042,7 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                       priceLocked: true,
                       notes: trtNotes.trim(),
                     });
-                    if (!editingTrtId && trtConsumables.length > 0) {
-                      await consumeInventoryForTreatment({
-                        patientId: patient.id,
-                        patientName: patient.fullName,
-                        treatmentId: savedTrt.id,
-                        consumables: trtConsumables,
-                      });
-                    }
+                    saved = true;
                     if (!editingTrtId && trtStatus !== 'planned' && trtAuto24hReminder) {
                       await upsertCustomReminder({
                         title: `تماس حال‌پرسی ۲۴ ساعته: ${trtTitle.trim()}`,
@@ -3056,6 +3062,17 @@ export const PatientDetailSheet: React.FC<PatientDetailSheetProps> = ({
                     setTrtPaymentMethod('');
                     setTrtConsumables([]);
                     setTrtShowConsumables(false);
+                    } catch {
+                      if (saved) {
+                        setShowAddTrt(false);
+                        setTrtConsumables([]);
+                        setSheetActionFeedback('درمان ذخیره شد. یادآور را بررسی کنید و درمان را دوباره ثبت نکنید.');
+                      } else {
+                        setTrtError('ذخیره تأیید نشد. موجودی انبار و وضعیت همگام‌سازی را بررسی کنید.');
+                      }
+                    } finally {
+                      inlineTreatmentLock.current = false;
+                    }
                   }}
                   className="w-full min-h-11 py-2.5 rounded-2xl bg-violet-600 hover:bg-violet-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white text-xs font-black transition"
                 >
