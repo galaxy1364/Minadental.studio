@@ -138,11 +138,15 @@ try {
     db.setOutboxActiveOwnerUid(null);
     const signedOutAck=await db.acknowledgeOutboxItem(snapshot);
     db.setOutboxActiveOwnerUid('staff:secretary');
+    const pendingAck=db.acknowledgeOutboxItem(snapshot);
+    db.setOutboxActiveOwnerUid(null);
+    db.setOutboxActiveOwnerUid('staff:secretary');
+    const interruptedAck=await pendingAck;
     const restored=await db.idbReadOutbox(true);
-    return {otherVisible,otherAck,signedOutAck,preserved:restored.length===1 &&
+    return {otherVisible,otherAck,signedOutAck,interruptedAck,preserved:restored.length===1 &&
       restored[0].queueVersion===snapshot.queueVersion};
   });
-  assert.deepEqual(ownership,{otherVisible:0,otherAck:false,signedOutAck:false,preserved:true});
+  assert.deepEqual(ownership,{otherVisible:0,otherAck:false,signedOutAck:false,interruptedAck:false,preserved:true});
   console.log('MD22 user switch and signed-out delayed acknowledgement preserved the original mutation');
   const checkDue=data=>assert.deepEqual(data.financials.map(x=>[x.id,Number(x.amount),x.status]),
     [[due.id,due.amount,due.status]]);
