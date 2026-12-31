@@ -64,6 +64,29 @@ try{
       await page.screenshot({path:'md33-storage.png'});
       assert.equal(await page.getByText('نصب اپ',{exact:true}).count(),0);
       console.log('MD33 trial storage panel passed');
+      for (const mod of ['finance','lab']){
+        await page.goto(url+'?module='+mod);
+        await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click({timeout:10000});
+        await page.waitForTimeout(1800);
+        if(mod==='finance'){
+          await page.locator('.md-money').waitFor({timeout:8000});
+          await page.screenshot({path:'md33-finance.png'});
+          const tabs=page.locator('.md-tabs').first();
+          const next=tabs.getByLabel('تب بعدی',{exact:true});
+          const before=await tabs.locator('[aria-selected=true]').first().textContent();
+          await next.click({timeout:5000});
+          await page.waitForTimeout(650);
+          assert.notEqual(await tabs.locator('[aria-selected=true]').first().textContent(),before);
+        } else {
+          await page.getByLabel('کار لابراتوار جدید',{exact:true}).first().click({timeout:8500});
+          await page.locator('#lab-order-main-form').waitFor({timeout:8000});
+          await page.waitForTimeout(650);
+          await page.screenshot({path:'md33-lab.png'});
+          assert.ok(await page.locator('[form="lab-order-main-form"]').isDisabled());
+          assert.ok((await page.getByTestId('lab-issues').innerText()).length>4);
+        }
+        console.log('MD34 validated',mod);
+      }
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
     await ctx.close();ctx=null;

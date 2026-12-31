@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md32-phone-cfa4c19', 'qa/md31-stock-f05be64', 'qa/md30-supply-8aae9dd', 'qa/md29-treatment-3694024', 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md33-phone-246217c', 'qa/md32-phone-cfa4c19', 'qa/md31-stock-f05be64', 'qa/md30-supply-8aae9dd', 'qa/md29-treatment-3694024', 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -19,6 +19,9 @@ on:
       - 'src/modules/AppointmentsAndCalendarModule.tsx'
       - 'src/domain/treatmentVisit.ts'
       - 'tests/md32-*'
+      - 'tests/md34-*'
+      - 'src/utils/haptics.ts'
+      - 'src/domain/labReview.ts'
       - 'src/components/**'
       - 'src/modules/**'
       - 'src/index.css'
@@ -80,7 +83,7 @@ jobs:
           node-version: '24'
       - run: node --test tests/md17-config.mjs tests/md29-treatment.mjs
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node --import tsx --test tests/md30-supply.mjs
+      - run: node --import tsx --test tests/md30-supply.mjs tests/md34-workflow.mjs
       - run: ./node_modules/.bin/tsc --noEmit
       - name: Verify schema before and after migrations 014 through 019
         run: |
@@ -146,10 +149,11 @@ jobs:
           cp -r dist "$RUNNER_TEMP/md24/"
           cd "$RUNNER_TEMP/md24"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3
+          npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3 @capacitor/haptics@7
           echo '{"appId":"ir.minadental.app.qa","appName":"MinaDental QA","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
           ./node_modules/.bin/cap add android
           ./node_modules/.bin/cap sync android
+          grep -i haptics android/app/src/main/assets/capacitor.plugins.json
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -262,7 +266,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MD33-preview
+          name: MD34-preview
           path: md33-*.png
           retention-days: 3
       - name: Make a temporary Android QA project from this web build
@@ -272,14 +276,15 @@ jobs:
           cp -r dist "$RUNNER_TEMP/md24/"
           cd "$RUNNER_TEMP/md24"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3
-          echo '{"appId":"ir.minadental.app.trial33","appName":"MinaDental 33","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
+          npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3 @capacitor/haptics@7
+          echo '{"appId":"ir.minadental.app.trial34","appName":"MinaDental 34","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
           ./node_modules/.bin/cap add android
           ./node_modules/.bin/cap sync android
-          activity=android/app/src/main/java/ir/minadental/app/trial33/MainActivity.java
+          grep -i haptics android/app/src/main/assets/capacitor.plugins.json
+          activity=android/app/src/main/java/ir/minadental/app/trial34/MainActivity.java
           test -f "$activity"
           cat > "$activity" <<'JAVA'
-          package ir.minadental.app.trial33;
+          package ir.minadental.app.trial34;
           import android.os.Bundle;
           import android.view.View;
           import androidx.core.graphics.Insets;
@@ -366,15 +371,15 @@ jobs:
           adb install "$RUNNER_TEMP/md24/android/app/build/outputs/apk/debug/app-debug.apk"
           for mode in online offline; do
             if [ "$mode" = offline ]; then
-              adb shell am force-stop ir.minadental.app.trial33
+              adb shell am force-stop ir.minadental.app.trial34
               adb shell svc wifi disable
               adb shell svc data disable
               adb shell cmd connectivity airplane-mode enable
             fi
-            adb shell am start -W -n ir.minadental.app.trial33/.MainActivity
+            adb shell am start -W -n ir.minadental.app.trial34/.MainActivity
             sleep 10
-            adb shell pidof ir.minadental.app.trial33
-            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial33'
+            adb shell pidof ir.minadental.app.trial34
+            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial34'
             adb exec-out screencap -p > "$RUNNER_TEMP/md25-$mode.png"
             adb shell dumpsys activity top > "$RUNNER_TEMP/views.txt"
             if ! grep -Ei 'BridgeWebView|android.webkit.WebView' "$RUNNER_TEMP/views.txt"; then
@@ -386,7 +391,7 @@ jobs:
                 adb shell uiautomator dump "$path" || echo 'Inspecting dump after nonzero exit'
                 if adb exec-out cat "$path" > "$RUNNER_TEMP/window.xml" &&
                   grep -q 'android.webkit.WebView' "$RUNNER_TEMP/window.xml" &&
-                  grep -q 'ir.minadental.app.trial33' "$RUNNER_TEMP/window.xml" &&
+                  grep -q 'ir.minadental.app.trial34' "$RUNNER_TEMP/window.xml" &&
                   grep -q '</hierarchy>' "$RUNNER_TEMP/window.xml"; then
                   verified=true
                   break
@@ -423,10 +428,11 @@ jobs:
           cp -R dist "$RUNNER_TEMP/md25/"
           cd "$RUNNER_TEMP/md25"
           npm init -y >/dev/null
-          npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/ios@7.4.3 @capacitor/cli@7.4.3
+          npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/ios@7.4.3 @capacitor/cli@7.4.3 @capacitor/haptics@7
           echo '{"appId":"ir.minadental.app.qa","appName":"MinaDental QA","webDir":"dist"}' > capacitor.config.json
           ./node_modules/.bin/cap add ios
           ./node_modules/.bin/cap sync ios
+          grep -i haptics ios/App/Podfile.lock
           xcodebuild -quiet -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/QA.xcarchive" CODE_SIGNING_ALLOWED=NO archive
           app=QA.xcarchive/Products/Applications/App.app
           test -s "$app/App"

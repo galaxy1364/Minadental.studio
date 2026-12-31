@@ -64,27 +64,28 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
   const scrollByStep = useCallback((direction: 'prev' | 'next') => {
     const el = scrollRef.current;
     if (!el) return;
-    const delta = window.innerWidth < 640 ? Math.round(el.clientWidth / 2 + 2) : Math.max(180, Math.round(el.clientWidth * 0.55));
-    // In RTL, scrolling toward "next" tabs moves visually left (negative scrollLeft in modern browsers)
-    el.scrollBy({ left: direction === 'next' ? -delta : delta, behavior: 'smooth' });
-  }, []);
+    const i=items.findIndex(chip=>chip.id===activeId);
+    const target=items[i+(direction==='next'?1:-1)];
+    if (target) { triggerHaptic('selection'); onSelect(target.id); }
+  }, [items,activeId,onSelect]);
 
   if (items.length === 0) return null;
 
   const isSmall = size === 'sm';
 
   return (
-    <div className={`relative rounded-[17px] ios27-chip-track p-1 flex items-center gap-1 ${className}`}>
+    <div className={`md-tabs relative rounded-[17px] ios27-chip-track p-1 flex items-center gap-1 ${className}`}>
       {hasOverflow && (
         <button
           type="button"
           onClick={() => scrollByStep('prev')}
-          aria-label="تب‌های قبلی"
+          disabled={items[0]?.id===activeId} aria-label="تب قبلی"
           className="flex w-7 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
           <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       )}
+      {hasOverflow && <span className="md-active-label" aria-live="polite">{items.find(t=>t.id===activeId)?.label}</span>}
       <div
         ref={scrollRef}
         onScroll={checkOverflow}
@@ -184,7 +185,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
         <button
           type="button"
           onClick={() => scrollByStep('next')}
-          aria-label="تب‌های بعدی"
+          disabled={items[items.length-1]?.id===activeId} aria-label="تب بعدی"
           className="flex w-7 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
           <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />

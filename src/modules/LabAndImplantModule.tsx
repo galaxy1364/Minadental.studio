@@ -1,3 +1,4 @@
+import { labReviewIssues } from '../domain/labReview';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { securePrefixedId } from '../utils/secureId';
 import { copyTextSafely } from '../utils/clipboard';
@@ -1111,7 +1112,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       patients.find((x) => x.id === patientId) ??
       labRemotePatients.find((x) => x.id === patientId) ??
       (labPatientSnapshot && labPatientSnapshot.id === patientId ? labPatientSnapshot : undefined);
-    const savedCtx = getActiveClinicalContextForPatient(patientId, p?.fullName);
+    const last = getActiveClinicalContextForPatient(patientId, p?.fullName);
+    const savedCtx = last?.patientId === patientId ? last : undefined;
     const patTrts = treatments
       .filter((t) => Boolean(t.patientId) && t.patientId === patientId)
       .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
@@ -1123,9 +1125,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       (isDoctorRole ? defaultDoctorNameForStaff : '');
     if (resolvedTooth && !labTooth.trim()) setLabTooth(resolvedTooth);
     if (resolvedDoc && !labDoctor.trim()) setLabDoctor(resolvedDoc);
-    if (latestTrt && !labLinkedTreatmentId) setLabLinkedTreatmentId(latestTrt.id);
-    if (savedCtx?.treatmentId && !labLinkedTreatmentId) {
-      setLabLinkedTreatmentId(savedCtx.treatmentId);
+    const candidate = patTrts.find(t=>t.id === savedCtx?.treatmentId) ?? latestTrt;
+    if (candidate && !labLinkedTreatmentId && candidate.toothPalmer === (labTooth || resolvedTooth)) {
+      setLabLinkedTreatmentId(candidate.id);
     }
 
     const workTitle = savedCtx?.labWorkType || savedCtx?.treatmentTitle || latestTrt?.title || '';
@@ -1239,7 +1241,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setLabRemDays(reminderPrefs.labDaysBefore);
     setLabCourierName('');
     setLabCourierPhone('');
-    setLabLinkedTreatmentId(matchedLatestPat ? latestCtx?.treatmentId || '' : '');
+    setLabLinkedTreatmentId(matchedLatestPat && treatments.some(t=>t.id===latestCtx?.treatmentId && t.patientId===matchedLatestPat.id && t.toothPalmer===latestCtx?.toothPalmer) ? latestCtx?.treatmentId || '' : '');
     setSyncLabCostToTreatment(true);
     setLabNotes(
       matchedLatestPat && latestCtx?.treatmentTitle
@@ -2405,12 +2407,20 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
   const handleLabFormNextStep = (e: React.FormEvent) => {
     e.preventDefault();
+    const issues = labReviewIssues({labPatientId,selectedLabName,labType,labUnitCount,resolvedWorkType,resolvedMaterial,labTooth,labDoctor,sendDate,dueDate,labCourierPhone,labCost,labPatientCharge,labLinkedTreatmentId,treatments});
+    if (issues.length) {
+      const msg = 'بررسی کنید — ' + issues.join('، ');
+      setLabFormStep(1); setLabFormError(msg); setErrorFeedback(msg); labTrust.markValidationError(msg);
+      triggerHaptic('warning');
+      return;
+    }
+
     const p =
       patients.find((x) => x.id === labPatientId) ??
       labRemotePatients.find((x) => x.id === labPatientId) ??
       (labPatientSnapshot && labPatientSnapshot.id === labPatientId ? labPatientSnapshot : undefined);
     const prevOrder = editingLabOrderId ? labOrders.find((x) => x.id === editingLabOrderId) : undefined;
-    const resolvedPatientId = p?.id ?? prevOrder?.patientId ?? '';
+    const resolvedPatientId = p?.id ?? (prevOrder?.patientId === labPatientId ? labPatientId : '');
 
     if (
       !resolvedPatientId ||
@@ -2438,13 +2448,20 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     triggerHaptic('selection');
     setOrderVerifyCheck1(false);
     setOrderVerifyCheck2(false);
-    setSendCourierSmsOnSave(!editingLabOrderId && labInitialStage === 'sent');
+    setSendCourierSmsOnSave(document.documentElement.dataset.phoneTrial !== 'yes' && !editingLabOrderId && labInitialStage === 'sent');
     setLabFormStep(2);
   };
 
   const handleFinalSaveLabOrder = async () => {
     if (!orderVerifyCheck1 || !orderVerifyCheck2 || labOrderSaveLockRef.current) return;
     setLabFormError('');
+    const issues = labReviewIssues({labPatientId,selectedLabName,labType,labUnitCount,resolvedWorkType,resolvedMaterial,labTooth,labDoctor,sendDate,dueDate,labCourierPhone,labCost,labPatientCharge,labLinkedTreatmentId,treatments});
+    if (issues.length) {
+      const msg = 'بررسی کنید — ' + issues.join('، ');
+      setLabFormStep(1); setLabFormError(msg); setErrorFeedback(msg); labTrust.markValidationError(msg);
+      triggerHaptic('warning');
+      return;
+    }
     labTrust.markValidating();
     if (!Number.isFinite(labCost) || labCost < 0) {
       const msg = 'هزینه لابراتوار نمی‌تواند منفی یا نامعتبر باشد.';
@@ -2477,8 +2494,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
         (labPatientSnapshot && labPatientSnapshot.id === labPatientId ? labPatientSnapshot : undefined);
       const prevOrder = editingLabOrderId ? labOrders.find((x) => x.id === editingLabOrderId) : undefined;
       const resolvedPatientName = p?.fullName ?? prevOrder?.patientName ?? '';
-      const resolvedPatientId = p?.id ?? prevOrder?.patientId ?? '';
+      const resolvedPatientId = p?.id ?? (prevOrder?.patientId === labPatientId ? labPatientId : '');
 
+      if (!resolvedPatientId) throw new Error('بیمار را دوباره انتخاب کنید.');
       const pipe = LAB_PIPELINES[labPipelineId] ?? LAB_PIPELINES.fixed_standard;
       const resolvedSubIdx = resolveSubStepIndex(
         pipe.steps,
@@ -2487,7 +2505,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       );
       const curStepObj = pipe.steps[resolvedSubIdx] ?? pipe.steps[0];
       const nowTime = getCurrentJalaliTimeStr();
-      const willSendSms = sendCourierSmsOnSave && labInitialStage === 'sent';
+      const willSendSms = document.documentElement.dataset.phoneTrial !== 'yes' && sendCourierSmsOnSave && labInitialStage === 'sent';
       const trackCode = pendingTrackingCode || prevOrder?.trackingCode || generateLabTrackingCode();
 
       const nextHistory = [
@@ -2559,7 +2577,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
       let syncWarning = '';
       if (syncLabCostToTreatment && labLinkedTreatmentId && labCost > 0) {
-        const trt = treatments.find((t) => t.id === labLinkedTreatmentId);
+        const trt = treatments.find((t) => t.id === labLinkedTreatmentId && t.patientId === resolvedPatientId);
         if (trt && trt.labCost !== labCost) {
           try {
             await upsertTreatment({ ...trt, labCost });
@@ -3478,17 +3496,18 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
   ) => {
     e.preventDefault();
     if (implantSaveLockRef.current) return;
-    const allowPartial = Boolean(options?.allowPartial);
+    if (options?.allowPartial) {
+      setErrorFeedback('برای ثبت پرونده باید موارد ستاره‌دار تکمیل شوند.');
+      return;
+    }
+    const allowPartial = false;
     const p =
       patients.find((x) => x.id === impPatientId) ??
       impRemotePatients.find((x) => x.id === impPatientId) ??
       (impPatientSnapshot && impPatientSnapshot.id === impPatientId ? impPatientSnapshot : undefined);
-    const effectiveBrand =
-      resolvedImpBrand.trim() || (allowPartial ? 'برند در انتظار انتخاب' : '');
-    const effectiveDoctor =
-      impDoctor.trim() ||
-      (allowPartial ? defaultDoctorNameForStaff || doctors[0]?.name || 'دکتر مهدی امیری' : '');
-    const effectiveSurgeryDate = surgeryDate || (allowPartial ? today : '');
+    const effectiveBrand = resolvedImpBrand.trim();
+    const effectiveDoctor = impDoctor.trim();
+    const effectiveSurgeryDate = surgeryDate;
     const effectiveStage = resolveEffectiveSaveStage({
       selectedStage: impStage,
       isEditing: Boolean(editingImplantId),
