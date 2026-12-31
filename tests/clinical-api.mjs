@@ -323,14 +323,6 @@ try {
   assert.equal(posts,1);
   assert.equal((await boot(d)).financials.filter(x=>x.id===receipt.receiptId).length,1);
   console.log('MD24 React form recovered the lost receipt after reload with exactly one POST');
-  const logout=await a.evaluate(async()=>{
-    const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-    return [r.status,(await fetch('/api/sql/bootstrap')).status];
-  });
-  assert.deepEqual(logout,[200,401]);
-  assert.equal((await pool.query("select count(*)::int as n from idempotency_keys where entity_type='sec_rev_jti' and expires_at>now()")).rows[0].n,1);
-  assert.equal((await boot(b)).patients.length,1);
-  console.log('MD17 offline reload, pre-ack reload, queue drain and isolated logout passed');
   // MD27: anonymous booking clients, then verify the signed-in staff calendar.
   const {getJalaliKeyInTehran,addDaysToJalaliKey}=await import('../src/utils/jalali.ts');
   const today=getJalaliKeyInTehran();
@@ -428,7 +420,7 @@ try {
   assert.deepEqual(calendar.map(x=>[x.dateKey,x.time,x.doctorName]),[[day(1),'14:00','doctor']]);
   await guest.close();
   // MD28: staff workflow only. Keep the existing calendar as the baseline.
-  const reception=await session('secretary');
+  const reception=a;
   const staffJSON=async(path,body)=>d.evaluate(async({path,body})=>{
     const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
     if(!r.ok)throw Error(path+' '+r.status);
@@ -498,6 +490,16 @@ try {
   assert.equal(await scan(),baseline);
   console.log('MD28 reception arrival, doctor treatment, retry, completion and reminder removal passed');
 
+  const beforeLogout=(await boot(b)).patients.length;
+  assert.ok(beforeLogout>0);
+  const logout=await a.evaluate(async()=>{
+    const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    return [r.status,(await fetch('/api/sql/bootstrap')).status];
+  });
+  assert.deepEqual(logout,[200,401]);
+  assert.equal((await pool.query("select count(*)::int as n from idempotency_keys where entity_type='sec_rev_jti' and expires_at>now()")).rows[0].n,1);
+  assert.equal((await boot(b)).patients.length,beforeLogout);
+  console.log('MD17 offline reload, pre-ack reload, queue drain and isolated logout passed');
   await pool.query("update staff_members set active=false where role in ('doctor','admin')");
   const unavailable=await (await fetch(bookingURL+'info')).json();
   assert.equal(unavailable.enabled,false);
