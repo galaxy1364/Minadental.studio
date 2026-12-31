@@ -254,6 +254,15 @@ try {
     await page.reload();
   }
   await Promise.all([loseResponse(b,entityPath,treat),loseResponse(c,payPath,collect)]);
+  const recover=(page,key)=>page.evaluate(async({key,plan})=>{
+    const r=await fetch('/api/sql/plan-state/'+plan,{headers:{'X-Pending-Payment':key}});
+    const data=await r.json();
+    return [r.status,data.recoveredReceipt?.receiptId??null,data.outstandingTotal];
+  },{key,plan:pay.planId});
+  assert.deepEqual(await recover(c,paymentKey),[200,pay.receiptId,5000000]);
+  assert.deepEqual(await recover(d,paymentKey),[200,null,5000000]);
+  assert.deepEqual(await recover(c,randomUUID()),[200,null,5000000]);
+  console.log('MD24 lost-response receipt lookup passed with actor and key isolation');
   const wave=fn=>Promise.all(Array.from({length:6},()=>fn()));
   const [treatmentsRetried,collections,views]=await Promise.all([wave(treat),wave(collect),wave(()=>boot(d))]);
   for(const response of [...treatmentsRetried,...collections]){
