@@ -173,7 +173,7 @@ if (pkg && pubVersion) {
 
   if (errors.length === 0) {
     console.log(
-      `PASS: Triple-platform sync LOCKED — PWA + Android APK + iOS IPA identical at v${expectedVersion} (build ${expectedCode}, ${expectedBuildTime})`
+      `PASS: Triple-platform sync LOCKED — PWA, Android and iOS metadata aligned at v${expectedVersion} (build ${expectedCode}, ${expectedBuildTime})`
     );
   }
 }

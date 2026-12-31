@@ -21,7 +21,7 @@ const tag = `v${version}`;
 // Hard lock: refuse to package mismatched PWA / Android APK / iOS IPA artifacts
 execSync('node scripts/check-triple-platform-sync.mjs', { stdio: 'inherit' });
 
-console.log(`📦 Packaging Synchronized Triple-Platform Release (PWA + APK + IPA) for ${tag} (Build ${buildCode})...`);
+console.log(`📦 Packaging PWA and mobile build configurations for ${tag} (Build ${buildCode})...`);
 
 // 1. Prepare Android APK bundle folder
 const androidDir = path.resolve(releaseDir, 'android-apk-bundle');
@@ -45,19 +45,9 @@ const androidInstructions = `# راهنمای ساخت خروجی APK اندرو
 نسخه: ${version} (بیلد ${buildCode})
 شناسه بسته: ir.minadental.app
 
-برای ساخت APK اختصاصی اندروید به سادگی می‌توانید از Bubblewrap CLI استفاده کنید:
-
-\`\`\`bash
-# ۱. نصب ابزار استاندارد گوگل برای تبدیل PWA به APK
-npm install -g @bubblewrap/cli
-
-# ۲. ساخت پروژه اندروید بر اساس twa-manifest.json موجود
-bubblewrap init --manifest twa-manifest.json
-
-# ۳. بیلد خروجی APK امضاشده
-bubblewrap build
-\`\`\`
-فایل خروجی app-release-signed.apk آماده نصب روی تمام گوشی‌های اندروید و انتشار در کافه‌بازار و گوگل‌پلی خواهد بود.
+این بسته فقط تنظیمات و منابع ساخت اندروید را دارد. فایل APK یا AAB در آن وجود ندارد.
+برای ساخت، ابتدا نشانی HTTPS نسخهٔ وب و تطابق دامنه، شناسهٔ برنامه و گواهی امضا را بررسی کنید.
+در پروژهٔ اندروید خروجی امضاشده بسازید و نصب، ورود، قطع ارتباط و بازیابی را روی دستگاه واقعی آزمایش کنید.
 `;
 fs.writeFileSync(path.join(androidDir, 'README-ANDROID-APK.md'), androidInstructions, 'utf-8');
 
@@ -84,18 +74,10 @@ const iosInstructions = `# راهنمای نصب و ساخت بسته IPA آیف
 نسخه: ${version} (بیلد ${buildCode})
 شناسه باندل: ir.minadental.ios
 
-### ۱. نصب مستقیم روی آیفون بدون نیاز به اپ استور:
-فایل \`MinaDental-iOS-Signed.mobileconfig\` را با مرورگر Safari باز کرده یا از طریق AirDrop به آیفون بفرستید. سپس در تنظیمات گوشی:
-Settings -> Profile Downloaded -> Install
-را بزنید تا آیکون رسمی مینادنتال روی صفحه اصلی آیفون نصب و فعال شود.
-
-### ۲. ساخت پکیج بومی IPA با Capacitor / Xcode:
-\`\`\`bash
-npx cap add ios
-npx cap copy ios
-npx cap open ios
-\`\`\`
-در محیط Xcode گزینه Product -> Archive را انتخاب کرده و خروجی .ipa تهیه نمایید.
+این بسته شامل تنظیمات ساخت iOS است و فایل IPA ندارد.
+پروفایل mobileconfig برای میان‌بر وب است. نشانی مقصد و اعتبار پروفایل باید پیش از نصب بررسی شوند.
+برای تهیهٔ IPA، پروژهٔ کامل را همراه خروجی وب در محیط ساخت iOS همگام کنید.
+در Xcode شناسه، تیم و امضا را بررسی کنید و پس از Archive گرفتن، خروجی مناسب توزیع تهیه و روی دستگاه واقعی آزمایش کنید.
 `;
 fs.writeFileSync(path.join(iosDir, 'README-IOS-IPA.md'), iosInstructions, 'utf-8');
 
@@ -159,6 +141,9 @@ fs.writeFileSync(
   JSON.stringify(
     {
       locked: true,
+      lockScope: 'metadata',
+      packageContents: { pwa: 'web', android: 'configuration', ios: 'configuration' },
+      nativeBinariesIncluded: false,
       version,
       buildCode,
       buildTime,
@@ -185,4 +170,4 @@ fs.writeFileSync(
   ) + '\n'
 );
 
-console.log(`✅ All Triple-Platform Release artifacts (PWA + APK + IPA v${version} #${buildCode}) packaged into release-bundle/.`);
+console.log(`PWA and mobile configurations v${version} #${buildCode} packaged. No APK, AAB or IPA included.`);

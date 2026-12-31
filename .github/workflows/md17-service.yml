@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -9,6 +9,8 @@ on:
       - 'server.ts'
       - 'tests/md17-*.mjs'
       - 'tests/clinical-api.mjs'
+      - 'scripts/package-release-bundle.mjs'
+      - 'scripts/check-triple-platform-sync.mjs'
       - '.github/workflows/md17-service.yml'
 permissions:
   contents: read
@@ -59,3 +61,43 @@ jobs:
           set -euo pipefail
           ./node_modules/.bin/playwright install chromium
           STAFF_SESSION_SECRET="$(openssl rand -hex 32)" node --import tsx tests/clinical-api.mjs
+
+  package-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build disposable web distribution and synchronized manifests
+        run: |
+          set -euo pipefail
+          export MINADENTAL_SIGNING_SECRET="$(openssl rand -hex 32)"
+          npm run build
+          npm run package:release
+      - name: Verify archives and report actual native binaries
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import json
+          metadata = json.loads(Path('release-bundle/TRIPLE_SYNC_MANIFEST.json').read_text())
+          assert metadata['nativeBinariesIncluded'] is False
+          assert metadata['packageContents'] == dict(pwa='web', android='configuration', ios='configuration')
+          for label, required in [('PWA-Web', 'index.html'), ('Android-APK-Manifest', 'twa-manifest.json'), ('iOS-IPA-Package', 'ios-ipa-manifest.json')]:
+              archive, = Path('release-bundle').glob('MinaDental-' + label + '-*.zip')
+              with ZipFile(archive) as z:
+                  assert z.testzip() is None
+                  names = z.namelist()
+                  assert required in names and z.getinfo(required).file_size > 0
+                  if label == 'PWA-Web':
+                      assert 'sw.js' in names and json.loads(z.read('manifest.webmanifest'))['icons']
+                      version = json.loads(z.read('version.json'))
+                      print('MD23 PWA', version['version'], version['versionCode'])
+                  assert not any(n.lower().endswith(('.apk','.aab','.ipa')) for n in names)
+                  print('MD23', label, 'verified, no native binary')
+          PY
