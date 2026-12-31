@@ -31,9 +31,9 @@ try {
   await pool.query("insert into clinics(clinic_id,clinic_name,owner_email,reminder_prefs_json) values($1,'QA','owner@example.invalid',$2)",
     [CLINIC_ID,JSON.stringify({securityLock:{strictAdminOnlyEdit:false}})]);
   const password=randomUUID();
-  for(const [role,permissions] of [['secretary',['patients_write','appointments_write']],['doctor',['patients_write','treatments_write']],['accountant',['finance_manage']]]){
-    await pool.query("insert into staff_members(id,clinic_id,name,email,role,share_model,permissions_json) values($1,$2,$1,$3,$1,'percent',$4)",
-      [role,CLINIC_ID,role+'@example.invalid',JSON.stringify(permissions)]);
+  for(const [role,permissions] of [['secretary',['patients_write','appointments_write']],['doctor',['patients_write','treatments_write']],['accountant',['finance_manage']],['admin',['patients_write','finance_manage']]]){
+    await pool.query("insert into staff_members(id,clinic_id,name,email,role,share_model,permissions_json) values($1,$2,$1,$3,$5,'percent',$4)",
+      [role,CLINIC_ID,role+'@example.invalid',JSON.stringify(permissions),role==='accountant'?'assistant':role]);
     await setStaffPasswordSql({staffId:role,newPassword:password,actorUid:'qa',actorEmail:'owner@example.invalid',ctx:{isOwner:true,staff:{role:'admin'}}});
   }
   const app=await createClinicApiApp();
@@ -66,8 +66,8 @@ try {
     assert.equal(status,200,role+' login '+status+' '+diagnostics.join('; '));
     return page;
   }
-  const a=await session('secretary'),b=await session('doctor'),c=await session('accountant');
-  console.log('3 independent browser profiles signed in');
+  const [a,b,c,d]=await Promise.all(['secretary','doctor','accountant','admin'].map(session));
+  console.log('4 independent browser profiles signed in');
   const write=(page,record,key=randomUUID(),version,entityType='patient')=>page.evaluate(async args=>{
     const r=await fetch('/api/sql/entity',{method:'POST',headers:{'Content-Type':'application/json','X-Idempotency-Key':args.key},
       body:JSON.stringify({entityType:args.entityType,record:args.record,expectedUpdatedAt:args.version})});
@@ -112,6 +112,76 @@ try {
   assert.equal((await write(c,{...patient,id:'forbidden',fileNumber:'1052'})).status,403);
   assert.equal((await pool.query('select 1 from patients')).rowCount,1);
   console.log('role permissions, financial visibility and patient count passed');
+  // MD22 exercises the HTTP and IndexedDB boundaries directly in four isolated profiles.
+  const reloadQueue=async()=>{
+    await a.reload();
+    await a.evaluate(async()=>{
+      window.db=await import('/qa-db.js');
+      db.setOutboxActiveOwnerUid('staff:secretary');
+    });
+  };
+  await a.context().setOffline(true);
+  const local={...patient,fullName:'اصلاح آفلاین پذیرش'};
+  assert.ok(await a.evaluate(({payload,expectedUpdatedAt})=>{
+    db.setOutboxActiveOwnerUid('staff:secretary');
+    return db.idbEnqueueOutbox({id:'md22',method:'UPSERT',entityType:'patient',
+      ownerUid:'staff:secretary',payload,expectedUpdatedAt,createdAt:Date.now()});
+  },{payload:local,expectedUpdatedAt:edit.updated}));
+  await reloadQueue();
+  assert.equal(await a.evaluate(()=>navigator.onLine),false);
+  const checkDue=data=>assert.deepEqual(data.financials.map(x=>[x.id,Number(x.amount),x.status]),
+    [[due.id,due.amount,due.status]]);
+  let revision=edit.updated,winner;
+  for(let round=0;round<12;round++){
+    const candidates=['پزشک','مدیر'].map(role=>({...patient,fullName:role+' '+round}));
+    const [doctor,manager,ledger]=await Promise.all([
+      write(b,candidates[0],randomUUID(),revision),
+      write(d,candidates[1],randomUUID(),revision),boot(c)
+    ]);
+    checkDue(ledger);
+    const results=[doctor,manager];
+    assert.deepEqual(results.map(x=>x.status).sort(),[200,409],JSON.stringify(results));
+    assert.equal(results.find(x=>x.status===409).code,'CONFLICT_STALE_VERSION');
+    const index=results.findIndex(x=>x.status===200);
+    winner=candidates[index];
+    assert.ok(results[index].updated && results[index].updated!==revision);
+    revision=results[index].updated;
+    const views=await Promise.all([boot(b),boot(d)]);
+    for(const view of views)assert.deepEqual(view.patients.map(x=>x.fullName),[winner.fullName]);
+    assert.equal(views[0].financials.length,0);
+    checkDue(views[1]);
+  }
+  console.log('MD22 12 competing doctor/admin write pairs and concurrent finance reads passed');
+  await a.context().setOffline(false);
+  const queued=await a.evaluate(()=>db.idbReadOutbox(true));
+  assert.equal(queued.length,1);
+  const mutation=queued[0];
+  assert.equal(mutation.expectedUpdatedAt,edit.updated);
+  assert.ok(mutation.idempotencyKey);
+  const denied=await write(a,mutation.payload,mutation.idempotencyKey,mutation.expectedUpdatedAt);
+  assert.equal(denied.status,409);
+  assert.equal(denied.code,'CONFLICT_STALE_VERSION');
+  const current=(await boot(a)).patients[0];
+  assert.equal(current.fullName,winner.fullName);
+  const conflict={id:'md22-conflict',ownerUid:mutation.ownerUid,entityType:'patient',entityId:patient.id,
+    title:'تداخل',localPayload:mutation.payload,serverPayload:current,localExpectedUpdatedAt:edit.updated,
+    serverUpdatedAt:revision,conflictCode:denied.code,message:'تداخل نسخه',createdAt:Date.now()};
+  assert.ok(await a.evaluate(([item,entry])=>db.moveOutboxToConflict(item,entry),[mutation,conflict]));
+  await reloadQueue();
+  assert.deepEqual(await a.evaluate(()=>db.idbReadOutbox(true)),[]);
+  assert.deepEqual(await a.evaluate(()=>db.idbReadConflicts()),[conflict]);
+  // Simulate an operator explicitly combining the two versions after review.
+  const merged={...winner,fullName:winner.fullName+' '+local.fullName};
+  const resolution=await write(a,merged,randomUUID(),revision);
+  assert.equal(resolution.status,200);
+  for(const view of await Promise.all([boot(a),boot(b),boot(d)])){
+    assert.deepEqual(view.patients.map(x=>[x.id,x.fullName]),[[patient.id,merged.fullName]]);
+  }
+  checkDue(await boot(c));
+  await a.evaluate(id=>db.idbRemoveConflict(id),conflict.id);
+  await reloadQueue();
+  assert.deepEqual(await a.evaluate(()=>db.idbReadConflicts()),[]);
+  console.log('MD22 offline conflict survived reload and explicit resolution converged with unchanged installment');
   const logout=await a.evaluate(async()=>{
     const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     return [r.status,(await fetch('/api/sql/bootstrap')).status];
