@@ -9,10 +9,17 @@ const dir=await mkdtemp(join(tmpdir(),'md24-'));
 const script=(await build({entryPoints:['src/utils/paymentRecovery.ts'],bundle:true,format:'iife',globalName:'md',write:false})).outputFiles[0].text;
 const server=await preview({configFile:false,preview:{host:'127.0.0.1',port:4173,strictPort:true}});
 let ctx;
+const missing=new Set();
 const url='http://127.0.0.1:4173/';
 async function start(offline){
   ctx=await chromium.launchPersistentContext(dir,{channel:'chromium',headless:true,offline});
   const page=await ctx.newPage();
+  page.on('requestfailed',req=>{
+    const location=new URL(req.url());
+    const path=location.pathname.startsWith('/api/')?'/api/[redacted]':location.pathname;
+    console.log('MD25 failed request',req.resourceType(),location.origin,path,req.failure()?.errorText);
+    if(['document','script','stylesheet','font'].includes(req.resourceType()) && location.origin===new URL(url).origin) missing.add(path);
+  });
   const response=await page.goto(url);
   assert.ok(response.ok());
   if(offline)assert.ok(response.fromServiceWorker());
@@ -47,6 +54,7 @@ try{
     await md.paymentKey(scope,{expected:saved,next:null});
     return [navigator.onLine,saved,other,await md.paymentKey(scope)];
   }),[false,key,null,null]);
+  assert.deepEqual([...missing],[],'missing required same-origin web assets');
   console.log('MD24 full Chromium restart, offline shell, persistent payment key, concurrent reservation and actor isolation passed');
 }finally{
   await ctx?.close();
