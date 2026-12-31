@@ -1,0 +1,13 @@
+# Run Caddy on the host. Bind the independent website and clinic processes
+# to loopback only. Set both hostnames to distinct fully qualified DNS names.
+# The website needs its own deployable build. This does not migrate a hosted site.
+{$SITE_HOST} {
+    redir /book https://{$CLINIC_HOST}/?book=clinic 302
+    @private path /api/sql /api/sql/* /api/auth /api/auth/* /api/ready
+    respond @private 404
+    reverse_proxy 127.0.0.1:3100
+}
+
+{$CLINIC_HOST} {
+    reverse_proxy 127.0.0.1:3000
+}
