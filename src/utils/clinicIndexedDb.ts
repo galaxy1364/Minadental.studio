@@ -1082,7 +1082,9 @@ async function changeQueuedVersion(
   item: OutboxMutation, replacement?: EncryptedLocalEnvelope,
   conflict?: EncryptedLocalEnvelope & {id: string}
 ): Promise<boolean> {
-  if (!item.queueVersion) return false;
+  if (!item.queueVersion || activeOutboxOwnerUid === null) return false;
+  // Even a switch away and back invalidates this pending transaction.
+  const session = outboxSessionEpoch;
   if (
     typeof activeOutboxOwnerUid === 'string' &&
     item.ownerUid !== undefined &&
@@ -1093,6 +1095,7 @@ async function changeQueuedVersion(
   }
   try {
     const db = await openClinicDb();
+    if (session !== outboxSessionEpoch) return false;
     return await new Promise<boolean>((resolve) => {
       const stores = conflict
         ? [OUTBOX_STORE, CONFLICTS_STORE, SNAPSHOT_STORE]
@@ -1104,6 +1107,7 @@ async function changeQueuedVersion(
       tx.onabort = tx.onerror = () => resolve(false);
       const request = store.get(item.id);
       request.onsuccess = () => {
+        if (session !== outboxSessionEpoch) return;
         const row = request.result;
         if (!isEncryptedLocalEnvelope(row) || row.iv !== item.queueVersion) return;
         if (conflict) tx.objectStore(CONFLICTS_STORE).add(conflict);
