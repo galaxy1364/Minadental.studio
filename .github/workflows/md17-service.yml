@@ -54,7 +54,7 @@ jobs:
           ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url=postgres://postgres:qa_only@127.0.0.1:5432/md_qa_api
           node --import tsx tests/md17-migrations.mjs
           node --import tsx src/db/preflight.ts
-      - name: Exercise three authenticated browser profiles against Express and PostgreSQL
+      - name: Exercise four authenticated browser profiles against Express and PostgreSQL
         run: |
           set -euo pipefail
           ./node_modules/.bin/playwright install chromium
