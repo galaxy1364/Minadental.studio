@@ -1779,7 +1779,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     setImpFixtureBarcode(scanRes.barcode);
     setImpFixtureRef(scanRes.refCode || '');
     setImpFixtureLot(scanRes.lotNumber || '');
-    setImpBarcodeCheckedOut(true);
+    setImpBarcodeCheckedOut(document.documentElement.dataset.phoneTrial !== 'yes');
 
     if (scanRes.matchedPreset) {
       handleSelectImplantBrandPreset(scanRes.matchedPreset.brand);
@@ -1817,17 +1817,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
     if (barcodeCheckoutLockRef.current) return;
     barcodeCheckoutLockRef.current = true;
     try {
-      let matchedInv =
-        inventory.find(
-          (inv) => inv.barcode && inv.barcode.replace(/\s+/g, '') === scanRes.barcode.replace(/\s+/g, '')
-        ) ||
-        inventory.find(
-          (inv) =>
-            inv.brand &&
-            (inv.brand.toLowerCase().includes(targetCase.brand.toLowerCase()) ||
-              inv.name.toLowerCase().includes(targetCase.brand.toLowerCase()))
-        );
-
+      if (document.documentElement.dataset.phoneTrial === 'yes') {
+        setErrorFeedback('در نسخهٔ تمرینی بارکد را از فرم ایمپلنت وارد کنید. خروج قطعی انبار غیرفعال است.');
+        return;
+      }
+      const matches = inventory.filter(inv => inv.barcode && inv.barcode.replace(/\s+/g, '') === scanRes.barcode.replace(/\s+/g, ''));
+      const matchedInv = matches[0];
+      if (targetCase.barcodeCheckedOut || matches.length !== 1 || !(matchedInv.quantity >= 1)) {
+        setErrorFeedback('خروج ثبت نشد. بارکد یکتا، موجودی کافی و سابقهٔ خروج را بررسی کنید.');
+        return;
+      }
       const effectiveExpiry = scanRes.expiryDateKey || matchedInv?.expiryKey;
       if (effectiveExpiry && !isValidJalaliDateOrder(today, effectiveExpiry)) {
         setErrorFeedback(
@@ -1846,7 +1845,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           { label: 'دندان (پالمر)', afterValue: formatPalmerUnicode(targetCase.toothPalmer) },
           { label: 'بارکد فیکسچر', afterValue: scanRes.barcode, isChanged: true },
           { label: 'کد رفرنس / LOT', afterValue: `${scanRes.refCode || '—'} · ${scanRes.lotNumber || '—'}` },
-          { label: 'تغییر انبار', afterValue: matchedInv ? `کسر ۱ عدد از ${matchedInv.name}` : 'ثبت قلم بارکد در انبار و کسر ۱ عدد', isChanged: true },
+          { label: 'تغییر انبار', afterValue: `کسر ۱ عدد از ${matchedInv.name}`, isChanged: true },
         ],
       });
 
@@ -1865,32 +1864,8 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           );
           inventoryDeductedMsg = ` و ۱ عدد از موجودی انبار (${matchedInv.name}) کسر شد`;
         } catch {
-          // non-blocking inventory update
-        }
-      } else if (scanRes.matchedPreset) {
-        // Auto-register preset barcode in inventory if not yet present, with 1 unit deducted
-        try {
-          const createdInv = await upsertInventory(
-            {
-              name: `فیکسچر ایمپلنت ${scanRes.matchedPreset.brand} (${scanRes.size || scanRes.matchedPreset.defaultSize})`,
-              category: 'ایمپلنت و قطعات',
-              brand: scanRes.matchedPreset.brand,
-              sizeSpec: scanRes.size || scanRes.matchedPreset.defaultSize,
-              barcode: scanRes.barcode,
-              refCode: scanRes.refCode || scanRes.matchedPreset.defaultRefCode,
-              lotNumber: scanRes.lotNumber || scanRes.matchedPreset.defaultLotNumber,
-              quantity: 9,
-              minQuantity: 3,
-              unit: 'عدد',
-              expiryKey: scanRes.expiryDateKey || addDaysToJalaliKey(today, 730),
-              supplier: `نمایندگی ${scanRes.matchedPreset.brand}`,
-            },
-            { skipConfirmation: true }
-          );
-          matchedInv = createdInv;
-          inventoryDeductedMsg = ` و قلم بارکد در انبار تعریف و ۱ عدد خروجی ثبت شد`;
-        } catch {
-          // non-blocking
+          setErrorFeedback('خروج انبار تأیید نشد. قبل از تلاش مجدد موجودی را بررسی کنید.');
+          return;
         }
       }
 
@@ -1922,7 +1897,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       );
     } catch (err) {
       if (!(err instanceof Error && err.message === 'CANCELLED')) {
-        setErrorFeedback('ثبت خروجی بارکد فیکسچر تکمیل نشد. لطفاً دوباره تلاش کنید.');
+        setErrorFeedback('ثبت کامل تأیید نشد. پیش از تکرار، موجودی و پروندهٔ ایمپلنت را بررسی کنید.');
       }
     } finally {
       barcodeCheckoutLockRef.current = false;
@@ -3609,20 +3584,27 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
     const prevCase = editingImplantId ? implants.find((x) => x.id === editingImplantId) : undefined;
     const unitsToDeduct = 1 + (impExtraUnits?.length || 0);
+    const trial = document.documentElement.dataset.phoneTrial === 'yes';
     const shouldDeductInventoryNow =
-      impBarcodeCheckedOut &&
+      !trial && impBarcodeCheckedOut &&
       !prevCase?.barcodeCheckedOut &&
       Boolean(impFixtureBarcode.trim());
     const shouldRestoreInventoryNow =
-      !impBarcodeCheckedOut &&
+      !trial && !impBarcodeCheckedOut &&
       Boolean(prevCase?.barcodeCheckedOut);
 
-    let matchedInvId = prevCase?.linkedInventoryId;
-    let savedMainImplant: ImplantCase;
+    const matches = inventory.filter(inv => inv.barcode && inv.barcode.replace(/\s+/g, '') === impFixtureBarcode.replace(/\s+/g, ''));
+    const stock = matches[0];
+    if (shouldDeductInventoryNow && (matches.length !== 1 || !(stock.quantity >= unitsToDeduct))) {
+      setErrorFeedback('بارکد یکتا با موجودی کافی یافت نشد. ابتدا انبار را بررسی کنید.');
+      return;
+    }
+    const matchedInvId = shouldDeductInventoryNow ? stock.id : prevCase?.linkedInventoryId;
+    let inventoryPending = false;
     implantSaveLockRef.current = true;
     impTrust.markSubmitting();
     try {
-      savedMainImplant = await upsertImplant({
+      await upsertImplant({
       id: editingImplantId,
       patientId: p.id,
       patientName: p.fullName,
@@ -3633,11 +3615,11 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       fixtureBarcode: impFixtureBarcode.trim() || undefined,
       fixtureRefCode: impFixtureRef.trim() || undefined,
       fixtureLotNumber: impFixtureLot.trim() || undefined,
-      barcodeCheckedOut: impBarcodeCheckedOut,
-      barcodeCheckedOutAt: impBarcodeCheckedOut
+      barcodeCheckedOut: !trial && impBarcodeCheckedOut,
+      barcodeCheckedOutAt: !trial && impBarcodeCheckedOut
         ? prevCase?.barcodeCheckedOutAt || today
         : undefined,
-      barcodeCheckedOutBy: impBarcodeCheckedOut
+      barcodeCheckedOutBy: !trial && impBarcodeCheckedOut
         ? prevCase?.barcodeCheckedOutBy || activeStaff.name
         : undefined,
       linkedInventoryId: matchedInvId,
@@ -3689,67 +3671,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
 
     // Only deduct/restore fixture inventory AFTER 2-step implant confirmation succeeds (prevents orphan inventory changes on cancel)
     if (shouldDeductInventoryNow) {
-      const cleanCode = impFixtureBarcode.replace(/\s+/g, '');
-      const matchedInv =
-        inventory.find(
-          (inv) =>
-            inv.barcode &&
-            inv.barcode.replace(/\s+/g, '') === cleanCode
-        ) ||
-        inventory.find(
-          (inv) =>
-            inv.brand &&
-            inv.brand.toLowerCase().includes(resolvedImpBrand.trim().toLowerCase())
-        );
-      if (matchedInv) {
-        matchedInvId = matchedInv.id;
-        try {
-          await upsertInventory(
-            {
-              ...matchedInv,
-              quantity: Math.max(0, matchedInv.quantity - unitsToDeduct),
-              barcode: matchedInv.barcode || impFixtureBarcode.trim(),
-              refCode: matchedInv.refCode || impFixtureRef.trim(),
-              lotNumber: matchedInv.lotNumber || impFixtureLot.trim(),
-            },
-            { skipConfirmation: true }
-          );
-          if (savedMainImplant.linkedInventoryId !== matchedInv.id) {
-            await upsertImplant(
-              { ...savedMainImplant, linkedInventoryId: matchedInv.id },
-              { skipConfirmation: true }
-            );
-          }
-        } catch {
-          // non-blocking inventory sync
-        }
-      } else {
-        const matchedPreset = allImplantBrandPresets.find((b) => b.brand === resolvedImpBrand.trim());
-        try {
-          const createdInv = await upsertInventory(
-            {
-              name: `فیکسچر ایمپلنت ${resolvedImpBrand.trim()} (${impSize.trim() || matchedPreset?.defaultSize || '4.0×10'})`,
-              category: 'فیکسچر و قطعات ایمپلنت',
-              brand: resolvedImpBrand.trim(),
-              barcode: impFixtureBarcode.trim(),
-              refCode: impFixtureRef.trim() || matchedPreset?.defaultRefCode || '',
-              lotNumber: impFixtureLot.trim() || matchedPreset?.defaultLotNumber || '',
-              quantity: Math.max(0, 10 - unitsToDeduct),
-              minQuantity: 3,
-              unit: 'عدد',
-              expiryKey: addDaysToJalaliKey(today, 730),
-              supplier: `نمایندگی رسمی ${resolvedImpBrand.trim()}`,
-            },
-            { skipConfirmation: true }
-          );
-          matchedInvId = createdInv.id;
-          await upsertImplant(
-            { ...savedMainImplant, linkedInventoryId: createdInv.id },
-            { skipConfirmation: true }
-          );
-        } catch {
-          // non-blocking inventory sync
-        }
+      try {
+        await upsertInventory({ ...stock, quantity: stock.quantity - unitsToDeduct }, { skipConfirmation: true });
+      } catch {
+        inventoryPending = true;
       }
     } else if (shouldRestoreInventoryNow && prevCase) {
       const targetInv =
@@ -3771,9 +3696,9 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             { skipConfirmation: true }
           );
         } catch {
-          // non-blocking inventory restore
+          inventoryPending = true;
         }
-      }
+      } else inventoryPending = true;
     }
 
     // Consolidated single-session billing enforced: multi-tooth sessions never split into separate financial implant cases.
@@ -3786,11 +3711,16 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
       setImplantSheetOpen(false);
       setEditingImplantId(undefined);
       setImpNotes('');
+      if (inventoryPending) {
+        setErrorFeedback('ایمپلنت ذخیره شد اما تغییر موجودی تأیید نشد. پیش از هر اقدام انبار را بررسی کنید. پرونده را دوباره نسازید.');
+        return;
+      }
       setFeedback(
-        editingImplantId
+        trial ? 'پروندهٔ تمرینی ذخیره شد. موجودی انبار تغییر نکرد.'
+        : editingImplantId
           ? `ایمپلنت ${p.fullName} ویرایش شد.`
           : shouldDeductInventoryNow
-          ? `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با بارکد خروجی ${impFixtureBarcode} ثبت و ${toPersianDigits(unitsToDeduct)} عدد از انبار کسر شد.`
+          ? `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با بارکد خروجی ${impFixtureBarcode} ثبت شد. وضعیت برداشت ${toPersianDigits(unitsToDeduct)} عدد را در انبار بررسی کنید.`
           : `ایمپلنت ${p.fullName} (${formatPalmerUnicode(impTooth)}) با خط روند و هزینه فیکسچر مالک ثبت شد.`
       );
     } catch (err) {
@@ -6626,7 +6556,7 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
             }
             subtitle={
               barcodeCheckoutTargetCase
-                ? `دندان ${formatPalmerUnicode(barcodeCheckoutTargetCase.toothPalmer)} · برند ${barcodeCheckoutTargetCase.brand} · کسر خودکار از انبار پس از کاشت`
+                ? `دندان ${formatPalmerUnicode(barcodeCheckoutTargetCase.toothPalmer)} · برند ${barcodeCheckoutTargetCase.brand} · بررسی بارکد فیکسچر`
                 : 'بارکد جعبه فیکسچر (GS1 DataMatrix / Code-128 / HIBC / EAN) را مقابل دوربین بگیرید'
             }
             initialBarcode={

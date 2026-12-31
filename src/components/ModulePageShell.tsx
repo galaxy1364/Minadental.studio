@@ -321,14 +321,14 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
     <div
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`relative px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] ${
+      className={`md-module-page relative px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] ${
         isKeyboardOpen ? 'min-h-0 pb-4' : 'min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] lg:pb-8'
       }`}
     >
       <div className="max-w-6xl mx-auto space-y-2.5">
         {/* Sticky Full-Screen iOS 27 Liquid Glass Module Header Card */}
         <section
-          className="sticky top-0 z-20 pt-1 pb-2 -mx-1.5 sm:-mx-3 px-1.5 sm:px-3 bg-[#dce8f7] dark:bg-[#0b1220]"
+          className="md-module-head sticky top-0 z-20 pt-1 pb-2 -mx-1.5 sm:-mx-3 px-1.5 sm:px-3 bg-[#dce8f7] dark:bg-[#0b1220]"
         >
           <div className={`glass-surface !bg-white/95 dark:!bg-slate-900/95 rounded-[22px] ${isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'}`}>
           <div className="flex items-center justify-between gap-2">

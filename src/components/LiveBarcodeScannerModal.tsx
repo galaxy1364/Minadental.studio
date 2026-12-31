@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarcodeDetector as WasmBarcodeDetector,
@@ -642,7 +643,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         setCameraStarting(false);
         setCameraError(
-          'مرورگر شما اجازه دسترسی مستقیم به دوربین را نمی‌دهد. از تب «ورود دستی» یا اسکنر بلوتوث/USB استفاده کنید.'
+          'دوربین در این محیط در دسترس نیست. از تب «ورود دستی» یا اسکنر بلوتوث/USB استفاده کنید.'
         );
         return;
       }
@@ -661,7 +662,8 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
             },
             audio: false,
           });
-        } catch {
+        } catch (err) {
+          if (sessionId !== activeSessionRef.current || (err instanceof DOMException && err.name === 'NotAllowedError')) throw err;
           stream = await navigator.mediaDevices.getUserMedia({
             video: { facingMode: preferredFacing },
             audio: false,
@@ -689,12 +691,14 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
         setCameraStarting(false);
         setCameraActive(true);
         startLiveDecodeLoop(sessionId);
-      } catch {
-        setCameraStarting(false);
-        setCameraActive(false);
-        setCameraError(
-          'دسترسی دوربین تأیید نشد. دسترسی Camera مرورگر را فعال کنید و «اتصال مجدد دوربین» را بزنید.'
-        );
+      } catch (err) {
+        if (sessionId !== activeSessionRef.current) return;
+        stopCameraStream();
+        const code = err instanceof Error ? err.name : '';
+        setCameraError(code === 'NotAllowedError'
+          ? 'اجازهٔ دوربین داده نشد. در تنظیمات گوشی، مجوز دوربین مینادنتال را بررسی کنید یا بارکد را دستی وارد کنید.'
+          : code === 'NotReadableError' ? 'دوربین در دسترس نیست. برنامه‌های دیگری را که از دوربین استفاده می‌کنند ببندید.'
+          : 'دوربین راه‌اندازی نشد. دوباره تلاش کنید یا از ورود دستی استفاده کنید.');
       }
     },
     [facingMode, initDetectors, startLiveDecodeLoop, stopCameraStream]
@@ -731,9 +735,9 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
   const zoomPresets = maxZoom >= 3 ? [1, 1.5, 2, 3] : maxZoom >= 2 ? [1, 1.5, 2] : [];
 
-  return (
-    <div
-      className="fixed inset-0 z-[120] bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label={title}
+      className="md-live-scan fixed inset-0 z-[120] bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
       dir="rtl"
     >
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[94dvh] flex flex-col">
@@ -744,8 +748,8 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
               <ScanBarcode className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-black truncate">{title}</h3>
-              {subtitle && <p className="text-[11px] font-bold text-slate-300 truncate">{subtitle}</p>}
+              <h3 className="text-sm font-black leading-6">{title}</h3>
+              {subtitle && <p className="text-[11px] font-bold text-slate-300 leading-5 break-words">{subtitle}</p>}
             </div>
           </div>
           <button
@@ -914,7 +918,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                     <CameraOff className="w-7 h-7 text-cyan-300" />
                     <p className="text-xs font-bold text-slate-200 max-w-xs leading-relaxed">
                       {cameraStarting
-                        ? 'در حال راه‌اندازی موتور زنده خواندن بارکد (ZXing WASM)...'
+                        ? 'در حال آماده‌سازی دوربین…'
                         : cameraError || 'آماده اتصال به دوربین عقب گوشی'}
                     </p>
                     <button
@@ -923,10 +927,10 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
                         e.stopPropagation();
                         void startLiveCamera(facingMode);
                       }}
-                      className="min-h-[40px] px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-black flex items-center gap-1.5"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-black flex items-center gap-1.5"
                     >
                       <Camera className="w-4 h-4" />
-                      <span>اتصال مجدد دوربین زنده</span>
+                      <span>تلاش دوباره</span>
                     </button>
                   </div>
                 )}
@@ -1239,6 +1243,6 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
         onSaveBrand={handleSaveCustomBrand}
         onDeleteBrand={handleDeleteCustomBrand}
       />
-    </div>
+    </div>, document.body
   );
 };

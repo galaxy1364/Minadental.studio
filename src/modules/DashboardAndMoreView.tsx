@@ -908,7 +908,8 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       {/* ==================== STREAMLINED 3D QBANK MODULE TILES (4+4 SWIPE CAROUSEL ON DASHBOARD) ==================== */}
       <section className="space-y-2.5">
         {mode === 'more' ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="md-directory grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            <header className="col-span-full flex items-center justify-between py-1"><h2 className="font-black text-base">بخش‌های مطب</h2><span className="text-xs font-bold">{toPersianDigits(allTiles.length)} بخش</span></header>
             {allTiles.map(({ id, badge }, idx) => {
                 const theme = MODULE_THEMES[id];
                 return (

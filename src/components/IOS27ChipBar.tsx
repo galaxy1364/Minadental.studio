@@ -57,7 +57,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
   useEffect(() => {
     const btn = activeBtnRef.current;
     if (btn && typeof btn.scrollIntoView === 'function') {
-      btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
   }, [activeId]);
 
@@ -80,7 +80,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
           type="button"
           onClick={() => scrollByStep('prev')}
           aria-label="تب‌های قبلی"
-          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          className="flex w-7 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
           <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
@@ -89,7 +89,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
         ref={scrollRef}
         onScroll={checkOverflow}
         className={`flex-1 min-w-0 overflow-x-auto no-scrollbar ios-momentum-scroll rounded-[13px] ${
-          hasOverflow ? 'chip-scroll-mask-both' : ''
+          hasOverflow ? 'md-chip-scroll' : ''
         }`}
       >
         <div
@@ -185,7 +185,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
           type="button"
           onClick={() => scrollByStep('next')}
           aria-label="تب‌های بعدی"
-          className="hidden sm:flex w-7 h-7 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          className="flex w-7 h-8 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-200 items-center justify-center shrink-0 hover:bg-white dark:hover:bg-slate-700 shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
         >
           <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
         </button>

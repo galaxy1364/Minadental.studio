@@ -672,7 +672,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             className={
               isKeyboardOpen
                 ? 'hidden'
-                : 'lg:hidden fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
+                : 'md-bottom-dock lg:hidden fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
             }
           >
             <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-[26px] px-1.5 py-1 select-none">
@@ -698,8 +698,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       transition: dragState.active
                         ? 'transform 50ms linear'
                         : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                      background: 'linear-gradient(180deg, #0284C7 0%, #0369A1 100%)',
-                      boxShadow: '0 2px 10px rgba(2, 132, 199, 0.35), inset 0 1px 0 rgba(255,255,255,0.4)',
+                      background: 'linear-gradient(180deg, #0e756d 0%, #075951 100%)',
+                      boxShadow: '0 2px 10px rgba(5, 83, 78, 0.2), inset 0 1px 0 rgba(255,255,255,0.4)',
                     }}
                   />
                 )}

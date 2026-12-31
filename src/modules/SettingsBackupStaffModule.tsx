@@ -2116,7 +2116,20 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
       )}
 
       {/* ==================== CLOUD, LOCAL & GOOGLE DRIVE BACKUP ==================== */}
-      {activeChip === 'backup' && canManageBackups && (
+      {activeChip === 'backup' && canManageBackups && (document.documentElement.dataset.phoneTrial === 'yes' ? (
+        <section dir="rtl" className="rounded-3xl border border-teal-700/15 bg-white dark:bg-slate-900 p-5 space-y-4" data-testid="trial-storage">
+          <div className="flex items-center gap-3">
+            <div className="rounded-2xl bg-teal-800 text-white p-3"><FolderSync className="h-6 w-6" /></div>
+            <div><h3 className="font-black">حافظهٔ این گوشی</h3><p className="text-xs font-bold text-teal-700 dark:text-teal-300">نسخهٔ تمرینی • بدون اینترنت</p></div>
+          </div>
+          <p className="text-sm leading-7">پرونده‌های تمرینی فقط روی همین گوشی نگهداری می‌شوند. با حذف برنامه یا پاک کردن داده‌های آن ممکن است از دست بروند.</p>
+          <div className="rounded-2xl bg-teal-50 dark:bg-slate-800 p-4 text-sm leading-7">
+            <strong>بررسی ذخیرهٔ محلی</strong>
+            <p>یک بیمار تمرینی بسازید. برنامه را ببندید و دوباره باز کنید. در بخش بیماران نام او را جست‌وجو کنید.</p>
+          </div>
+          <p className="text-xs leading-6">ذخیرهٔ محلی جای نسخهٔ پشتیبان مستقل را نمی‌گیرد. اتصال گوگل درایو، پشتیبان سرور و بازیابی آنلاین در این نسخه غیرفعال‌اند.</p>
+        </section>
+      ) : (
         <div className="space-y-3">
           <div className="rounded-[22px] bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2648,7 +2661,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
             ))}
           </div>
         </div>
-      )}
+      ))}
 
       {/* ==================== STANDARDIZED FONT & ICON DISPLAY SETTINGS ==================== */}
       {activeChip === 'display' && (

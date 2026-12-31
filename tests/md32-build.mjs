@@ -28,7 +28,7 @@ try{
     });
     const page=await ctx.newPage();
     page.on('pageerror',e=>console.log('QA page error',e.message.slice(0,180)));
-    await page.goto(url);
+    await page.goto(restart?url+'?module=more':url);
     const status=page.getByTestId('trial-status');
     await status.waitFor({timeout:12000});
     if(!restart) await page.getByTestId('sample').click({timeout:10000});
@@ -38,6 +38,16 @@ try{
     await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click();
     await page.waitForTimeout(2500);
     assert.ok((await page.locator('#root').innerText()).length>40);
+    if(restart){
+      for(const width of [360,412]){
+        await page.setViewportSize({width,height:820});
+        await page.waitForTimeout(450);
+        await page.screenshot({path:'md33-'+width+'.png'});
+        assert.ok(await page.locator('.md-service-tile').count()>0);
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.md-service-tile')].every(t=>t.scrollWidth<=t.clientWidth+1)));
+      }
+      console.log('MD33 tiles fit 360 and 412');
+    }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
     await ctx.close();ctx=null;
   }
