@@ -76,6 +76,7 @@ jobs:
       - run: node --test tests/md17-config.mjs tests/md29-treatment.mjs
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node --import tsx --test tests/md30-supply.mjs
+      - run: ./node_modules/.bin/tsc --noEmit
       - name: Verify schema before and after migrations 014 through 019
         run: |
           set -euo pipefail

@@ -18,7 +18,7 @@ test('reject missing, excessive, invalid and unauthorized consumption',()=>{
   assert.ok(planWithdrawal('completed',false,true,[item],[]).error);
   assert.ok(planWithdrawal('completed',false,false,[item],stock).error);
 });
-const trt={patientId:'p',patientName:'QA',doctorName:'QA',dateKey:'1405/10/10',toothPalmer:'UR 6',
+const trt={patientId:'p',patientName:'QA',doctorName:'QA',dateKey:'1405-10-10',toothPalmer:'UR 6',
   status:'completed',title:'Crown',finalPrice:5000000,labCost:200000};
 const lab={id:'l',patientId:'p',toothPalmer:trt.toothPalmer,sendDateKey:trt.dateKey,linkedTreatmentId:'a',cost:200000};
 test('explicit patient and treatment override same-tooth heuristics',()=>{
@@ -36,4 +36,13 @@ test('profitability sums unique orders and isolates patients',()=>{
   assert.equal(result.totalLabCost,700000);
   assert.equal(result.rows.find(r=>r.id==='a').labCost,500000);
   assert.equal(result.rows.find(r=>r.id==='b').labCost,200000);
+});
+test('orders from another reporting year are excluded',()=>{
+  assert.equal(computeClinicPnLReport({...params,jy:1404}).labCosts,0);
+});
+test('legacy order without treatment id still covers the original cost',()=>{
+  const legacy={...params,treatments:[params.treatments[0]],labOrders:[{...lab,linkedTreatmentId:undefined}]};
+  assert.equal(computeClinicCashflowSummary(legacy).totalLabCosts,200000);
+  assert.equal(computeClinicPnLReport(legacy).labCosts,200000);
+  assert.equal(computeTreatmentProfitabilityReport(legacy).totalLabCost,200000);
 });
