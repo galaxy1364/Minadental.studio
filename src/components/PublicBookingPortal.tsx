@@ -125,7 +125,7 @@ export const PublicBookingPortal: React.FC = () => {
   }, [info?.enabled, doctorName, dateKey]);
 
   const upcomingDays = useMemo(() => {
-    const maxDays = Math.min(14, Math.max(5, info?.advanceDays || 10));
+    const maxDays = Math.min(45, Math.max(1, info?.advanceDays || 14));
     const list: string[] = [];
     for (let i = 0; i < maxDays; i++) {
       list.push(addDaysToJalaliKey(today, i));
