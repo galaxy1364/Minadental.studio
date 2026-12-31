@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -145,3 +145,69 @@ jobs:
           path: |
             ${{ runner.temp }}/md24/android/app/build/outputs/apk/debug/app-debug.apk
             ${{ runner.temp }}/md24/android/app/build/outputs/bundle/debug/app-debug.aab
+
+      - name: Install Android QA APK and verify launch and offline restart on API 35
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chmod 666 /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
+          echo no | avdmanager create avd --force -n md25 -k "system-images;android-35;google_apis;x86_64"
+          emulator -avd md25 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          timeout 200 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done' || { tail -30 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          adb install "$RUNNER_TEMP/md24/android/app/build/outputs/apk/debug/app-debug.apk"
+          for mode in online offline; do
+            if [ "$mode" = offline ]; then
+              adb shell am force-stop ir.minadental.app.qa
+              adb shell svc wifi disable
+              adb shell svc data disable
+              adb shell cmd connectivity airplane-mode enable
+            fi
+            adb shell am start -W -n ir.minadental.app.qa/.MainActivity
+            sleep 10
+            adb shell pidof ir.minadental.app.qa
+            adb shell dumpsys activity activities | grep -E 'ResumedActivity.*ir.minadental.app.qa' | head -1
+            adb shell uiautomator dump /sdcard/window.xml
+            adb exec-out cat /sdcard/window.xml > "$RUNNER_TEMP/window.xml"
+            grep -q 'android.webkit.WebView' "$RUNNER_TEMP/window.xml"
+            adb exec-out screencap -p > "$RUNNER_TEMP/md25-$mode.png"
+            echo "MD25 Android $mode foreground WebView passed"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-QA-screens
+          path: ${{ runner.temp }}/md25-*.png
+          retention-days: 7
+
+  ios-qa:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build unsigned iOS QA app for device compilation checks only
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          MINADENTAL_SIGNING_SECRET="$(openssl rand -hex 32)" npm run build
+          mkdir -p "$RUNNER_TEMP/md25"
+          cp -R dist "$RUNNER_TEMP/md25/"
+          cd "$RUNNER_TEMP/md25"
+          npm init -y >/dev/null
+          npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/ios@7.4.3 @capacitor/cli@7.4.3
+          echo '{"appId":"ir.minadental.app.qa","appName":"MinaDental QA","webDir":"dist"}' > capacitor.config.json
+          ./node_modules/.bin/cap add ios
+          ./node_modules/.bin/cap sync ios
+          xcodebuild -quiet -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/QA.xcarchive" CODE_SIGNING_ALLOWED=NO archive
+          app=QA.xcarchive/Products/Applications/App.app
+          test -s "$app/App"
+          cmp "$app/public/index.html" dist/index.html
+          echo 'MD25 iOS unsigned device archive verified, no signed IPA'
