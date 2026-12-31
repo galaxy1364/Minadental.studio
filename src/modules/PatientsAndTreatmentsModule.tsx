@@ -1,3 +1,4 @@
+import { syncTreatmentVisit, visitMatches, type VisitLink } from '../domain/treatmentVisit';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { copyTextSafely } from '../utils/clipboard';
 import { motion } from 'motion/react';
@@ -402,7 +403,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     setFeedbackTone('error');
     setFeedbackMsg(msg);
   };
-  const [linkedAppointmentId, setLinkedAppointmentId] = useState<string | null>(null);
+  const [linkedVisit, setLinkedVisit] = useState<VisitLink | null>(null);
   const [trtSurfaces, setTrtSurfaces] = useState<ToothSurfaceKey[]>([]);
   const [trtSurfaceMaterial, setTrtSurfaceMaterial] = useState<ToothSurfaceCondition>('composite');
   const [trtAutoSendToLab, setTrtAutoSendToLab] = useState(false);
@@ -566,6 +567,8 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     try {
       const payload = JSON.parse(raw) as {
         appointmentId?: string;
+        dateKey?: string;
+        time?: string;
         patientId?: string;
         patientName?: string;
         toothPalmer?: string;
@@ -574,13 +577,21 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         doctorName?: string;
         unitName?: string;
       };
-      if (payload.appointmentId) {
-        setLinkedAppointmentId(payload.appointmentId);
-      }
       const matchedPat = patients.find(
         (p) =>
           Boolean(payload.patientId && p.id === payload.patientId)
       );
+      if (mode === 'treatments' && payload.appointmentId) {
+        const link = {id:payload.appointmentId, patientId:payload.patientId || '',
+          doctorName:payload.doctorName || '', dateKey:payload.dateKey || '', time:payload.time || ''};
+        if (!matchedPat || !visitMatches(link,appointments.find(a=>a.id===link.id))) {
+          setErrorFeedback('پرونده یا نوبت تغییر کرده یا هنوز بارگذاری نشده است. از تقویم دوباره آن را انتخاب کنید.');
+          return;
+        }
+        setLinkedVisit(link);
+        setSelectedTooth(payload.toothPalmer?.trim() || '');
+        setTrtSurfaces([]);
+      }
       if (matchedPat) {
         setSelectedPatientId(matchedPat.id);
         setTrtPatientId(matchedPat.id);
@@ -627,7 +638,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     } catch {
       // ignore invalid payload
     }
-  }, [patients, doctors, services, mode]);
+  }, [patients, doctors, services, mode, appointments]);
 
   useEffect(() => {
     const raw = sessionStorage.getItem('minadental_focus_patient_module');
@@ -1369,6 +1380,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   };
 
   const resetTreatmentSheetFields = (prefillPatientId?: string, keepCurrentTooth = false) => {
+    setLinkedVisit(null);
     setEditingTreatmentId(undefined);
     setTrtPatientId(prefillPatientId || '');
     setTrtDoctorId(isDoctorRole ? defaultDoctorIdForStaff : '');
@@ -1400,6 +1412,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   };
 
   const openNewTreatmentSheet = (prefillPatientId?: string, keepCurrentTooth = false) => {
+    setLinkedVisit(null);
     const draftEnv = loadWorkflowDraft<{
       trtPatientId?: string;
       trtDoctorId?: string;
@@ -1466,6 +1479,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
   };
 
   const openEditTreatmentSheet = (t: Treatment) => {
+    setLinkedVisit(null);
     setEditingTreatmentId(t.id);
     setTrtPatientId(t.patientId);
     setTrtDoctorId(t.doctorId);
@@ -1660,6 +1674,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
     treatmentSubmitLockRef.current = true;
     setIsSavingTreatment(true);
     trtTrust.markSubmitting();
+    let treatmentSaved = false;
     try {
       const savedTrt = await upsertTreatment({
         id: editingTreatmentId,
@@ -1699,6 +1714,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         notes: trtNotes.trim(),
       });
 
+      treatmentSaved = true;
       if (explicitSurfaceConditions && selectedTooth) {
         await upsertPatient(
           {
@@ -1724,22 +1740,14 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         });
       }
 
-      const linkedApt = linkedAppointmentId
-        ? appointments.find(
-            (a) =>
-              a.id === linkedAppointmentId &&
-              a.patientId === patient.id &&
-              a.status !== 'completed' &&
-              a.status !== 'cancelled'
-          )
-        : undefined;
-      if (linkedApt) {
-        await upsertAppointment(
-          { ...linkedApt, status: 'completed' },
-          { skipConfirmation: true }
-        );
-        setLinkedAppointmentId(null);
-      }
+      const visitResult = await syncTreatmentVisit(
+        editingTreatmentId ? null : linkedVisit,
+        appointments.find(a => a.id === linkedVisit?.id),
+        savedTrt,
+        canEditExistingRecords && (isAdminUser || hasPermission('appointments_write')),
+        visit => upsertAppointment(visit, {skipConfirmation:true})
+      );
+      setLinkedVisit(null);
 
       const savedDetail = formatTreatmentInvoiceDetail(savedTrt);
       const trtRemainingNow = Math.max(0, finalPrice - safeInsurance - trtPaidAmount);
@@ -1839,7 +1847,10 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
       setTreatmentSheetOpen(false);
       setTrtConsumables([]);
       setTrtSurfaces([]);
-      setSuccessFeedback(
+      if (visitResult === 'review') {
+        setFeedbackTone('pending');
+        setFeedbackMsg('درمان ذخیره شد. وضعیت نوبت را با پذیرش بررسی کنید. درمان را دوباره ثبت نکنید.');
+      } else setSuccessFeedback(
         autoCreatedLabWorkType
           ? `درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)}) ثبت و سفارش «${autoCreatedLabWorkType}» خودکار به لابراتوار ارسال شد ✓`
           : `درمان ${patient.fullName} (${formatPalmerUnicode(selectedTooth)} — ${savedDetail.fullTitle}) ذخیره شد.`
@@ -1860,6 +1871,15 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         });
       }
     } catch (err) {
+      if (treatmentSaved) {
+        setLinkedVisit(null);
+        setTreatmentSheetOpen(false);
+        clearWorkflowDraft(TREATMENT_DRAFT_STORAGE_KEY);
+        setHasRestoredTrtDraft(false);
+        trtTrust.markCommitted(false);
+        setErrorFeedback('درمان ذخیره شد ولی بخشی از مراحل بعدی کامل نشد. پیش از هر اقدام، پرونده، نوبت، مواد مصرفی و سفارش لابراتوار را بررسی کنید. درمان را دوباره ثبت نکنید.');
+        return;
+      }
       const mapped = trtTrust.markError(err, 'ذخیره درمان تکمیل نشد. لطفاً دوباره تلاش کنید.');
       if (mapped.state === 'CANCELLED') return;
       setTrtFormError(mapped.message);
@@ -5013,6 +5033,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         open={treatmentSheetOpen}
         confirmOnClose={Boolean(trtTitle.trim() || selectedTooth.trim() || trtBasePrice > 0 || trtNotes.trim())}
         onClose={() => {
+          setLinkedVisit(null);
           setTreatmentSheetOpen(false);
           setTrtSubSheetOpen(false);
         }}
@@ -5948,6 +5969,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         value={selectedPatientId}
         onChange={(pid) => {
           setSelectedPatientId(pid);
+          if (linkedVisit && linkedVisit.patientId !== pid) setLinkedVisit(null);
           setTrtPatientId(pid);
         }}
       />
@@ -5965,6 +5987,7 @@ export const PatientsAndTreatmentsModule: React.FC<PatientsAndTreatmentsModulePr
         }))}
         value={trtPatientId}
         onChange={(pid) => {
+          if (linkedVisit && linkedVisit.patientId !== pid) setLinkedVisit(null);
           setTrtPatientId(pid);
           applyPatientContextMemory(pid);
           advanceToNextRequiredStep(
