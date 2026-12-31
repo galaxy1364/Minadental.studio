@@ -129,6 +129,21 @@ try {
   },{payload:local,expectedUpdatedAt:edit.updated}));
   await reloadQueue();
   assert.equal(await a.evaluate(()=>navigator.onLine),false);
+  // Simulate a delayed callback after the local session changes, before reconnect.
+  const ownership=await a.evaluate(async()=>{
+    const [snapshot]=await db.idbReadOutbox(true);
+    db.setOutboxActiveOwnerUid('staff:doctor');
+    const otherVisible=(await db.idbReadOutbox(true)).length;
+    const otherAck=await db.acknowledgeOutboxItem(snapshot);
+    db.setOutboxActiveOwnerUid(null);
+    const signedOutAck=await db.acknowledgeOutboxItem(snapshot);
+    db.setOutboxActiveOwnerUid('staff:secretary');
+    const restored=await db.idbReadOutbox(true);
+    return {otherVisible,otherAck,signedOutAck,preserved:restored.length===1 &&
+      restored[0].queueVersion===snapshot.queueVersion};
+  });
+  assert.deepEqual(ownership,{otherVisible:0,otherAck:false,signedOutAck:false,preserved:true});
+  console.log('MD22 user switch and signed-out delayed acknowledgement preserved the original mutation');
   const checkDue=data=>assert.deepEqual(data.financials.map(x=>[x.id,Number(x.amount),x.status]),
     [[due.id,due.amount,due.status]]);
   let revision=edit.updated,winner;
