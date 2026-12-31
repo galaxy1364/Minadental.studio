@@ -1,0 +1,61 @@
+name: MD17 isolated service acceptance
+on:
+  pull_request:
+    branches: [main, master, 'rc/md-release-16-fdece15']
+    paths:
+      - 'deploy/render-qa.yaml'
+      - 'src/db/**'
+      - 'src/utils/clinicIndexedDb.ts'
+      - 'server.ts'
+      - 'tests/md17-*.mjs'
+      - 'tests/clinical-api.mjs'
+      - '.github/workflows/md17-service.yml'
+permissions:
+  contents: read
+jobs:
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: qa_only
+          POSTGRES_DB: md_qa_api
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d md_qa_api"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TZ: Asia/Tehran
+      MINADENTAL_NO_AUTO_START: '1'
+      MD_DISPOSABLE_QA: 'yes'
+      MD_VERIFIED_STORAGE_UNIT: TOMAN
+      SQL_HOST: 127.0.0.1
+      SQL_PORT: '5432'
+      SQL_USER: postgres
+      SQL_DB_NAME: md_qa_api
+      SQL_PASSWORD: qa_only
+      PGPASSWORD: qa_only
+      DATABASE_URL: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/md17-config.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify schema before and after migrations 014 through 019
+        run: |
+          set -euo pipefail
+          psql -h 127.0.0.1 -U postgres -d md_qa_api -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION pg_trgm'
+          ./node_modules/.bin/drizzle-kit push --dialect=postgresql --schema=./src/db/schema.ts --url=postgres://postgres:qa_only@127.0.0.1:5432/md_qa_api
+          node --import tsx tests/md17-migrations.mjs
+          node --import tsx src/db/preflight.ts
+      - name: Exercise three authenticated browser profiles against Express and PostgreSQL
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/playwright install chromium
+          STAFF_SESSION_SECRET="$(openssl rand -hex 32)" node --import tsx tests/clinical-api.mjs

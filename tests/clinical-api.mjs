@@ -79,13 +79,24 @@ try {
   await a.context().setOffline(true);
   assert.ok(await a.evaluate(payload=>db.idbEnqueueOutbox({id:'qa',method:'UPSERT',entityType:'patient',ownerUid:'staff:secretary',payload,createdAt:Date.now()}),patient));
   assert.equal(await b.evaluate(async()=>(await db.idbReadOutbox(true)).length),0);
+  // Discard the page's JS state before reconnecting. The route fixtures only supply the test shell.
+  await a.reload();
+  await a.evaluate(async()=>{window.db=await import('/qa-db.js')});
+  assert.equal(await a.evaluate(()=>navigator.onLine),false);
   await a.context().setOffline(false);
   const row=await a.evaluate(async()=>(await db.idbReadOutbox(true))[0]);
   const first=await write(a,row.payload,row.idempotencyKey);
   assert.equal(first.status,200,JSON.stringify(first));assert.ok(first.updated&&first.ok);
-  const replay=await write(a,row.payload,row.idempotencyKey);
+  // Simulate interruption after a successful commit but before the queue acknowledgement.
+  await a.reload();
+  await a.evaluate(async()=>{window.db=await import('/qa-db.js')});
+  const pending=await a.evaluate(()=>db.idbReadOutbox(true));
+  assert.equal(pending.length,1);
+  assert.equal(pending[0].idempotencyKey,row.idempotencyKey);
+  const replay=await write(a,pending[0].payload,pending[0].idempotencyKey);
   assert.equal(replay.replayed,'true');assert.equal(replay.updated,first.updated);
   assert.ok(await a.evaluate(x=>db.acknowledgeOutboxItem(x),row));
+  assert.deepEqual(await a.evaluate(()=>db.idbReadOutbox(true)),[]);
   assert.equal((await boot(b)).patients.find(x=>x.id===patient.id).fileNumber,'1051');
   const edit=await write(b,{...patient,fullName:'ویرایش پزشک'},randomUUID(),first.updated);
   assert.equal(edit.status,200,JSON.stringify(edit));
@@ -101,6 +112,14 @@ try {
   assert.equal((await write(c,{...patient,id:'forbidden',fileNumber:'1052'})).status,403);
   assert.equal((await pool.query('select 1 from patients')).rowCount,1);
   console.log('role permissions, financial visibility and patient count passed');
+  const logout=await a.evaluate(async()=>{
+    const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    return [r.status,(await fetch('/api/sql/bootstrap')).status];
+  });
+  assert.deepEqual(logout,[200,401]);
+  assert.equal((await pool.query("select count(*)::int as n from idempotency_keys where entity_type='sec_rev_jti' and expires_at>now()")).rows[0].n,1);
+  assert.equal((await boot(b)).patients.length,1);
+  console.log('MD17 offline reload, pre-ack reload, queue drain and isolated logout passed');
 }finally{
   await browser?.close();
   server?.closeAllConnections();server?.close();
