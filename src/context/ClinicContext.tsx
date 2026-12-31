@@ -3318,6 +3318,7 @@ export const ClinicProvider: React.FC<{
       };
       const sqlType = ENTITY_TYPE_MAP[colName];
       const stockWrite = sqlType === 'treatment' && Array.isArray(data.consumedInventory) && data.consumedInventory.length > 0;
+      if (stockWrite) data = { ...data, stockProtocol: 'atomic-v1' };
       const capturedExpectedUpdatedAt = sqlType
         ? (typeof data.updatedAtIso === 'string' && data.updatedAtIso.trim()
             ? data.updatedAtIso.trim()
@@ -3366,7 +3367,8 @@ export const ClinicProvider: React.FC<{
               // Keep the previous cursor until the related stock rows have been read.
               try {
                 const fresh = await fetchSqlBootstrap({offlineDirectory: true});
-                applySqlBootstrap(fresh, await idbReadOutbox(true));
+                const pending = await idbReadOutbox(true);
+                if (currentQueueOwner() === firebaseUser.uid) applySqlBootstrap(fresh, pending);
               } catch {
                 showSecurityAlert('درمان و برداشت ثبت شد. برای مشاهده موجودی جدید همگام‌سازی کنید.');
               }
@@ -3927,6 +3929,10 @@ export const ClinicProvider: React.FC<{
           `دوره مالی ${toPersianDigits(lockedKey)} قفل شده است. برای ثبت یا ویرایش، ابتدا قفل ماه را در بخش حسابرسی مالی باز کنید.`
         );
         throw new Error('FINANCE_PERIOD_LOCKED');
+      }
+      if (prevItem?.priceLocked && !canEditLockedPrices && input.consumedInventory?.length &&
+          !prevItem.consumedInventory?.length) {
+        throw new Error('ثبت مصرف برای درمان قفل‌شده به دسترسی ویرایش نیاز دارد.');
       }
       const effectiveRecord: Treatment =
         !isNew && prevItem?.priceLocked && !canEditLockedPrices

@@ -519,6 +519,7 @@ try {
   console.log('MD28 caller lookup selects earliest remaining booked appointment');
   console.log('MD28 reception arrival, doctor treatment, retry, completion and reminder removal passed');
 
+  {
   // MD31: race two operations and inspect persisted state after a late failure.
   const inventoryRecord={id:'md31-a',name:'QA gauze',category:'مواد مصرفی',quantity:5,minQuantity:1,unit:'عدد',supplier:''};
   assert.equal((await write(d,inventoryRecord,randomUUID(),undefined,'inventory')).status,200);
@@ -552,6 +553,7 @@ try {
   assert.equal((await editStock({...current,notes:'QA edit'})).status,200);
   assert.deepEqual(await inspectStock(),[2,1,1]);
   console.log('MD31 permissions, plan, late rollback, concurrent depletion, replay and edit passed');
+  }
 
   await pool.query("update staff_members set active=false where role in ('doctor','admin')");
   const unavailable=await (await fetch(bookingURL+'info')).json();

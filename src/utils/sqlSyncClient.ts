@@ -499,7 +499,7 @@ export async function upsertSqlEntity(
     revision: string;
     serverTime: string;
     entityUpdatedAtIso?: string;
-   }>(entityType === 'treatment' && Array.isArray(recObj.consumedInventory) && recObj.consumedInventory.length
+    }>(entityType === 'treatment' && recObj.stockProtocol === 'atomic-v1' && Array.isArray(recObj.consumedInventory) && recObj.consumedInventory.length
     ? '/api/sql/treatment-stock' : entityType === 'financial' && recObj.collectionRequest ? '/api/sql/collect-installment' : '/api/sql/entity', {
     method: 'POST',
     headers: { 'X-Idempotency-Key': autoKey },
