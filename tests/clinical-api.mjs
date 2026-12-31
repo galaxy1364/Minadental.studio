@@ -383,6 +383,56 @@ try {
   assert.deepEqual(files.map(r=>r.file_number),['2001','2002','2003']);
   assert.equal((await boot(b)).appointments.length,3);
   console.log('MD27 booking window, staff list, blocked shifts, 120-minute slots and concurrent file numbering passed');
+  // A fresh anonymous browser drives the actual form. Only the HTML shell and
+  // unused staff auth imports are fixtures. Booking requests go to Express.
+  await config(true);
+  const clock=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(new Date());
+  assert.ok((await slots(0)).every(t=>t>clock),'elapsed time offered');
+  const publicUI=await build({
+    stdin:{contents:`
+      import React from 'react';
+      import {createRoot} from 'react-dom/client';
+      import {PublicBookingPortal} from './src/components/PublicBookingPortal';
+      createRoot(document.getElementById('root')).render(<PublicBookingPortal/>);
+    `,loader:'tsx',resolveDir:process.cwd()},
+    plugins:[{name:'guest',setup(api){
+      api.onResolve({filter:/\/firebase$/},args=>({path:args.path,namespace:'guest'}));
+      api.onLoad({filter:/.*/,namespace:'guest'},()=>({contents:`
+        export const getStaffPasswordSessionUser=()=>null;
+        export const getFirebaseIdToken=async()=>null;
+        export const getCurrentFirebaseAuthUser=()=>null;`}));
+    }}],bundle:true,format:'iife',write:false,define:{'process.env.NODE_ENV':'"production"'}
+  });
+  const guest=await browser.newPage({viewport:{width:390,height:844},timezoneId:'Asia/Tehran'});
+  guest.setDefaultTimeout(12000);
+  await guest.route(url+'/',route=>route.fulfill({contentType:'text/html',body:'<main id="root"></main>'}));
+  await guest.goto(url+'/');
+  await guest.addScriptTag({content:publicUI.outputFiles[0].text});
+  await guest.getByText('doctor',{exact:true}).click();
+  const dayButtons=guest.getByText('امروز',{exact:true}).locator('../..').locator(':scope > button');
+  assert.equal(await dayButtons.count(),4);
+  const slotResponse=guest.waitForResponse(r=>r.url().includes('/booking/public/slots?') &&
+    new URL(r.url()).searchParams.get('dateKey')===day(1) && new URL(r.url()).searchParams.get('doctorName')==='doctor');
+  await dayButtons.nth(1).click();
+  assert.ok((await slotResponse).ok());
+  await guest.getByText('۱۴:۰۰',{exact:true}).click();
+  await guest.getByPlaceholder('مثلاً: سارا محمدی').fill('بیمار آزمایشی سایت');
+  await guest.locator('input[type=tel]').fill('09120000004');
+  const bookingResult=guest.waitForResponse(r=>r.url()===bookingURL+'book');
+  await guest.locator('button[type=submit]').click();
+  const response=await bookingResult;
+  assert.equal(response.status(),200);
+  const booked=(await response.json()).booking;
+  await guest.getByText('نوبت شما با موفقیت ثبت شد',{exact:true}).waitFor();
+  const calendar=(await boot(b)).appointments.filter(x=>x.id===booked.appointmentId);
+  assert.deepEqual(calendar.map(x=>[x.dateKey,x.time,x.doctorName]),[[day(1),'14:00','doctor']]);
+  await guest.close();
+  await pool.query("update staff_members set active=false where role in ('doctor','admin')");
+  const unavailable=await (await fetch(bookingURL+'info')).json();
+  assert.equal(unavailable.enabled,false);
+  assert.deepEqual(unavailable.doctors,[]);
+  assert.deepEqual(await slots(1),[]);
+  console.log('MD27 guest mobile form to staff calendar passed for the same appointment ID');
 }finally{
   await browser?.close();
   server?.closeAllConnections();server?.close();
