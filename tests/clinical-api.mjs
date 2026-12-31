@@ -279,6 +279,50 @@ try {
   }
   assert.deepEqual(await ledger(),{n:2,debit:pay.amount,credit:pay.amount});
   console.log('MD23 lost both successful responses, 12 replays and 6 concurrent reads passed, one treatment and one receipt, 5000000 remaining');
+  // Exercise the real React form and SQL client. Supply only authentication context
+  // from the already logged-in finance profile and keep its actual session cookie.
+  const ui=await build({
+    stdin:{contents:`
+      import React from 'react';
+      import {createRoot} from 'react-dom/client';
+      import {VariableInstallmentModal} from './src/components/VariableInstallmentModal';
+      window.mountPayment=(due)=>createRoot(document.body.appendChild(document.createElement('main'))).render(
+        <VariableInstallmentModal planId={due.installmentPlanId} patientId={due.patientId}
+          patientName={due.patientName} focusedInstallment={due} planInstallments={[due]}
+          onCommitted={()=>{}} onClose={()=>{}}/>);`,loader:'tsx',resolveDir:process.cwd()},
+    plugins:[{name:'fixture-identity',setup(api){
+      api.onResolve({filter:/\/(ClinicContext|firebase)$/},args=>({path:args.path,namespace:'fixture'}));
+      api.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`
+        export const useClinic=()=>({activeStaff:{id:'accountant'}});
+        export const getStaffPasswordSessionUser=()=>({uid:'staff:accountant'});
+        export const getFirebaseIdToken=async()=>null;
+        export const getCurrentFirebaseAuthUser=()=>null;`}));
+    }}],bundle:true,format:'iife',write:false,define:{'process.env.NODE_ENV':'"production"'}
+  });
+  const mount=async()=>{
+    await c.addScriptTag({content:ui.outputFiles[0].text});
+    await c.evaluate(row=>window.mountPayment(row),due);
+  };
+  let posts=0,receipt;
+  c.on('request',req=>{if(req.url()===url+payPath&&req.method()==='POST')posts++});
+  await c.route(url+payPath,async route=>{
+    const response=await route.fetch({maxRetries:0});
+    receipt=await response.json();
+    await route.abort('connectionreset');
+  },{times:1});
+  await mount();
+  const dropped=c.waitForEvent('requestfailed',{predicate:req=>req.url()===url+payPath,timeout:15000});
+  await c.locator('button[type=submit]').click({timeout:12000});
+  await dropped;
+  assert.ok(receipt?.ok && receipt.receiptId,receipt?.code);
+  assert.equal(receipt.outstandingAfter,0);
+  await c.reload();
+  await mount();
+  await c.getByText('رسید پرداخت قبلی بازیابی شد').waitFor({timeout:10000});
+  await c.getByText(receipt.receiptId,{exact:true}).waitFor();
+  assert.equal(posts,1);
+  assert.equal((await boot(d)).financials.filter(x=>x.id===receipt.receiptId).length,1);
+  console.log('MD24 React form recovered the lost receipt after reload with exactly one POST');
   const logout=await a.evaluate(async()=>{
     const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     return [r.status,(await fetch('/api/sql/bootstrap')).status];
