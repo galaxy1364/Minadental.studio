@@ -225,6 +225,7 @@ function getInitialModule(): ModuleId {
 
 const MinaDentalShell: React.FC = () => {
   const { canAccessModule, firebaseUser } = useClinic();
+  const [tourVisible, setTourVisible] = useState(false);
   const [activeModule, setActiveModule] = useState<ModuleId>(() => getInitialModule());
   const [previousMenu, setPreviousMenu] = useState<'dashboard' | 'more'>('dashboard');
   const [navStack, setNavStack] = useState<ModuleId[]>([]);
@@ -434,7 +435,7 @@ const MinaDentalShell: React.FC = () => {
 
   return (
     <div className="h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col minadental-canvas text-slate-900 dark:text-slate-100">
-      <FirstTimeOnboardingModal activeModule={activeModule} />
+      <FirstTimeOnboardingModal activeModule={activeModule} onVisibilityChange={setTourVisible} />
       <DesktopSidebar
         activeModule={activeModule}
         onNavigate={navigate}
@@ -620,7 +621,7 @@ const MinaDentalShell: React.FC = () => {
         onNavigate={navigate}
       />
       <ClinicSplashScreen />
-      <PWAInstallAutoModal />
+      <PWAInstallAutoModal deferSetup={tourVisible} />
       <OfflineIndicator />
     </div>
   );

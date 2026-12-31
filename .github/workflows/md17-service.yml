@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -11,6 +11,11 @@ on:
       - 'src/utils/paymentRecovery.ts'
       - 'src/utils/sqlSyncClient.ts'
       - 'tests/md24-*.mjs'
+      - 'tests/md26-shared.sh'
+      - 'deploy/Caddyfile.shared'
+      - 'src/App.tsx'
+      - 'src/components/PWAInstall.tsx'
+      - 'src/components/FirstTimeOnboardingModal.tsx'
       - 'tests/md17-*.mjs'
       - 'tests/clinical-api.mjs'
       - 'scripts/package-release-bundle.mjs'
@@ -19,6 +24,14 @@ on:
 permissions:
   contents: read
 jobs:
+  shared-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tests/md26-shared.sh
   service:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -189,9 +202,22 @@ jobs:
             adb exec-out screencap -p > "$RUNNER_TEMP/md25-$mode.png"
             adb shell dumpsys activity top > "$RUNNER_TEMP/views.txt"
             if ! grep -Ei 'BridgeWebView|android.webkit.WebView' "$RUNNER_TEMP/views.txt"; then
-              adb shell uiautomator dump /sdcard/window.xml
-              adb exec-out cat /sdcard/window.xml > "$RUNNER_TEMP/window.xml"
-              grep -q 'android.webkit.WebView' "$RUNNER_TEMP/window.xml"
+              # Verify the fresh output even if the remote instrumentation exits after writing.
+              verified=false
+              for attempt in 1 2 3; do
+                path="/sdcard/md26-$mode-$attempt.xml"
+                adb shell rm -f "$path"
+                adb shell uiautomator dump "$path" || echo 'Inspecting dump after nonzero exit'
+                if adb exec-out cat "$path" > "$RUNNER_TEMP/window.xml" &&
+                  grep -q 'android.webkit.WebView' "$RUNNER_TEMP/window.xml" &&
+                  grep -q 'ir.minadental.app.qa' "$RUNNER_TEMP/window.xml" &&
+                  grep -q '</hierarchy>' "$RUNNER_TEMP/window.xml"; then
+                  verified=true
+                  break
+                fi
+                sleep 3
+              done
+              test "$verified" = true
             fi
             echo "MD25 Android $mode foreground WebView passed"
           done

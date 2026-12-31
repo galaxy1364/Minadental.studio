@@ -34,6 +34,17 @@ try{
   const info=await first.evaluate(async()=>[navigator.serviceWorker.controller.scriptURL,await caches.keys()]);
   console.log('MD24 worker',info);
   assert.equal(info[0],url+'sw.js');
+  const guide=first.getByRole('button',{name:'بستن راهنما'});
+  const phone=first.getByRole('dialog',{name:'اتصال خودکار به گوشی'});
+  await guide.waitFor({timeout:12000});
+  await first.evaluate(()=>window.dispatchEvent(new Event('minadental:open-phone-setup')));
+  await first.waitForTimeout(1200);
+  assert.equal(await first.locator('[aria-modal=true]').count(),1);
+  assert.equal(await phone.count(),0);
+  await guide.click();
+  await phone.waitFor({timeout:10000});
+  assert.equal(await first.locator('[aria-modal=true]').count(),1);
+  console.log('MD26 onboarding and queued phone setup displayed one at a time');
   const key=await first.evaluate(async()=>{
     const scope=await md.paymentScope('staff-a','p','plan');
     const attempts=await Promise.allSettled(['key-a','key-b'].map(next=>md.paymentKey(scope,{expected:null,next})));
