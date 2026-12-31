@@ -223,15 +223,17 @@ try {
   const ledger=async()=> (await pool.query(
     'select count(*)::int as n,coalesce(sum(debit_rial),0)::int as debit,coalesce(sum(credit_rial),0)::int as credit from ledger_entries where financial_item_id=$1',
     [pay.receiptId])).rows[0];
-  await pool.query(`CREATE FUNCTION md23_fail() RETURNS trigger LANGUAGE plpgsql AS $
-    BEGIN RAISE EXCEPTION 'MD23_TEST_ROLLBACK'; END $;
+  await pool.query(`CREATE SEQUENCE md23_hit; CREATE FUNCTION md23_fail() RETURNS trigger LANGUAGE plpgsql AS $fault$
+    BEGIN PERFORM nextval('md23_hit'); RAISE EXCEPTION 'MD23_TEST_ROLLBACK'; END; $fault$;
     CREATE TRIGGER md23_fault BEFORE INSERT ON ledger_entries FOR EACH ROW
     WHEN (NEW.financial_item_id='md23-receipt') EXECUTE FUNCTION md23_fail()`);
   try{
     const failed=await collect();
     assert.ok(failed.status>=400,JSON.stringify(failed));
+    // Sequence changes survive rollback, proving the ledger trigger actually fired.
+    assert.equal((await pool.query('select is_called from md23_hit')).rows[0].is_called,true);
   }finally{
-    await pool.query('DROP TRIGGER md23_fault ON ledger_entries; DROP FUNCTION md23_fail()');
+    await pool.query('DROP TRIGGER md23_fault ON ledger_entries; DROP FUNCTION md23_fail(); DROP SEQUENCE md23_hit');
   }
   checkDue(await boot(c));
   assert.deepEqual(await ledger(),{n:0,debit:0,credit:0});
