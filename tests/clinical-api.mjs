@@ -492,7 +492,17 @@ try {
   assert.equal((await write(reception,procedure,randomUUID(),undefined,'treatment')).status,403);
   assert.equal((await write(b,procedure,procedureKey,undefined,'treatment')).status,200);
   assert.equal((await write(b,procedure,procedureKey,undefined,'treatment')).replayed,'true');
-  await saveVisit({...moved,status:'completed'},arrived);
+  const {syncTreatmentVisit}=await import('../src/domain/treatmentVisit.ts');
+  let visitRevision=arrived;
+  const saveLinked=async record=>{visitRevision=await saveVisit(record,visitRevision)};
+  assert.equal(await syncTreatmentVisit(selected,selected,{...procedure,status:'planned'},true,saveLinked),'unchanged');
+  assert.equal(await syncTreatmentVisit(selected,selected,procedure,false,saveLinked),'review');
+  assert.equal((await boot(b)).appointments.find(x=>x.id===visit.id).status,'arrived');
+  assert.equal(await syncTreatmentVisit(selected,selected,{...procedure,status:'in_progress'},true,saveLinked),'updated');
+  const startedVisit=(await boot(b)).appointments.find(x=>x.id===visit.id);
+  assert.equal(startedVisit.status,'in_progress');
+  assert.equal(await syncTreatmentVisit(selected,startedVisit,procedure,true,saveLinked),'updated');
+  console.log('MD29 planned treatment preserved arrival, staff escalation, in-progress and completion passed');
   const finalView=await boot(d);
   assert.deepEqual(finalView.treatments.filter(x=>x.id===procedure.id).map(x=>x.patientId),[visit.patientId]);
   assert.equal(finalView.appointments.find(x=>x.id===visit.id).status,'completed');

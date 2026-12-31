@@ -2514,14 +2514,14 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
     a: Appointment,
     destination: 'treatments' | 'patients' = 'treatments'
   ) => {
-    const pTrts = treatments
-        .filter((t) => Boolean(a.patientId && t.patientId === a.patientId))
-      .sort((x, y) => y.dateKey.localeCompare(x.dateKey));
-    const tooth = a.toothPalmer || pTrts[0]?.toothPalmer || '';
+    // A previous procedure may have been performed on another tooth.
+    const tooth = a.toothPalmer?.trim() || '';
     sessionStorage.setItem(
       'minadental_focus_patient_treatment',
       JSON.stringify({
         appointmentId: a.id,
+        dateKey: a.dateKey,
+        time: a.time,
         patientId: a.patientId,
         patientName: a.patientName,
         patientPhone: a.patientPhone,
