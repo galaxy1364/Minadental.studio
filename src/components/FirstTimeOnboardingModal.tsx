@@ -26,6 +26,7 @@ interface FirstTimeOnboardingModalProps {
   activeModule?: ModuleId;
   forceOpen?: boolean;
   onClose?: () => void;
+  onVisibilityChange?: (visible: boolean) => void;
 }
 
 interface SchematicWalkthroughStep {
@@ -438,6 +439,7 @@ function markModuleTourSeen(mod: ModuleId): void {
 export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> = ({
   activeModule = 'dashboard',
   forceOpen = false,
+  onVisibilityChange,
   onClose,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -456,6 +458,10 @@ export const FirstTimeOnboardingModal: React.FC<FirstTimeOnboardingModalProps> =
     }
     setIsOpen(!hasSeenModuleTour(effectiveModule));
   }, [effectiveModule, forceOpen]);
+
+  React.useLayoutEffect(() => {
+    onVisibilityChange?.(isOpen && Boolean(currentStep));
+  }, [isOpen, currentStep, onVisibilityChange]);
 
   const handleFinish = () => {
     triggerHaptic('success');
