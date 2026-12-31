@@ -19,25 +19,44 @@ async function driveJsonFetch<T>(url: string, accessToken: string, init?: Reques
     },
   });
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new Error(`Google Drive error (${res.status}): ${text || res.statusText}`);
+    throw new Error(`Google Drive error (${res.status})`);
   }
   if (res.status === 204) return {} as T;
   return (await res.json()) as T;
 }
 
-export async function ensureDriveBackupFolder(accessToken: string): Promise<string> {
-  const q = encodeURIComponent(
-    `name='${FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
-  );
-  const search = await driveJsonFetch<{ files?: { id: string }[] }>(
-    `${DRIVE_FILES_API}?q=${q}&fields=files(id,name)&spaces=drive`,
-    accessToken
-  );
-
-  if (search.files && search.files.length > 0) {
-    return search.files[0].id;
+async function readDrivePages(accessToken: string, query: string): Promise<GoogleDriveBackupFile[]> {
+  const found = new Map<string, GoogleDriveBackupFile>();
+  const tokens = new Set<string>();
+  const params = new URLSearchParams({
+    q: query, spaces: 'drive', pageSize: '100', orderBy: 'modifiedTime desc',
+    fields: 'nextPageToken,incompleteSearch,files(id,name,size,modifiedTime,webViewLink)',
+  });
+  for (;;) {
+    const page = await driveJsonFetch<{
+      files?: GoogleDriveBackupFile[]; nextPageToken?: string; incompleteSearch?: boolean;
+    }>(DRIVE_FILES_API + '?' + params.toString(), accessToken);
+    if (page.incompleteSearch) throw new Error('DRIVE_LIST_INCOMPLETE');
+    for (const file of page.files ?? []) {
+      if (!file.id) throw new Error('DRIVE_LIST_INCOMPLETE');
+      if (!found.has(file.id)) found.set(file.id, file);
+    }
+    const token = page.nextPageToken;
+    if (!token) return [...found.values()];
+    if (tokens.has(token)) throw new Error('DRIVE_LIST_INCOMPLETE');
+    tokens.add(token);
+    params.set('pageToken', token);
   }
+}
+
+function findBackupFolders(accessToken: string) {
+  return readDrivePages(accessToken,
+    `name='${FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+}
+
+export async function ensureDriveBackupFolder(accessToken: string): Promise<string> {
+  const folders = await findBackupFolders(accessToken);
+  if (folders.length) return folders[0].id;
 
   const created = await driveJsonFetch<{ id: string }>(DRIVE_FILES_API, accessToken, {
     method: 'POST',
@@ -113,14 +132,17 @@ export async function listGoogleDriveBackups(
   accessToken: string,
   encryptedArchives = false
 ): Promise<GoogleDriveBackupFile[]> {
-  const folderId = await ensureDriveBackupFolder(accessToken);
+  const folders = await findBackupFolders(accessToken);
   const filter = encryptedArchives ? "name contains 'MinaDental-Archive-'" : "not name contains 'MinaDental-Archive-'";
-  const q = encodeURIComponent(`'${folderId}' in parents and trashed=false and ${filter}`);
-  const data = await driveJsonFetch<{ files?: GoogleDriveBackupFile[] }>(
-    `${DRIVE_FILES_API}?q=${q}&orderBy=modifiedTime desc&pageSize=25&fields=files(id,name,size,modifiedTime,webViewLink)`,
-    accessToken
-  );
-  return data.files ?? [];
+  const files = new Map<string, GoogleDriveBackupFile>();
+  for (const folder of folders) {
+    const query = `'${folder.id}' in parents and trashed=false and ${filter}`;
+    for (const file of await readDrivePages(accessToken, query)) {
+      if (!files.has(file.id)) files.set(file.id, file);
+    }
+  }
+  return [...files.values()].sort((a,b) =>
+    (Date.parse(b.modifiedTime ?? '') || 0) - (Date.parse(a.modifiedTime ?? '') || 0));
 }
 
 export async function downloadGoogleDriveBackup(
@@ -133,7 +155,17 @@ export async function downloadGoogleDriveBackup(
   if (!res.ok) {
     throw new Error(`خطا در دانلود فایل از گوگل درایو (${res.status})`);
   }
-  return res.text();
+  const raw = await res.text();
+  if (isEncryptedCloudBackupEnvelope(raw)) return raw;
+  // Daily PGP archives also use this endpoint for upload read-back.
+  // Never pass a plain clinic snapshot through the cloud restore path.
+  try {
+    const archive = JSON.parse(raw);
+    if (archive?.format === 'md-pgp-v1' && Object.keys(archive).length === 4 &&
+        /^\d{4}-\d{2}-\d{2}$/.test(archive.day) && /^[a-f0-9]{64}$/.test(archive.sha) &&
+        typeof archive.body === 'string' && archive.body.length > 0) return raw;
+  } catch { /* reject truncated or malformed downloads below */ }
+  throw new Error('DRIVE_ENCRYPTION_REQUIRED');
 }
 
 export async function deleteGoogleDriveBackup(
