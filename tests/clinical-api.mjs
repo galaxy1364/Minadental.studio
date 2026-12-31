@@ -339,7 +339,7 @@ try {
     const prefs={publicBooking:{enabled,advanceDays:4,slotDurationMin:minutes,workStartTime:'09:00',workEndTime:'17:00'},
       doctorShifts:[{doctorName:'doctor',weekdays:[0,1,2,3,4,5,6],startTime:'09:00',endTime:'17:00',blockedDates:[day(3)]}],
       intradayBlocks:[{doctorName:'doctor',dateKey:day(1),startTime:'12:00',endTime:'13:00'}]};
-    await pool.query('update clinics set reminder_prefs_json=$1 where clinic_id=$2',[JSON.stringify(prefs),CLINIC_ID]);
+    await pool.query('update clinics set reminder_prefs_json=(reminder_prefs_json::jsonb || $1::jsonb)::text where clinic_id=$2',[JSON.stringify(prefs),CLINIC_ID]);
   };
   const bookingURL=url+'/api/booking/public/';
   const slots=async(offset,doctorName='doctor')=>{
@@ -427,6 +427,88 @@ try {
   const calendar=(await boot(b)).appointments.filter(x=>x.id===booked.appointmentId);
   assert.deepEqual(calendar.map(x=>[x.dateKey,x.time,x.doctorName]),[[day(1),'14:00','doctor']]);
   await guest.close();
+  // MD28: staff workflow only. Keep the existing calendar as the baseline.
+  const reception=await session('secretary');
+  const staffJSON=async(path,body)=>d.evaluate(async({path,body})=>{
+    const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+    if(!r.ok)throw Error(path+' '+r.status);
+    return r.json();
+  },{path,body});
+  const scan=async()=>{
+    const result=await staffJSON('/api/push/run-now',{});
+    assert.equal(result.subscribedDevicesCount,0);
+    assert.equal(result.deliveredCount,0);
+    return result.evaluatedCount;
+  };
+  const reminders=async()=> {
+    const [widget,digest]=await Promise.all([staffJSON('/api/widget/live'),staffJSON('/api/reminders/digest')]);
+    assert.equal(widget.activeAppointmentsCount,digest.counts.appointments);
+    return digest.appointments;
+  };
+  const initial=(await reminders()).length;
+  const baseline=await scan();
+  const visit={id:'md28',patientId:patient.id,patientName:merged.fullName,patientPhone:patient.phone,
+    doctorName:'doctor',unitName:'یونیت یک',dateKey:today,time:'10:00',durationMin:30,
+    reason:'ترمیم',status:'scheduled',reminderDaysBefore:1,notes:''};
+  const saveVisit=async(record,version)=>{
+    const result=await write(reception,record,randomUUID(),version,'appointment');
+    assert.equal(result.status,200,JSON.stringify(result));
+    assert.ok(result.updated);
+    return result.updated;
+  };
+  const createdVisit=await saveVisit(visit);
+  assert.equal(await scan(),baseline+1);
+  const moved={...visit,time:'11:00'};
+  const postponed=await saveVisit({...visit,dateKey:day(1),reminderDaysBefore:0},createdVisit);
+  assert.equal(await scan(),baseline,'tomorrow should not alert with zero days lead');
+  const movedVersion=await saveVisit(moved,postponed);
+  const staleCancel=await write(d,{...visit,status:'cancelled'},randomUUID(),createdVisit,'appointment');
+  assert.equal(staleCancel.status,409);
+  assert.equal(staleCancel.code,'CONFLICT_STALE_VERSION');
+  assert.deepEqual((await reminders()).filter(x=>x.id===visit.id).map(x=>x.time),['11:00']);
+  const cancelled=await saveVisit({...moved,status:'cancelled'},movedVersion);
+  assert.equal((await reminders()).length,initial);
+  assert.equal(await scan(),baseline);
+  await staffJSON('/api/push/sync-digest',{items:[{id:'not-apt-'+visit.id,title:'QA',dueDateKey:today,
+    targetModule:'appointments',daysLeft:0,urgency:'urgent'}]});
+  const staleCount=await scan();
+  await staffJSON('/api/push/sync-digest',{items:[]});
+  const waiting=await saveVisit({...moved,status:'waitlist'},cancelled);
+  const waitingCount=await scan();
+  assert.equal((await reminders()).length,initial);
+  const restored=await saveVisit(moved,waiting);
+  const missed=await saveVisit({...moved,status:'no_show'},restored);
+  const missedCount=(await reminders()).length;
+  assert.deepEqual({stale:staleCount-baseline,waiting:waitingCount-baseline,missed:missedCount-initial},
+    {stale:0,waiting:0,missed:0});
+  console.log('MD28 reschedule, stale cancellation, cancelled digest, waitlist and no-show passed');
+  const rescheduled=await saveVisit(moved,missed);
+  const arrived=await saveVisit({...moved,status:'arrived'},rescheduled);
+  const selected=(await boot(b)).appointments.find(x=>x.id===visit.id);
+  assert.equal(selected.status,'arrived');
+  const procedure={...treatment,id:'md28-procedure',patientId:selected.patientId,
+    patientName:selected.patientName,doctorName:selected.doctorName,dateKey:selected.dateKey,title:selected.reason};
+  const procedureKey=randomUUID();
+  assert.equal((await write(reception,procedure,randomUUID(),undefined,'treatment')).status,403);
+  assert.equal((await write(b,procedure,procedureKey,undefined,'treatment')).status,200);
+  assert.equal((await write(b,procedure,procedureKey,undefined,'treatment')).replayed,'true');
+  await saveVisit({...moved,status:'completed'},arrived);
+  const finalView=await boot(d);
+  assert.deepEqual(finalView.treatments.filter(x=>x.id===procedure.id).map(x=>x.patientId),[visit.patientId]);
+  assert.equal(finalView.appointments.find(x=>x.id===visit.id).status,'completed');
+  assert.equal((await reminders()).length,initial);
+  assert.equal(await scan(),baseline);
+  const next=async()=> (await staffJSON('/api/sql/patients/by-phone?phone='+patient.phone)).nextAppointmentByPatientId[patient.id];
+  const future={...visit,id:'md28-next',dateKey:day(5),time:'12:00'};
+  await saveVisit({...future,id:'md28-later',dateKey:day(8)});
+  await saveVisit({...future,id:'md28-queue',dateKey:day(4),status:'waitlist'});
+  const nextVersion=await saveVisit(future);
+  assert.equal((await next()).dateKey,day(5));
+  await saveVisit({...future,status:'cancelled'},nextVersion);
+  assert.equal((await next()).dateKey,day(8));
+  console.log('MD28 caller lookup selects earliest remaining booked appointment');
+  console.log('MD28 reception arrival, doctor treatment, retry, completion and reminder removal passed');
+
   await pool.query("update staff_members set active=false where role in ('doctor','admin')");
   const unavailable=await (await fetch(bookingURL+'info')).json();
   assert.equal(unavailable.enabled,false);
