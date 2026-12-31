@@ -21,5 +21,7 @@ services:
         sync: false
       - key: STAFF_SESSION_SECRET
         generateValue: true
+      - key: DELETE_LOCK_SECRET
+        generateValue: true
       - key: MD_VERIFIED_STORAGE_UNIT
         sync: false
