@@ -1161,7 +1161,7 @@ html.dark .to-violet-50, html.dark .to-indigo-50 { --tw-gradient-to: var(--md-to
 html:not(.dark) .minadental-canvas,html:not(.dark) .md-module-head,html:not(.dark) .md-module-page {background:#eff5f4!important}
 .md-directory{padding:0 5px 24px}
 html:not(.dark) .md-directory header{color:#153f43}
-.md-service-tile{display:flex;flex-direction:column;align-items:stretch;min-width:0;text-align:right;border:1px solid color-mix(in srgb,var(--tone) 17%,white);background:linear-gradient(125deg,color-mix(in srgb,var(--tone) 10%,white),white 90%);color:#143138;padding:13px 14px 14px;border-radius:19px;box-shadow:0 3px 9px #153d3e08;transition:transform .16s ease}
+.md-service-tile{display:flex;flex-direction:column;align-items:stretch;min-width:0;text-align:right;border:1px solid color-mix(in srgb,var(--tone) 17%,white);background:linear-gradient(125deg,color-mix(in srgb,var(--tone) 15%,white),white 98%);color:#143138;padding:13px 14px 14px;border-radius:19px;box-shadow:0 3px 9px #153d3e08;transition:transform .16s ease}
 .md-service-tile:active{transform:scale(.97)}
 .md-service-top{display:flex;align-items:center;color:var(--tone);gap:8px;margin-bottom:10px}
 .md-service-icon{display:grid;place-items:center;background:var(--tone);color:white;width:39px;height:39px;border-radius:13px;box-shadow:0 3px 7px color-mix(in srgb,var(--tone) 16%,transparent)}
@@ -1185,3 +1185,19 @@ html:not(.dark) .md-module-head [role=tab][aria-selected=true] span:not([style])
 .md-module-page input:focus-visible,.md-module-page textarea:focus-visible{outline:2px solid #137b74;outline-offset:1px}
 .md-module-page :is(button.bg-violet-600,button.bg-cyan-600,button.bg-sky-600){background-color:#076962}
 @media(max-width:420px){.md-module-head .glass-surface>div:first-child{flex-wrap:wrap;row-gap:6px}.md-module-head .glass-surface>div:first-child>div:first-child{flex:1 0 115px}.md-module-head h1,.md-module-head h2{white-space:normal;overflow:visible}.md-module-head .glass-surface>div:first-child>div:last-child{max-width:100%;flex-wrap:wrap}}
+
+.md-clinic-mast.glass-top-bar{background:linear-gradient(110deg,#0a3c45,#086963)!important;border:0!important;box-shadow:0 4px 13px #073a4221!important}
+.md-clinic-mast .minadental-kashida-letter{animation:none!important;color:#fff!important;-webkit-text-fill-color:white!important;font-size:16px}
+.md-clinic-mast button[aria-label="مینادنتال — داشبورد اصلی"] span{color:#e1f7f3!important}
+.md-clinic-mast>div:last-child button svg{color:#ebfffc!important}
+.md-clinic-mast>div:last-child button:hover{background:#ffffff20!important}
+.md-service-tile:nth-of-type(-n+2){background:linear-gradient(112deg,color-mix(in srgb,var(--tone) 86%,black),var(--tone));border-color:transparent;color:white}
+.md-service-tile:nth-of-type(-n+2) :is(.md-service-top,.md-service-caption){color:#f1fffd}
+.md-service-tile:nth-of-type(-n+2) .md-service-icon{background:#ffffff24;box-shadow:none}
+@media(max-width:639px){
+.md-chip-scroll{scroll-snap-type:x mandatory;scroll-padding:0}
+.md-chip-scroll [role=tablist]{width:100%;align-items:stretch}
+.md-chip-scroll [role=tab]{box-sizing:border-box;flex:0 0 calc(50% - 2px);min-width:0;scroll-snap-align:start;white-space:normal;overflow-wrap:anywhere;line-height:1.45;padding-inline:4px;gap:4px}
+.md-chip-scroll [role=tab]>span:first-child{flex-shrink:0}
+.md-chip-scroll [role=tab][aria-selected=true]>span:nth-child(2){color:inherit!important}
+}

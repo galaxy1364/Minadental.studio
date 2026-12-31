@@ -60,7 +60,9 @@ try{
       await page.getByRole('tab',{name:/پشتیبان/}).first().click({timeout:10000});
       await page.getByTestId('trial-storage').waitFor({timeout:6000});
       assert.equal(await page.getByText('پشتیبان فوری (سرور و دستگاه)').count(),0);
+      await page.waitForTimeout(600);
       await page.screenshot({path:'md33-storage.png'});
+      assert.equal(await page.getByText('نصب اپ',{exact:true}).count(),0);
       console.log('MD33 trial storage panel passed');
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');

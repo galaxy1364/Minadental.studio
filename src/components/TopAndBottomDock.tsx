@@ -461,7 +461,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             : 'shrink-0 z-30 px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] pb-1 lg:pr-[256px]'
         }
       >
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
+        <header className="md-clinic-mast max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
           {/* Right (RTL Start): Dedicated Non-Overlapping 3D Tooth Stage Slot + Compact Smooth Wave MinaDental + Live Clock & Date Underneath */}
           <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             {/* Dedicated right-hand stage box so 2x (Stage 2) and ~3x (Stage 3) 3D tooth pop-out never covers MinaDental or cards below */}
@@ -519,7 +519,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
           {/* Left (RTL End): Frameless Larger Icons for AI, User Account & Swinging Notification Bell */}
           <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-            <PWAInstallButton compact />
+            {document.documentElement.dataset.phoneTrial !== 'yes' && <PWAInstallButton compact />}
 
             {/* Unified iOS 27 Header Action Icons */}
             <button

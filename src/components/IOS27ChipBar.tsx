@@ -57,14 +57,14 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
   useEffect(() => {
     const btn = activeBtnRef.current;
     if (btn && typeof btn.scrollIntoView === 'function') {
-      btn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
     }
   }, [activeId]);
 
   const scrollByStep = useCallback((direction: 'prev' | 'next') => {
     const el = scrollRef.current;
     if (!el) return;
-    const delta = Math.max(180, Math.round(el.clientWidth * 0.55));
+    const delta = window.innerWidth < 640 ? Math.round(el.clientWidth / 2 + 2) : Math.max(180, Math.round(el.clientWidth * 0.55));
     // In RTL, scrolling toward "next" tabs moves visually left (negative scrollLeft in modern browsers)
     el.scrollBy({ left: direction === 'next' ? -delta : delta, behavior: 'smooth' });
   }, []);
@@ -99,7 +99,7 @@ export const IOS27ChipBar: React.FC<IOS27ChipBarProps> = ({
         >
           {items.map((chip) => {
             const isActive = chip.id === activeId;
-            const hasCount = chip.count !== undefined;
+            const hasCount = (chip.count ?? 0) > 0;
             const isPositive = (chip.count ?? 0) > 0;
 
             return (

@@ -734,7 +734,7 @@ export const SettingsBackupStaffModule: React.FC<SettingsBackupStaffModuleProps>
     { id: 'caller_id', label: 'کالرآیدی و حافظه', count: callerPrefs.enabled ? 1 : 0 },
     { id: 'display', label: 'فونت و نما' },
     ...(canManageBackups ? [{ id: 'backup', label: 'پشتیبان‌گیری', count: backups.length }] : []),
-    { id: 'pwa', label: 'نصب اپ' },
+    ...(document.documentElement.dataset.phoneTrial === 'yes' ? [] : [{ id: 'pwa', label: 'نصب اپ' }]),
     { id: 'clinic', label: 'مطب' },
   ];
 
