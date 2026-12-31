@@ -104,7 +104,7 @@ try {
   assert.equal(stale.status,409,JSON.stringify(stale));assert.equal(stale.code,'CONFLICT_STALE_VERSION');
   assert.equal((await boot(a)).patients.find(x=>x.id===patient.id).fullName,'ویرایش پزشک');
   console.log('offline record, HTTP replay, cross-profile read and stale version passed');
-  const due={id:'qa-due',patientId:patient.id,patientName:patient.fullName,kind:'installment',title:'قسط',amount:8000000,dueDateKey:'1405-10-07',status:'pending'};
+  const due={id:'qa-due',installmentPlanId:'md23-plan',patientId:patient.id,patientName:patient.fullName,kind:'installment',title:'قسط',amount:8000000,dueDateKey:'1405-10-07',status:'pending'};
   assert.equal((await write(a,due,randomUUID(),undefined,'financial')).status,403);
   assert.equal((await write(c,due,randomUUID(),undefined,'financial')).status,200);
   assert.equal((await boot(a)).financials.length,0);
@@ -201,6 +201,73 @@ try {
   await reloadQueue();
   assert.deepEqual(await a.evaluate(()=>db.idbReadConflicts()),[]);
   console.log('MD22 offline conflict survived reload and explicit resolution converged with unchanged installment');
+  // MD23. Inject a failure after installment updates but before ledger commit.
+  const treatment={id:'md23-t',patientId:patient.id,patientName:merged.fullName,doctorId:'doctor',
+    doctorName:'پزشک تست',title:'ترمیم',toothPalmer:'UR6',serviceId:'qa-service',basePrice:8000000,
+    discount:0,finalPrice:8000000,paidAmount:0,labCost:0,dateKey:'1405-10-07',status:'completed',priceLocked:false,notes:''};
+  const pay={patientId:patient.id,planId:due.installmentPlanId,amount:3000000,currencyUnit:'TOMAN',
+    paymentMethod:'cash',paidDateKey:'1405-10-07',receiptId:'md23-receipt'};
+  const entityPath='/api/sql/entity',payPath='/api/sql/collect-installment-plan';
+  const treatmentKey=randomUUID(),paymentKey=randomUUID();
+  const post=(page,path,key,body)=>page.evaluate(async({path,key,body})=>{
+    try{
+      const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',
+        'X-Idempotency-Key':key},body:JSON.stringify(body)});
+      const data=await response.json();
+      return {status:response.status,code:data.code,replay:response.headers.get('X-Idempotent-Replayed'),
+        receipt:data.receiptId,before:data.outstandingBefore,after:data.outstandingAfter};
+    }catch(error){if(error instanceof TypeError)return {lost:true};throw error}
+  },{path,key,body});
+  const collect=()=>post(c,payPath,paymentKey,pay);
+  const treat=()=>post(b,entityPath,treatmentKey,{entityType:'treatment',record:treatment});
+  const ledger=async()=> (await pool.query(
+    'select count(*)::int as n,coalesce(sum(debit_rial),0)::int as debit,coalesce(sum(credit_rial),0)::int as credit from ledger_entries where financial_item_id=$1',
+    [pay.receiptId])).rows[0];
+  await pool.query(`CREATE FUNCTION md23_fail() RETURNS trigger LANGUAGE plpgsql AS $
+    BEGIN RAISE EXCEPTION 'MD23_TEST_ROLLBACK'; END $;
+    CREATE TRIGGER md23_fault BEFORE INSERT ON ledger_entries FOR EACH ROW
+    WHEN (NEW.financial_item_id='md23-receipt') EXECUTE FUNCTION md23_fail()`);
+  try{
+    const failed=await collect();
+    assert.ok(failed.status>=400,JSON.stringify(failed));
+  }finally{
+    await pool.query('DROP TRIGGER md23_fault ON ledger_entries; DROP FUNCTION md23_fail()');
+  }
+  checkDue(await boot(c));
+  assert.deepEqual(await ledger(),{n:0,debit:0,credit:0});
+  assert.equal((await pool.query('select 1 from idempotency_keys where scope_key=$1',
+    ['varplan:'+CLINIC_ID+':'+paymentKey])).rowCount,0);
+  console.log('MD23 failed collection left no receipt, ledger rows or replay marker');
+  // Forward the real POST, discard only the successful response, then reload.
+  async function loseResponse(page,path,send){
+    let accepted;
+    await page.route(url+path,async route=>{
+      const response=await route.fetch({maxRetries:0});
+      accepted=response.status();
+      await route.abort('connectionreset');
+    },{times:1});
+    const lost=await send();
+    assert.equal(accepted,200,path+' '+accepted);
+    assert.deepEqual(lost,{lost:true});
+    await page.reload();
+  }
+  await Promise.all([loseResponse(b,entityPath,treat),loseResponse(c,payPath,collect)]);
+  const wave=fn=>Promise.all(Array.from({length:6},()=>fn()));
+  const [treatmentsRetried,collections,views]=await Promise.all([wave(treat),wave(collect),wave(()=>boot(d))]);
+  for(const response of [...treatmentsRetried,...collections]){
+    assert.equal(response.status,200,JSON.stringify(response));
+    assert.equal(response.replay,'true');
+  }
+  for(const response of collections){
+    assert.deepEqual([response.receipt,response.before,response.after],[pay.receiptId,8000000,5000000]);
+  }
+  for(const view of [...views,await boot(d)]){
+    assert.deepEqual(view.treatments.map(x=>x.id),[treatment.id]);
+    assert.equal(view.financials.filter(x=>x.id===pay.receiptId).length,1);
+    assert.equal(Number(view.financials.find(x=>x.id===due.id).installmentAllocatedAmount),pay.amount);
+  }
+  assert.deepEqual(await ledger(),{n:2,debit:pay.amount,credit:pay.amount});
+  console.log('MD23 lost both successful responses, 12 replays and 6 concurrent reads passed, one treatment and one receipt, 5000000 remaining');
   const logout=await a.evaluate(async()=>{
     const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     return [r.status,(await fetch('/api/sql/bootstrap')).status];
