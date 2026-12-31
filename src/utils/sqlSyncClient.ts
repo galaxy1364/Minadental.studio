@@ -557,6 +557,7 @@ export async function collectVariableInstallmentPlanApi(payload: {
 }
 
 export interface VariablePlanStateClientResult {
+  recoveredReceipt?: VariableCollectionClientResult;
   ok: true;
   planId: string;
   patientId: string;
@@ -574,10 +575,10 @@ export interface VariablePlanStateClientResult {
   }>;
 }
 
-export async function fetchVariablePlanStateApi(planId: string): Promise<VariablePlanStateClientResult> {
+export async function fetchVariablePlanStateApi(planId: string, pending?: string | null): Promise<VariablePlanStateClientResult> {
   return sqlFetch<VariablePlanStateClientResult>(
     `/api/sql/plan-state/${encodeURIComponent(planId)}`,
-    { cache: 'no-store' }
+    { cache: 'no-store', headers: pending ? { 'X-Pending-Payment': pending } : {} }
   );
 }
 

@@ -1,3 +1,5 @@
+import { useClinic } from '../context/ClinicContext';
+import { paymentKey, paymentScope } from '../utils/paymentRecovery';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import type { FinancialItem } from '../types/clinic';
@@ -38,7 +40,14 @@ function fmtToman(value: number): string {
   return toPersianDigits(Math.round(value).toLocaleString('en-US'));
 }
 
-export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> = ({
+export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> = props => {
+  const { activeStaff } = useClinic();
+  return <PaymentForm {...props} actor={activeStaff.id}
+    key={JSON.stringify([activeStaff.id,props.patientId,props.planId])} />;
+};
+
+const PaymentForm: React.FC<VariableInstallmentModalProps & {actor:string}> = ({
+  actor,
   planId,
   patientId,
   patientName,
@@ -78,17 +87,39 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
 
   const userEditedAmountRef = useRef<boolean>(false);
   const submitLockRef = useRef<boolean>(false);
-  const idempotencyKeyRef = useRef<string>(securePrefixedId('vp'));
+  const recovery = useRef<{scope:string,key:string|null} | null>(null);
+  const generation = useRef(0);
+  const closePayment = async () => {
+    const saved = recovery.current;
+    if (committed && saved?.key) {
+      try {
+        await paymentKey(saved.scope,{expected:saved.key,next:null});
+      } catch {
+        // Keep a pending receipt recoverable if storage is unavailable or another tab won.
+      }
+    }
+    onClose();
+  };
 
   const loadAuthoritativeState = useCallback(async () => {
+    const request = ++generation.current;
+    recovery.current = null;
     setLoadingRevision(true);
     setPlanRevision(null);
     setExcessConfirmed(false);
     setRevisionError('');
     try {
-      const state = await fetchVariablePlanStateApi(planId);
+      const scope = await paymentScope(actor,patientId,planId);
+      const key = await paymentKey(scope);
+      const state = await fetchVariablePlanStateApi(planId,key);
+      if (request !== generation.current) return;
       if (state.patientId !== patientId || state.planId !== planId) {
         throw new Error('برنامه اقساط با پرونده بیمار تطابق ندارد.');
+      }
+      recovery.current = {scope,key};
+      if (state.recoveredReceipt) {
+        setCommitted(state.recoveredReceipt);
+        return;
       }
       const mapped: FinancialItem[] = state.installments.map((inst) => ({
         id: inst.id,
@@ -128,6 +159,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
         setExcessConfirmed(false);
       }
     } catch (err) {
+      if (request !== generation.current) return;
       setRevisionError(
         navigator.onLine
           ? err instanceof Error
@@ -136,12 +168,13 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
           : 'برای ثبت دریافت متغیر اقساط، اتصال اینترنت و تأیید سرور الزامی است.'
       );
     } finally {
-      setLoadingRevision(false);
+      if (request === generation.current) setLoadingRevision(false);
     }
-  }, [planId, patientId, patientName, focusedInstallment]);
+  }, [actor, planId, patientId, patientName, focusedInstallment]);
 
   useEffect(() => {
     void loadAuthoritativeState();
+    return () => { generation.current++; recovery.current = null; };
   }, [loadAuthoritativeState]);
 
   const parsedAmount = useMemo(() => {
@@ -198,6 +231,14 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
     setSubmitting(true);
     submitLockRef.current = true;
     try {
+      const saved = recovery.current;
+      if (!saved || saved.scope !== await paymentScope(actor,patientId,planId)) {
+        throw Error('فرم پرداخت را دوباره باز کنید.');
+      }
+      const key = saved.key ?? securePrefixedId('vp');
+      await paymentKey(saved.scope,{expected:saved.key,next:key});
+      saved.key = key;
+      if (recovery.current !== saved) throw Error('فرم پرداخت تغییر کرده است.');
       const res = await collectVariableInstallmentPlanApi({
         patientId,
         planId,
@@ -207,7 +248,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
         paidDateKey: normalizedDate,
         notes: notes.trim(),
         expectedPlanRevision: planRevision,
-        idempotencyKey: idempotencyKeyRef.current,
+        idempotencyKey: key,
       });
       setCommitted(res);
       setPlanRevision(res.planRevision);
@@ -216,7 +257,6 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
       const msg = err instanceof Error ? err.message : 'ثبت دریافت انجام نشد.';
       if (msg.includes('CONFLICT_STALE_PLAN_REVISION')) {
         setErrorMsg('برنامه اقساط توسط کاربر دیگری تغییر کرده است. مانده و تخصیص جدید بارگذاری شد؛ لطفاً پیش از تأیید مجدد بازبینی کنید.');
-        idempotencyKeyRef.current = securePrefixedId('vp');
         await loadAuthoritativeState();
       } else {
         setErrorMsg(msg);
@@ -244,7 +284,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closePayment}
             aria-label="انصراف"
             className="p-1.5 rounded-lg hover:bg-black/5 transition"
           >
@@ -271,7 +311,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
           <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3.5 space-y-2 text-xs">
             <div className="flex items-center gap-2 font-black text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>دریافت با موفقیت ثبت شد</span>
+              <span>{committed.replayed ? 'رسید پرداخت قبلی بازیابی شد' : 'دریافت با موفقیت ثبت شد'}</span>
             </div>
             <div>شناسه رسید: <span className="font-mono">{committed.receiptId}</span></div>
             <div>مبلغ ثبت‌شده: <strong>{fmtToman(committed.amount)} تومان</strong></div>
@@ -283,7 +323,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={closePayment}
               className="w-full mt-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black"
             >
               بستن
@@ -446,7 +486,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={closePayment}
                 disabled={submitting}
                 className="min-h-[42px] px-4 rounded-xl border border-[var(--border-subtle,#cbd5e1)] text-xs font-bold hover:bg-black/5"
               >
