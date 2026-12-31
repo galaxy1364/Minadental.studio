@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md29-treatment-3694024', 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -18,6 +18,10 @@ on:
       - 'src/modules/AppointmentsAndCalendarModule.tsx'
       - 'src/domain/treatmentVisit.ts'
       - 'tests/md29-treatment.mjs'
+      - 'src/domain/treatmentSupply.ts'
+      - 'tests/md30-supply.mjs'
+      - 'src/context/ClinicContext.tsx'
+      - 'src/utils/financeEngine.ts'
       - 'src/components/PublicBookingPortal.tsx'
       - 'src/components/PWAInstall.tsx'
       - 'src/components/FirstTimeOnboardingModal.tsx'
@@ -71,6 +75,7 @@ jobs:
           node-version: '24'
       - run: node --test tests/md17-config.mjs tests/md29-treatment.mjs
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node --import tsx --test tests/md30-supply.mjs
       - name: Verify schema before and after migrations 014 through 019
         run: |
           set -euo pipefail
