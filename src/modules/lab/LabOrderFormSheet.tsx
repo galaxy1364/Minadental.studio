@@ -918,20 +918,20 @@ export const LabOrderFormSheet: React.FC<LabOrderFormSheetProps> = ({
               <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer min-h-[36px]">
                 <input
                   type="checkbox"
-                  checked={orderVerifyCheck1}
+                  required checked={orderVerifyCheck1}
                   onChange={(e) => setOrderVerifyCheck1(e.target.checked)}
                   className="rounded accent-pink-600 w-4 h-4"
                 />
-                <span>تطابق بیمار، دندان پالمر و قالب تأیید شد</span>
+                <span>تطابق بیمار، دندان پالمر و قالب تأیید شد <b className="text-rose-600">*</b></span>
               </label>
               <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer min-h-[36px]">
                 <input
                   type="checkbox"
-                  checked={orderVerifyCheck2}
+                  required checked={orderVerifyCheck2}
                   onChange={(e) => setOrderVerifyCheck2(e.target.checked)}
                   className="rounded accent-pink-600 w-4 h-4"
                 />
-                <span>نوع کار، متریال، رنگ و تاریخ تحویل صحیح است</span>
+                <span>نوع کار، متریال، رنگ و تاریخ تحویل صحیح است <b className="text-rose-600">*</b></span>
               </label>
             </div>
 

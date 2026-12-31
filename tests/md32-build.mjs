@@ -48,8 +48,10 @@ try{
     await page.waitForTimeout(2500);
     assert.ok((await page.locator('#root').innerText()).length>40);
     if(restart){
-      for(const width of [360,412]){
-        await page.setViewportSize({width,height:820});
+      for(const width of [320,360,412]){
+        await page.emulateMedia({reducedMotion:width===320?'reduce':'no-preference'});
+        await page.evaluate(w=>document.documentElement.style.fontSize=w===320?'125%':'',width);
+        await page.setViewportSize({width,height:width===320?560:820});
         await page.waitForTimeout(450);
         await page.screenshot({path:'md33-'+width+'.png'});
         assert.ok(await page.locator('.md-service-tile').count()>0);
@@ -71,8 +73,10 @@ try{
         if(mod==='finance'){
           await page.locator('.md-money').waitFor({timeout:8000});
           await page.screenshot({path:'md33-finance.png'});
-          const tabs=page.locator('.md-tabs').first();
-          const next=tabs.getByLabel('تب بعدی',{exact:true});
+          const next=page.locator('[data-testid="module-next"]:visible').first();
+          const tabs=next.locator('..');
+          console.log('MD34 tabs',await page.locator('.md-tabs button').evaluateAll(bs=>bs.map(b=>[b.dataset.testid,b.getAttribute('aria-label'),b.offsetWidth])));
+          assert.equal(await next.getAttribute('aria-label',{timeout:4000}),'تب بعدی');
           const before=await tabs.locator('[aria-selected=true]').first().textContent();
           await next.click({timeout:5000});
           await page.waitForTimeout(650);

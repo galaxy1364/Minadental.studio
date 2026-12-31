@@ -358,7 +358,7 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
     setDiscountAmount(Math.min(disc, orig));
     setOwnerCost(item.category === 'fixture_surgery' ? Math.max(0, Math.round(Number(item.materialOwnerCost || 0))) : 0);
     setLabCost(Math.max(0, Math.round(Number(item.labCost || 0))));
-    setDoctorName(item.doctorName || doctors[0]?.name || '');
+    setDoctorName(item.doctorName || '');
     setDone(item.done !== false);
   }, [open, item, doctors]);
 
@@ -370,15 +370,16 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
   const netFee = Math.max(0, Math.round(originalFee - clampedDiscount));
   const isFree = originalFee > 0 && clampedDiscount >= originalFee;
 
+  const invalid = !title.trim() || !Number.isInteger(quantity) || quantity<1 || quantity>32 || (done && !doctorName.trim());
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving || saveLockRef.current) return;
+    if (invalid || saving || saveLockRef.current) return;
     saveLockRef.current = true;
     setSaving(true);
     try {
       await onSave({
         ...item,
-        title: title.trim() || item.title,
+        title: title.trim(),
         quantity,
         originalFee: Math.max(0, Math.round(originalFee)),
         discountAmount: clampedDiscount,
@@ -432,7 +433,7 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
           <button
             type="submit"
             form="implant-item-edit-popup-form"
-            disabled={saving}
+            disabled={saving || invalid}
             className="flex-1 min-h-[44px] py-3 rounded-2xl bg-cyan-600 hover:bg-cyan-700 disabled:bg-slate-300 dark:disabled:bg-slate-700 text-white text-sm font-black shadow-md transition"
           >
             {saving ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
@@ -442,29 +443,30 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
     >
       <form id="implant-item-edit-popup-form" onSubmit={(ev) => void handleSubmit(ev)} className="space-y-3">
         <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-700 p-3 space-y-3">
+          {invalid && <p role="status" className="text-xs text-rose-700 dark:text-rose-300">{!title.trim() ? "عنوان را وارد کنید" : quantity<1 || quantity>32 || !Number.isInteger(quantity) ? "تعداد باید بین ۱ تا ۳۲ باشد" : "پزشک انجام‌دهنده را انتخاب کنید"}</p>}
           <div className="grid grid-cols-12 gap-2">
             <div className="col-span-9">
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                عنوان
+                عنوان <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
-                value={title}
+                required aria-label="عنوان" value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-black"
               />
             </div>
             <div className="col-span-3">
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-                تعداد
+                تعداد <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
                 inputMode="numeric"
-                value={toPersianDigits(quantity)}
+                required aria-label="تعداد" maxLength={2} value={quantity ? toPersianDigits(quantity) : ""}
                 onChange={(e) => {
                   const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-                  setQuantity(d ? Math.max(1, Math.min(32, Number(d))) : 1);
+                  setQuantity(Number(d));
                 }}
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-white/5 px-2 py-2 text-xs font-black text-center tabular-nums"
               />
@@ -567,7 +569,7 @@ export const ImplantSurgeryItemEditModal: React.FC<ImplantSurgeryItemEditModalPr
 
           <div>
             <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
-              پزشک انجام‌دهنده
+              پزشک انجام‌دهنده {done && <span className="text-rose-600">*</span>}
             </label>
             <RadioSelectField
               title="پزشک انجام‌دهنده"

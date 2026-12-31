@@ -1191,9 +1191,9 @@ html:not(.dark) .md-module-head [role=tab][aria-selected=true] span:not([style])
 .md-clinic-mast button[aria-label="مینادنتال — داشبورد اصلی"] span{color:#e1f7f3!important}
 .md-clinic-mast>div:last-child button svg{color:#ebfffc!important}
 .md-clinic-mast>div:last-child button:hover{background:#ffffff20!important}
-.md-service-tile:nth-of-type(-n+2){background:linear-gradient(112deg,color-mix(in srgb,var(--tone) 86%,black),var(--tone));border-color:transparent;color:white}
-.md-service-tile:nth-of-type(-n+2) :is(.md-service-top,.md-service-caption){color:#f1fffd}
-.md-service-tile:nth-of-type(-n+2) .md-service-icon{background:#ffffff24;box-shadow:none}
+
+
+
 @media(max-width:639px){
 .md-chip-scroll{scroll-snap-type:x mandatory;scroll-padding:0}
 .md-chip-scroll [role=tablist]{width:100%;align-items:stretch}
@@ -1240,3 +1240,39 @@ html:not(.dark) .md-module-head [role=tab][aria-selected=true] span:not([style])
 @keyframes mdReveal{from{opacity:0;translate:0 8px}to{opacity:1;translate:0 0}}
 @keyframes mdSelect{0%{transform:scale(.86)}50%{transform:scale(1.12)}100%{transform:scale(1)}}
 }
+
+/* MD34 • module identity and tactile surfaces */
+.md-directory{gap:12px;padding-inline:8px;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.md-service-tile{
+ position:relative;isolation:isolate;overflow:hidden;border-radius:24px;
+ padding:14px 16px;background:linear-gradient(128deg,color-mix(in srgb,var(--glow) 16%,white),white 83%);
+ box-shadow:0 6px 16px #12375c0c,inset 0 1px 1px #fff;color:#142841
+}
+.md-service-tile::before,.md-service-tile::after,.md-service-icon::before{
+ content:"";position:absolute;pointer-events:none
+}
+.md-service-tile::before{width:154px;height:154px;left:-94px;bottom:-113px;border-radius:50%;border:1px solid color-mix(in srgb,var(--glow) 30%,transparent);box-shadow:0 0 0 10px color-mix(in srgb,var(--glow) 7%,transparent),0 0 0 21px color-mix(in srgb,var(--glow) 5%,transparent);z-index:-1}
+.md-service-tile::after{inset:0;background:radial-gradient(circle at var(--spot-x) var(--spot-y),#ffffff70,transparent 70%);opacity:0;transition:opacity .32s}
+.md-service-tile:active::after{opacity:.8;transition:none}
+.md-service-tile:focus-visible,.md-bottom-dock button:focus-visible{outline:3px solid #007bca;outline-offset:2px}
+.md-service-icon{position:relative;flex:none;width:48px;height:48px;border-radius:16px;
+ background:linear-gradient(145deg,var(--glow),var(--tone) 96%);box-shadow:inset 0 1px 2px #ffffffad,inset 0 -2px 3px #0002,0 6px 11px -4px color-mix(in srgb,var(--tone) 58%,transparent)}
+.md-service-icon::before{inset:1px;border-radius:inherit;background:linear-gradient(158deg,#fff4,transparent 48%,#ffffff17 49%,transparent 80%);border:1px solid #fff3}
+.md-service-icon svg{width:28px;height:28px;stroke-width:1.75;filter:drop-shadow(0 1px 1px #0003)}
+.md-service-top{margin-bottom:9px;gap:5px}
+.md-service-top>svg{background:#ffffff87;width:24px;height:24px;padding:5px;border-radius:50%;flex:none;color:var(--tone)}
+.md-service-count{padding:1px 7px;border-radius:14px;background:var(--tone);color:white;overflow-wrap:anywhere}
+.md-service-tile strong{font-size:1.06rem;line-height:1.65;overflow-wrap:anywhere}
+.md-service-caption{font-size:.85rem;color:#40536a;overflow-wrap:anywhere}
+.md-service-tile:is([data-module=appointments],[data-module=treatments]){
+ color:white;background:radial-gradient(ellipse at 0 0,var(--glow),transparent 79%),linear-gradient(125deg,var(--tone),color-mix(in srgb,var(--tone) 75%,black));border-color:transparent;box-shadow:inset 0 1px 1px #fff6,0 6px 15px -7px var(--tone)}
+.md-service-tile:is([data-module=appointments],[data-module=treatments]) :is(.md-service-caption,.md-service-top>svg){color:white}
+.md-service-tile:is([data-module=appointments],[data-module=treatments]) :is(.md-service-icon,.md-service-top>svg){background:#ffffff21;box-shadow:inset 0 1px 2px #ffffff70}
+.md-service-tile:is([data-module=appointments],[data-module=treatments])::before{border-color:#fff5;box-shadow:0 0 0 11px #ffffff14,0 0 0 23px #ffffff0e,0 0 0 36px #ffffff09}
+.dark .md-service-tile{box-shadow:inset 0 1px 1px #ffffff1c}
+.dark .md-service-top>svg{background:#ffffff16;color:white}
+.md-bottom-dock>div{backdrop-filter:blur(24px) saturate(1.5);-webkit-backdrop-filter:blur(24px) saturate(1.5);box-shadow:0 6px 22px #0c244523,inset 0 1px #ffffff80}
+.md-tabs>button{width:40px;min-height:44px}
+.md-tabs [role=tab]{min-height:44px}
+@media(max-width:350px){.md-service-tile{padding:11px}.md-directory{gap:8px}.md-service-icon{width:42px;height:42px}}
+@media(prefers-reduced-motion:reduce){.md-directory .md-service-tile,.md-service-tile::after,.md-bottom-dock *,.md-tabs *{transition:none!important;animation:none!important}.md-service-tile:active{transform:none}}
