@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -11,6 +11,11 @@ on:
       - 'src/utils/paymentRecovery.ts'
       - 'src/utils/sqlSyncClient.ts'
       - 'tests/md24-*.mjs'
+      - 'tests/md26-shared.sh'
+      - 'deploy/Caddyfile.shared'
+      - 'src/App.tsx'
+      - 'src/components/PWAInstall.tsx'
+      - 'src/components/FirstTimeOnboardingModal.tsx'
       - 'tests/md17-*.mjs'
       - 'tests/clinical-api.mjs'
       - 'scripts/package-release-bundle.mjs'
@@ -19,6 +24,14 @@ on:
 permissions:
   contents: read
 jobs:
+  shared-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tests/md26-shared.sh
   service:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
