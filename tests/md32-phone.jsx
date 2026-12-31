@@ -1,0 +1,58 @@
+import React from 'react';
+import { useClinic, ClinicProvider } from '../src/context/ClinicContext';
+import { setDeviceCacheActor, setOutboxActiveOwnerUid, idbReadSnapshot } from '../src/utils/clinicIndexedDb';
+
+const actor = 'md32-phone-sample';
+const name = 'بیمار تمرینی مینادنتال';
+function Trial({Shell}) {
+  const {patients, upsertPatient} = useClinic();
+  const [ready,setReady] = React.useState(false);
+  const [open,setOpen] = React.useState(true);
+  const [message,setMessage] = React.useState('');
+  const [busy,setBusy] = React.useState(false);
+  const found = patients.some(p=>p.fullName===name);
+  React.useLayoutEffect(()=>{
+    const signal=()=>setReady(true);
+    window.addEventListener('md32-hydrated', signal);
+    return ()=>window.removeEventListener('md32-hydrated',signal);
+  },[]);
+  async function sample(){
+    if (busy || !ready || found) return;
+    setBusy(true);
+    try {
+      setOutboxActiveOwnerUid(actor);
+      await upsertPatient({fullName:name,phone:'09000000000',fileNumber:'QA-32',medicalHistoryStatus:'needs_doctor_review'},{skipConfirmation:true});
+      for(let i=0;i<30;i++){
+        await new Promise(r=>setTimeout(r,200));
+        if ((await idbReadSnapshot(actor))?.patients?.some(p=>p.fullName===name)){
+          setMessage('ذخیره روی گوشی تأیید شد');
+          return;
+        }
+      }
+      throw Error();
+    } catch {setMessage('ذخیره تأیید نشد. برنامه را دوباره باز کنید.');}
+    finally {setBusy(false);}
+  }
+  return <>
+    {ready && <Shell/>}
+    <div dir="rtl" style={{position:'fixed',zIndex:2147483647,top:'calc(env(safe-area-inset-top, 0px) + 5px)',left:'50%',transform:'translateX(-50%)',width:open?'min(92vw,360px)':'auto',background:'#123e44',color:'#fff',padding:open?16:'3px 10px',borderRadius:16,fontSize:13,textAlign:'center',boxShadow:'0 5px 20px #0003'}}>
+      {!open?<button onClick={()=>setOpen(true)}>آزمایشی</button>:<>
+        <b>مینادنتال روی همین گوشی</b>
+        <p style={{margin:'10px 0'}}>فقط اطلاعات ساختگی وارد کنید. این نسخه به مطب وصل نیست. پرداخت و برداشت انبار تأیید نمی‌شود.</p>
+        <p role="status" data-testid="trial-status">{message || (ready ? found?'پروندهٔ تمرینی موجود است':'برای شروع، یک بیمار تمرینی بسازید.':'در حال خواندن حافظهٔ گوشی…')}</p>
+        <div style={{display:'flex',justifyContent:'center',gap:12,marginTop:10}}>
+          {!found && <button data-testid="sample" disabled={!ready||busy} onClick={sample} style={{background:'#cbf6dc',padding:'10px',color:'#123e44',borderRadius:10}}>ساخت بیمار تمرینی</button>}
+          <button disabled={!ready||busy} onClick={()=>setOpen(false)} style={{padding:10}}>ورود به برنامه</button>
+        </div>
+      </>}
+    </div>
+  </>;
+}
+export function PhoneTrial({Shell}){
+  React.useLayoutEffect(()=>{
+    setDeviceCacheActor(actor);
+    setOutboxActiveOwnerUid(actor);
+    return ()=>{setDeviceCacheActor(null);setOutboxActiveOwnerUid(null)};
+  },[]);
+  return <ClinicProvider actorUid={actor}><Trial Shell={Shell}/></ClinicProvider>;
+}

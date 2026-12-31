@@ -1,0 +1,46 @@
+// Only imported by the dedicated, network-disabled QA build. No production entry changes.
+import {build,preview} from 'vite';
+import {chromium} from 'playwright';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+await build({plugins:[{name:'phone-trial',enforce:'pre',transform(code,id){
+  if(id.endsWith('/src/App.tsx')){
+    assert.ok(code.includes('<DeviceClinic />'));
+    return "import {PhoneTrial} from '../tests/md32-phone.jsx';\n"+code.replace('<DeviceClinic />','<PhoneTrial Shell={MinaDentalShell} />');
+  }
+  if(id.endsWith('/src/context/ClinicContext.tsx')){
+    assert.ok(code.includes('idbHydratedRef.current = true;'));
+    return code.replace('idbHydratedRef.current = true;', "idbHydratedRef.current = true; window.dispatchEvent(new Event('md32-hydrated'));");
+  }
+}}]});
+const url='http://127.0.0.1:4173/';
+const server=await preview({configFile:false,preview:{host:'127.0.0.1',port:4173,strictPort:true}});
+const dir=await mkdtemp(join(tmpdir(),'md32-'));
+let ctx;
+try{
+  for(const restart of [false,true]){
+    ctx=await chromium.launchPersistentContext(dir,{channel:'chromium',headless:true,viewport:{width:390,height:800},serviceWorkers:'block'});
+    await ctx.route('**/*',route=>{
+      const u=new URL(route.request().url());
+      return u.origin===new URL(url).origin&&!u.pathname.startsWith('/api/')?route.continue():route.abort();
+    });
+    const page=await ctx.newPage();
+    page.on('pageerror',e=>console.log('QA page error',e.message.slice(0,180)));
+    await page.goto(url);
+    const status=page.getByTestId('trial-status');
+    await status.waitFor({timeout:12000});
+    if(!restart) await page.getByTestId('sample').click({timeout:10000});
+    const expected=restart?'پروندهٔ تمرینی موجود است':'ذخیره روی گوشی تأیید شد';
+    await page.waitForFunction(s=>document.querySelector('[data-testid=trial-status]')?.textContent===s,expected,{timeout:12000})
+      .catch(async error=>{console.log('MD32',await status.textContent());throw error});
+    await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click();
+    await page.waitForTimeout(2500);
+    assert.ok((await page.locator('#root').innerText()).length>40);
+    console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
+    await ctx.close();ctx=null;
+  }
+}finally{
+  await ctx?.close();await server.close();await rm(dir,{recursive:true,force:true});
+}
