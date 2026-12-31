@@ -306,11 +306,11 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                     )
                   )}
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-[15px] sm:text-[16px] font-black text-slate-900 dark:text-slate-50 leading-snug truncate">
+                    <h2 className="text-[15px] sm:text-[16px] font-black text-slate-900 dark:text-slate-50 leading-snug break-words">
                       {title}
                     </h2>
                     {subtitle && !compactTyping && (
-                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-snug truncate mt-0.5 tabular-nums">
+                      <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-snug break-words mt-0.5 tabular-nums">
                         {subtitle}
                       </p>
                     )}
@@ -408,7 +408,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                 className={`relative z-20 shrink-0 bg-white dark:bg-slate-900 px-3 sm:px-4 border-t border-slate-200/85 dark:border-slate-800 ${
                   compactTyping
                     ? 'py-1.5'
-                    : 'py-2.5 pb-[max(10px,env(safe-area-inset-bottom))]'
+                    : 'py-2.5 pb-[max(18px,env(safe-area-inset-bottom))]'
                 }`}
               >
                 {footer}
@@ -469,12 +469,12 @@ export const SheetDrillRow: React.FC<SheetDrillRowProps> = ({
           {icon}
         </div>
       )}
-      <span className="text-[12.5px] font-black text-slate-800 dark:text-slate-100 truncate">{label}</span>
+      <span className="text-[12.5px] font-black text-slate-800 dark:text-slate-100 whitespace-normal text-right leading-5">{label}</span>
     </div>
     <div className="flex items-center gap-1.5 shrink-0">
       {value && (
         <span
-          className={`px-2 py-0.5 rounded-lg text-[11px] font-black tabular-nums max-w-[140px] truncate ${VALUE_TONE_CLASSES[valueTone]}`}
+          className={`px-2 py-0.5 rounded-lg text-[11px] font-black tabular-nums max-w-[min(128px,34vw)] break-words whitespace-normal leading-5 ${VALUE_TONE_CLASSES[valueTone]}`}
         >
           {value}
         </span>

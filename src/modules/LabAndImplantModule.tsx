@@ -5959,6 +5959,10 @@ export const LabAndImplantModule: React.FC<LabAndImplantModuleProps> = ({
           }}
           onOpenImplantPassportSlip={openImplantPassportSlip}
           onReturnFixtureToInventory={async (im) => {
+            if (document.documentElement.dataset.phoneTrial === 'yes') {
+              setErrorFeedback('در نسخهٔ تمرینی تغییری در انبار ایجاد نمی‌شود.');
+              return;
+            }
             if (barcodeCheckoutLockRef.current) return;
             barcodeCheckoutLockRef.current = true;
             try {

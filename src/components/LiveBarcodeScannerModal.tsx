@@ -737,7 +737,7 @@ export const LiveBarcodeScannerModal: React.FC<LiveBarcodeScannerModalProps> = (
 
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label={title}
-      className="md-live-scan fixed inset-0 z-[120] bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="md-live-scan fixed inset-0 z-[90] bg-slate-950/80 flex items-end sm:items-center justify-center p-0 sm:p-4"
       dir="rtl"
     >
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-t-[28px] sm:rounded-[28px] shadow-2xl border border-slate-200 dark:border-slate-700 overflow-hidden max-h-[94dvh] flex flex-col">
