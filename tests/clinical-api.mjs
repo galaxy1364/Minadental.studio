@@ -331,7 +331,7 @@ try {
     const prefs={publicBooking:{enabled,advanceDays:4,slotDurationMin:minutes,workStartTime:'09:00',workEndTime:'17:00'},
       doctorShifts:[{doctorName:'doctor',weekdays:[0,1,2,3,4,5,6],startTime:'09:00',endTime:'17:00',blockedDates:[day(3)]}],
       intradayBlocks:[{doctorName:'doctor',dateKey:day(1),startTime:'12:00',endTime:'13:00'}]};
-    await pool.query('update clinics set reminder_prefs_json=$1 where clinic_id=$2',[JSON.stringify(prefs),CLINIC_ID]);
+    await pool.query('update clinics set reminder_prefs_json=(reminder_prefs_json::jsonb || $1::jsonb)::text where clinic_id=$2',[JSON.stringify(prefs),CLINIC_ID]);
   };
   const bookingURL=url+'/api/booking/public/';
   const slots=async(offset,doctorName='doctor')=>{
