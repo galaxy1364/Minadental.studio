@@ -58,7 +58,7 @@ import {
 } from '../domain/taxInvoice.ts';
 import { invokeExternalProviderContract } from '../server/externalContracts.ts';
 import { redactPiiText } from '../server/observability.ts';
-import { getJalaliKeyInTehran } from '../utils/jalali.ts';
+import { addDaysToJalaliKey, getPersianWeekdayIndex, getJalaliKeyInTehran } from '../utils/jalali.ts';
 import {
   AUDIT_CHAIN_GENESIS_HASH,
   computeAuditEntryHash,
@@ -6489,30 +6489,12 @@ function minutesToTimeStr(min: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-function persianWeekdayFromJalaliKey(dateKey: string): number {
-  const norm = toAsciiDigits(dateKey).replace(/\//g, '-');
-  const m = norm.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (!m) return 0;
-  const jy = Number(m[1]);
-  const jm = Number(m[2]);
-  const jd = Number(m[3]);
-  const epbase = jy - (jy >= 0 ? 474 : 473);
-  const epyear = 474 + (epbase % 2820);
-  const mdays = jm <= 7 ? (jm - 1) * 31 : (jm - 1) * 30 + 6;
-  const jdn =
-    jd +
-    mdays +
-    Math.floor((epyear * 682 - 110) / 2816) +
-    (epyear - 1) * 365 +
-    Math.floor(epbase / 2820) * 1029983 +
-    (1948320 - 1);
-  return (jdn + 2) % 7;
-}
+type BookingReader = Pick<typeof db, 'select'>;
 
-export async function getPublicBookingPortalDataSql() {
+async function bookingContext(reader: BookingReader) {
   const [clinicRows, staffRows] = await Promise.all([
-    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
-    db.select().from(staffMembers).where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.active, true))),
+    reader.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
+    reader.select().from(staffMembers).where(and(eq(staffMembers.clinicId, CLINIC_ID), eq(staffMembers.active, true))),
   ]);
   const c = clinicRows[0];
   let prefs: Record<string, unknown> = {};
@@ -6543,8 +6525,8 @@ export async function getPublicBookingPortalDataSql() {
       role: s.role,
     }));
 
-  return {
-    enabled: booking.enabled !== false,
+  const portal = {
+    enabled: doctors.length > 0 && booking.enabled !== false,
     clinicName: letterhead.clinicTitle || c?.clinicName || 'کلینیک تخصصی دندانپزشکی مینادنتال',
     clinicHeadline: booking.clinicHeadline || 'رزرو آنلاین نوبت کلینیک مینادنتال',
     clinicPhone: letterhead.phone || '',
@@ -6554,41 +6536,50 @@ export async function getPublicBookingPortalDataSql() {
     allowedServices: booking.allowedServices?.length
       ? booking.allowedServices
       : ['معاینه و مشاوره تخصصی', 'جرم‌گیری و بروساژ', 'ترمیم و پرکردن دندان', 'عصب‌کشی (اندو)', 'مشاوره ایمپلنت'],
-    doctors: doctors.length > 0 ? doctors : [{ name: 'دکتر مهدی امیری', role: 'admin' }],
+    doctors,
   };
+  return { prefs, portal };
+
 }
 
-export async function getPublicAvailableSlotsSql(params: { dateKey: string; doctorName: string }) {
+export async function getPublicBookingPortalDataSql() {
+  return (await bookingContext(db)).portal;
+}
+
+type SlotRequest = { dateKey: string; doctorName: string };
+
+export async function getPublicAvailableSlotsSql(params: SlotRequest) {
+  return availableSlots(params, await bookingContext(db), db);
+}
+
+async function availableSlots(
+  params: SlotRequest,
+  { prefs, portal }: Awaited<ReturnType<typeof bookingContext>>,
+  reader: BookingReader
+) {
   const cleanDate = toAsciiDigits(params.dateKey || '').replace(/\//g, '-').slice(0, 12);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
-    return { slots: [] as string[], closedReason: 'فرمت تاریخ نامعتبر است.' };
+  if (!portal.enabled || !portal.doctors.some(d => d.name === params.doctorName)) {
+    return { slots: [] as string[], closedReason: 'نوبت‌دهی آنلاین برای این پزشک فعال نیست.' };
   }
-
-  const [clinicRows, existingApts] = await Promise.all([
-    db.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1),
-    db
-      .select()
-      .from(appointments)
-      .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, cleanDate))),
-  ]);
-
-  let prefs: Record<string, unknown> = {};
-  try {
-    if (clinicRows[0]?.reminderPrefsJson) {
-      prefs = JSON.parse(clinicRows[0].reminderPrefsJson) as Record<string, unknown>;
-    }
-  } catch {
-    prefs = {};
+  const now = new Date();
+  const today = getJalaliKeyInTehran(now);
+  if (!isValidJalaliKey(cleanDate) || cleanDate < today ||
+      cleanDate >= addDaysToJalaliKey(today, portal.advanceDays)) {
+    return { slots: [] as string[], closedReason: 'تاریخ خارج از بازهٔ رزرو است.' };
   }
-
+  const currentMinute = cleanDate === today
+    ? timeStrToMinutes(new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).format(now))
+    : -1;
   const booking = (prefs.publicBooking || {}) as Partial<ClinicBookingSettings>;
-  if (booking.enabled === false) {
-    return { slots: [] as string[], closedReason: 'نوبت‌دهی آنلاین در حال حاضر غیرفعال است.' };
-  }
+  const existingApts = await reader.select().from(appointments)
+    .where(and(eq(appointments.clinicId, CLINIC_ID), eq(appointments.dateKey, cleanDate)));
 
   const shifts = (Array.isArray(prefs.doctorShifts) ? prefs.doctorShifts : []) as DoctorShiftSchedule[];
   const docShift = shifts.find((s) => s.doctorName === params.doctorName);
-  const weekday = persianWeekdayFromJalaliKey(cleanDate);
+  const { jy, jm, jd } = parseJalaliKey(cleanDate);
+  const weekday = getPersianWeekdayIndex(jy, jm, jd);
 
   if (docShift) {
     if (Array.isArray(docShift.blockedDates) && docShift.blockedDates.includes(cleanDate)) {
@@ -6603,7 +6594,7 @@ export async function getPublicAvailableSlotsSql(params: { dateKey: string; doct
 
   const startMin = timeStrToMinutes(docShift?.startTime || booking.workStartTime || '09:00');
   const endMin = timeStrToMinutes(docShift?.endTime || booking.workEndTime || '20:30');
-  const stepMin = Math.max(15, Math.min(90, Number(booking.slotDurationMin || 30)));
+  const stepMin = portal.slotDurationMin;
   if (startMin < 0 || endMin <= startMin) return { slots: [] as string[] };
 
   const blocks = (Array.isArray(prefs.intradayBlocks) ? prefs.intradayBlocks : []) as DoctorIntradayBlock[];
@@ -6615,13 +6606,14 @@ export async function getPublicAvailableSlotsSql(params: { dateKey: string; doct
 
   const busyApts = existingApts.filter(
     (a) =>
-      a.doctorName === params.doctorName &&
+      normalizePersianTextPure(a.doctorName) === normalizePersianTextPure(params.doctorName) &&
       a.status !== 'cancelled' &&
       a.status !== 'no_show'
   );
 
   const freeSlots: string[] = [];
   for (let cur = startMin; cur + stepMin <= endMin; cur += stepMin) {
+    if (cur <= currentMinute) continue;
     const slotEnd = cur + stepMin;
     const blocked = dayBlocks.some((b) => {
       const bStart = timeStrToMinutes(b.startTime);
@@ -6670,16 +6662,21 @@ export async function createPublicBookingSql(input: {
     throw new Error('BOOKING_INVALID_DATETIME');
   }
 
-  const slotCheck = await getPublicAvailableSlotsSql({ dateKey: cleanDate, doctorName: cleanDoctor });
-  if (!slotCheck.slots.includes(cleanTime)) {
-    throw new Error('BOOKING_SLOT_TAKEN');
-  }
-
-  const portalInfo = await getPublicBookingPortalDataSql();
-  const durationMin = portalInfo.slotDurationMin || 30;
   const suffix = cleanPhone.slice(-10);
-
   const created = await db.transaction(async (tx) => {
+    // Match the staff calendar lock. Serialize file allocation before reading
+    // either patient identity or the clinic's next number, including across dates.
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:apt:${CLINIC_ID}:${cleanDate}`}))`
+    );
+    const [clinicRow] = await tx.select({next: clinics.nextFileNumber}).from(clinics)
+      .where(eq(clinics.clinicId, CLINIC_ID)).limit(1).for('update');
+    if (!clinicRow) throw new Error('BOOKING_SLOT_TAKEN');
+    const context = await bookingContext(tx);
+    const portalInfo = context.portal;
+    const slotCheck = await availableSlots({ dateKey: cleanDate, doctorName: cleanDoctor }, context, tx);
+    if (!slotCheck.slots.includes(cleanTime)) throw new Error('BOOKING_SLOT_TAKEN');
+    const durationMin = portalInfo.slotDurationMin;
     const existingPatients = await tx
       .select()
       .from(patients)
@@ -6695,8 +6692,7 @@ export async function createPublicBookingSql(input: {
     let patientId = existingPatients[0]?.id;
     let patientName = existingPatients[0]?.fullName || cleanName;
     if (!patientId) {
-      const clinicRow = await tx.select().from(clinics).where(eq(clinics.clinicId, CLINIC_ID)).limit(1);
-      const nextNum = Number(clinicRow[0]?.nextFileNumber || 1050) + 1;
+      const nextNum = Number(clinicRow.next ?? 1050) + 1;
       await tx
         .update(clinics)
         .set({ nextFileNumber: nextNum, updatedAt: new Date() })
@@ -6735,9 +6731,6 @@ export async function createPublicBookingSql(input: {
       });
     }
 
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${`minadental:apt:${CLINIC_ID}:${cleanDate}`}))`
-    );
     const sameDayAllRows = await tx
       .select()
       .from(appointments)
