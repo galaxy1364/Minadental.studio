@@ -253,7 +253,7 @@ export function useLiveBuildVersion() {
  *   (`appinstalled` / accepted install) AND on first launch in installed PWA standalone mode
  *   so notifications, background sync, OS icon badge, and persistent offline storage connect in 1 tap.
  */
-export const PWAInstallAutoModal: React.FC = () => {
+export const PWAInstallAutoModal: React.FC<{deferSetup?: boolean}> = ({deferSetup = false}) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const { buildInfo, clearUpdateNotice } = useLiveBuildVersion();
   const [open, setOpen] = useState(false);
@@ -484,7 +484,7 @@ export const PWAInstallAutoModal: React.FC = () => {
       )}
 
       {/* Non-Blocking Compact Install Banner (does not lock the workspace on startup) */}
-      {!isInstalled && bannerVisible && !open && !phoneSetupOpen && (
+      {!deferSetup && !isInstalled && bannerVisible && !open && !phoneSetupOpen && (
         <div
           dir="rtl"
           className="fixed bottom-24 inset-x-3 z-[40] mx-auto max-w-md rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-violet-200 dark:border-violet-800/80 px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2.5"
@@ -539,7 +539,7 @@ export const PWAInstallAutoModal: React.FC = () => {
       )}
 
       {/* Pre-Install Modal (explicit ?install=1 or banner guide click) */}
-      {!isInstalled && open && !phoneSetupOpen && (
+      {!deferSetup && !isInstalled && open && !phoneSetupOpen && (
         <div
           role="dialog"
           aria-modal="true"
@@ -656,8 +656,11 @@ export const PWAInstallAutoModal: React.FC = () => {
       )}
 
       {/* Automatic 1-Tap Phone Capabilities Onboarding Sheet (Post-Install & First Launch) */}
-      {phoneSetupOpen && (
+      {!deferSetup && phoneSetupOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="اتصال خودکار به گوشی"
           dir="rtl"
           className="fixed inset-0 z-[85] flex items-end sm:items-center justify-center bg-slate-950/60 p-3.5"
         >
