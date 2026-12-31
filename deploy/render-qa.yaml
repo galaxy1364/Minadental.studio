@@ -1,0 +1,25 @@
+# MD-RELEASE-17. Manual QA deployment only. Use a dedicated synthetic clinic database.
+services:
+  - type: web
+    name: minadental-qa
+    runtime: docker
+    plan: free
+    branch: rc/md-release-17-server-637744e
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: /bin/sh -ec 'node --import tsx src/db/qa-start.mjs && exec node --import tsx server.ts'
+    healthCheckPath: /api/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SQL_POOL_MAX
+        value: '3'
+      - key: SQL_SSL
+        value: 'true'
+      - key: DATABASE_URL
+        sync: false
+      - key: STAFF_SESSION_SECRET
+        generateValue: true
+      - key: MD_VERIFIED_STORAGE_UNIT
+        sync: false
