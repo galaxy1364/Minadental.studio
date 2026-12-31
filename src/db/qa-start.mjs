@@ -7,6 +7,9 @@ export function checkQaConfig(env) {
   if (env.SQL_SSL !== 'true') fail('SQL_SSL');
   if (!['TOMAN', 'IRR'].includes(env.MD_VERIFIED_STORAGE_UNIT)) fail('MD_VERIFIED_STORAGE_UNIT');
   if ((env.STAFF_SESSION_SECRET || '').trim().length < 32) fail('STAFF_SESSION_SECRET');
+  const deletionSecret = (env.DELETE_LOCK_SECRET || '').trim();
+  if (deletionSecret.length < 32 || deletionSecret === env.STAFF_SESSION_SECRET.trim())
+    fail('DELETE_LOCK_SECRET');
   let url;
   try { url = new URL(env.DATABASE_URL); } catch { fail('DATABASE_URL'); }
   if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
