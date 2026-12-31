@@ -1084,7 +1084,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               iconBgClass="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
               onClick={() => setImplantSubSheet('brand_size')}
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <SheetDrillRow
                 label="مرحله و پزشک"
                 value={impDoctor ? currentStageLabel : 'انتخاب الزامی *'}
@@ -1109,7 +1109,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               />
             </div>
             <SheetDrillRow
-              label="جراحی مکمل و مواد (کشیدن، پودر...)"
+              label="جراحی مکمل و مواد"
               value={
                 impSurgeryItems.length > 0
                   ? `${toPersianDigits(impSurgeryItems.length)} مورد`
@@ -1774,7 +1774,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   type="text"
                   value={impBridgeSpan}
                   onChange={(e) => handleSetCrownSpanAndUnits(e.target.value)}
-                  placeholder="مثلاً ۳، ۴، ۵، ۶، ۷"
+                  placeholder="شمارهٔ دندان‌ها، مانند ۳، ۴"
                   className="w-full min-h-[38px] rounded-xl border border-violet-200 dark:border-violet-400/30 bg-slate-50 dark:bg-white/5 px-2.5 py-1.5 text-xs font-black"
                 />
               </div>
@@ -2122,7 +2122,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               triggerHaptic('success');
               setImplantSubSheet(null);
             }}
-            className="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition"
+            className="w-full py-3 rounded-2xl bg-teal-800 hover:bg-teal-900 text-white text-sm font-black shadow-md transition"
           >
             تأیید و بازگشت
           </button>
@@ -2199,7 +2199,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               triggerHaptic('success');
               setImplantSubSheet(null);
             }}
-            className="w-full min-h-[44px] py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-sm font-black shadow-md transition"
+            className="w-full min-h-[44px] py-3 rounded-2xl bg-teal-800 hover:bg-teal-900 text-white text-sm font-black shadow-md transition"
           >
             تأیید و بازگشت
           </button>
@@ -2217,7 +2217,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   type="text"
                   value={impBridgeSpan}
                   onChange={(e) => handleSetCrownSpanAndUnits(e.target.value)}
-                  placeholder="مثلاً ۳، ۴، ۵، ۶، ۷"
+                  placeholder="شمارهٔ دندان‌ها، مانند ۳، ۴"
                   className="w-full min-h-[44px] rounded-xl border border-violet-200 dark:border-violet-400/30 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-slate-100 px-3 py-2 text-xs font-black"
                 />
               </div>
@@ -2253,7 +2253,7 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
           </div>
 
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 p-3 space-y-3">
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 min-[430px]:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">لابراتوار</label>
               <RadioSelectField
@@ -2275,7 +2275,8 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">
                 تاریخ سفارش لابراتوار
               </label>
-              <JalaliDatePicker value={labOrderDate} onChange={setLabOrderDate} />
+              {impLabName.trim() ? <JalaliDatePicker value={labOrderDate} onChange={setLabOrderDate} /> :
+                <p className="rounded-xl bg-slate-100 dark:bg-slate-800 p-3 text-xs leading-5">ابتدا لابراتوار را انتخاب کنید</p>}
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">اباتمنت</label>

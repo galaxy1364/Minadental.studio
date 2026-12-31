@@ -293,7 +293,7 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
                   count={group.items.length}
                   countUnit="تراکنش"
                   totalAmount={group.totalAmount}
-                  showTotal
+                  showTotal={false}
                   totalTone="emerald"
                   collapsed={collapsed}
                   onToggle={() =>
@@ -326,7 +326,7 @@ export const FinanceOverviewPanel: React.FC<FinanceOverviewPanelProps> = ({
                           subtitle={`${f.title} · ${formatJalaliDisplay(f.dueDateKey || f.issueDateKey || '')}`}
                           metric={`${isExpKind ? '-' : ''}${shortToman(f.amount)}`}
                           metricTone={tone}
-                          badgeText={finStatusLabels[f.status]}
+                          badgeText={f.kind === 'guarantee_check' ? 'ضمانت' : f.kind === 'installment' && finStatusLabels[f.status] === 'در جریان' ? 'وصول‌نشده' : finStatusLabels[f.status]}
                           badgeTone={tone}
                           onClick={() => {
                             if (isAdminUser) onEditFinancial(f);

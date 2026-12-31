@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 await build({plugins:[{name:'phone-trial',enforce:'pre',transform(code,id){
   if(id.endsWith('/src/App.tsx')){
     assert.ok(code.includes('<DeviceClinic />'));
-    return "import {PhoneTrial} from '../tests/md32-phone.jsx';\n"+code.replace('<DeviceClinic />','<PhoneTrial Shell={MinaDentalShell} />');
+    return "import {PhoneTrial} from '../tests/md32-phone.jsx';\n"+code.replace('<FirstTimeOnboardingModal activeModule={activeModule} onVisibilityChange={setTourVisible} />','').replace('<PWAInstallAutoModal deferSetup={tourVisible} />','').replace('<DeviceClinic />','<PhoneTrial Shell={MinaDentalShell} />');
   }
   if(id.endsWith('/src/context/ClinicContext.tsx')){
     assert.ok(code.includes('idbHydratedRef.current = true;'));
@@ -28,16 +28,43 @@ try{
     });
     const page=await ctx.newPage();
     page.on('pageerror',e=>console.log('QA page error',e.message.slice(0,180)));
-    await page.goto(url);
+    await page.goto(restart?url+'?module=more':url);
     const status=page.getByTestId('trial-status');
     await status.waitFor({timeout:12000});
     if(!restart) await page.getByTestId('sample').click({timeout:10000});
     const expected=restart?'پروندهٔ تمرینی موجود است':'ذخیره روی گوشی تأیید شد';
     await page.waitForFunction(s=>document.querySelector('[data-testid=trial-status]')?.textContent===s,expected,{timeout:12000})
       .catch(async error=>{console.log('MD32',await status.textContent());throw error});
+    if(restart){
+      await page.getByTestId('trial-camera').click();
+      await page.locator('body > .md-live-scan').waitFor();
+      assert.equal(await page.locator('.md-bottom-dock:visible').count(),0);
+      await page.getByText('ورود دستی / کاتالوگ',{exact:true}).click();
+      await page.getByPlaceholder('(01)08809412014010...').waitFor({timeout:6000});
+      await page.getByLabel('بستن اسکنر').click();
+      console.log('MD33 scanner portal, hidden dock and manual fallback passed');
+    }
     await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click();
     await page.waitForTimeout(2500);
     assert.ok((await page.locator('#root').innerText()).length>40);
+    if(restart){
+      for(const width of [360,412]){
+        await page.setViewportSize({width,height:820});
+        await page.waitForTimeout(450);
+        await page.screenshot({path:'md33-'+width+'.png'});
+        assert.ok(await page.locator('.md-service-tile').count()>0);
+        assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.md-service-tile')].every(t=>t.scrollWidth<=t.clientWidth+1)));
+      }
+      console.log('MD33 tiles fit 360 and 412');
+      await page.locator('.md-service-tile').filter({hasText:'تنظیمات'}).last().click();
+      await page.getByRole('tab',{name:/پشتیبان/}).first().click({timeout:10000});
+      await page.getByTestId('trial-storage').waitFor({timeout:6000});
+      assert.equal(await page.getByText('پشتیبان فوری (سرور و دستگاه)').count(),0);
+      await page.waitForTimeout(600);
+      await page.screenshot({path:'md33-storage.png'});
+      assert.equal(await page.getByText('نصب اپ',{exact:true}).count(),0);
+      console.log('MD33 trial storage panel passed');
+    }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
     await ctx.close();ctx=null;
   }

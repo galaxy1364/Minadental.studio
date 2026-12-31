@@ -1,7 +1,7 @@
 name: MD17 isolated service acceptance
 on:
   pull_request:
-    branches: [main, master, 'qa/md31-stock-f05be64', 'qa/md30-supply-8aae9dd', 'qa/md29-treatment-3694024', 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
+    branches: [main, master, 'qa/md32-phone-cfa4c19', 'qa/md31-stock-f05be64', 'qa/md30-supply-8aae9dd', 'qa/md29-treatment-3694024', 'qa/md28-clinic-103f2d5', 'qa/md27-booking-a3cab77', 'qa/md26-shared-host-a0aeeab', 'qa/md25-mobile-8c669aa', 'qa/md24-recovery-4b2f24c', 'qa/md23-retry-ccc0101', 'qa/md22-multirole-90bde45', 'qa/md21-drive-24223e6', 'rc/md-release-16-fdece15']
     paths:
       - 'deploy/render-qa.yaml'
       - 'src/db/**'
@@ -19,6 +19,9 @@ on:
       - 'src/modules/AppointmentsAndCalendarModule.tsx'
       - 'src/domain/treatmentVisit.ts'
       - 'tests/md32-*'
+      - 'src/components/**'
+      - 'src/modules/**'
+      - 'src/index.css'
       - 'tests/md29-treatment.mjs'
       - 'src/domain/treatmentSupply.ts'
       - 'tests/md30-supply.mjs'
@@ -256,6 +259,12 @@ jobs:
         run: |
           ./node_modules/.bin/playwright install chromium
           node tests/md32-build.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MD33-preview
+          path: md33-*.png
+          retention-days: 3
       - name: Make a temporary Android QA project from this web build
         run: |
           set -euo pipefail
@@ -264,10 +273,37 @@ jobs:
           cd "$RUNNER_TEMP/md24"
           npm init -y >/dev/null
           npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3
-          echo '{"appId":"ir.minadental.app.trial32","appName":"MinaDental Trial","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
+          echo '{"appId":"ir.minadental.app.trial33","appName":"MinaDental 33","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
           ./node_modules/.bin/cap add android
           ./node_modules/.bin/cap sync android
+          activity=android/app/src/main/java/ir/minadental/app/trial33/MainActivity.java
+          test -f "$activity"
+          cat > "$activity" <<'JAVA'
+          package ir.minadental.app.trial33;
+          import android.os.Bundle;
+          import android.view.View;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+              @Override public void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  if (android.os.Build.VERSION.SDK_INT < 35) return;
+                  View content = findViewById(android.R.id.content);
+                  ViewCompat.setOnApplyWindowInsetsListener(content, (view, window) -> {
+                      int bars = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
+                      Insets safe = window.getInsets(bars);
+                      view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                      return new WindowInsetsCompat.Builder(window)
+                          .setInsets(bars, Insets.NONE).build();
+                  });
+                  ViewCompat.requestApplyInsets(content);
+              }
+          }
+          JAVA
           manifest=android/app/src/main/AndroidManifest.xml
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera.any" android:required="false" />' "$manifest"
           sed -i '/android.permission.INTERNET/d' "$manifest"
           sed -i 's|<manifest |<manifest xmlns:tools="http://schemas.android.com/tools" |' "$manifest"
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />' "$manifest"
@@ -285,6 +321,7 @@ jobs:
           "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify "$apk"
           "$(find "$ANDROID_HOME/build-tools" -name aapt | sort -V | tail -1)" dump permissions "$apk" > permissions.txt
           cat permissions.txt
+          grep -q android.permission.CAMERA permissions.txt
           if grep -q 'android.permission.INTERNET' permissions.txt; then exit 1; fi
           unzip -tq "$aab"
           unzip -p "$apk" assets/public/index.html | cmp - ../dist/index.html
@@ -329,15 +366,15 @@ jobs:
           adb install "$RUNNER_TEMP/md24/android/app/build/outputs/apk/debug/app-debug.apk"
           for mode in online offline; do
             if [ "$mode" = offline ]; then
-              adb shell am force-stop ir.minadental.app.trial32
+              adb shell am force-stop ir.minadental.app.trial33
               adb shell svc wifi disable
               adb shell svc data disable
               adb shell cmd connectivity airplane-mode enable
             fi
-            adb shell am start -W -n ir.minadental.app.trial32/.MainActivity
+            adb shell am start -W -n ir.minadental.app.trial33/.MainActivity
             sleep 10
-            adb shell pidof ir.minadental.app.trial32
-            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial32'
+            adb shell pidof ir.minadental.app.trial33
+            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial33'
             adb exec-out screencap -p > "$RUNNER_TEMP/md25-$mode.png"
             adb shell dumpsys activity top > "$RUNNER_TEMP/views.txt"
             if ! grep -Ei 'BridgeWebView|android.webkit.WebView' "$RUNNER_TEMP/views.txt"; then
@@ -349,7 +386,7 @@ jobs:
                 adb shell uiautomator dump "$path" || echo 'Inspecting dump after nonzero exit'
                 if adb exec-out cat "$path" > "$RUNNER_TEMP/window.xml" &&
                   grep -q 'android.webkit.WebView' "$RUNNER_TEMP/window.xml" &&
-                  grep -q 'ir.minadental.app.trial32' "$RUNNER_TEMP/window.xml" &&
+                  grep -q 'ir.minadental.app.trial33' "$RUNNER_TEMP/window.xml" &&
                   grep -q '</hierarchy>' "$RUNNER_TEMP/window.xml"; then
                   verified=true
                   break

@@ -461,7 +461,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             : 'shrink-0 z-30 px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))] pb-1 lg:pr-[256px]'
         }
       >
-        <header className="max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
+        <header className="md-clinic-mast max-w-6xl mx-auto glass-top-bar rounded-[22px] px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2">
           {/* Right (RTL Start): Dedicated Non-Overlapping 3D Tooth Stage Slot + Compact Smooth Wave MinaDental + Live Clock & Date Underneath */}
           <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             {/* Dedicated right-hand stage box so 2x (Stage 2) and ~3x (Stage 3) 3D tooth pop-out never covers MinaDental or cards below */}
@@ -519,7 +519,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
 
           {/* Left (RTL End): Frameless Larger Icons for AI, User Account & Swinging Notification Bell */}
           <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-            <PWAInstallButton compact />
+            {document.documentElement.dataset.phoneTrial !== 'yes' && <PWAInstallButton compact />}
 
             {/* Unified iOS 27 Header Action Icons */}
             <button
@@ -672,7 +672,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
             className={
               isKeyboardOpen
                 ? 'hidden'
-                : 'lg:hidden fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
+                : 'md-bottom-dock lg:hidden fixed bottom-1.5 left-1.5 right-1.5 z-[49] pb-[env(safe-area-inset-bottom)] flex justify-center pointer-events-none hide-on-keyboard'
             }
           >
             <div className="pointer-events-auto w-full max-w-xl glass-dock-pill rounded-[26px] px-1.5 py-1 select-none">
@@ -698,8 +698,8 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       transition: dragState.active
                         ? 'transform 50ms linear'
                         : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                      background: 'linear-gradient(180deg, #0284C7 0%, #0369A1 100%)',
-                      boxShadow: '0 2px 10px rgba(2, 132, 199, 0.35), inset 0 1px 0 rgba(255,255,255,0.4)',
+                      background: 'linear-gradient(180deg, #0e756d 0%, #075951 100%)',
+                      boxShadow: '0 2px 10px rgba(5, 83, 78, 0.2), inset 0 1px 0 rgba(255,255,255,0.4)',
                     }}
                   />
                 )}
