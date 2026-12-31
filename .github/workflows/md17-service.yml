@@ -9,6 +9,8 @@ on:
       - 'server.ts'
       - 'tests/md17-*.mjs'
       - 'tests/clinical-api.mjs'
+      - 'scripts/package-release-bundle.mjs'
+      - 'scripts/check-triple-platform-sync.mjs'
       - '.github/workflows/md17-service.yml'
 permissions:
   contents: read
@@ -83,6 +85,9 @@ jobs:
           from pathlib import Path
           from zipfile import ZipFile
           import json
+          metadata = json.loads(Path('release-bundle/TRIPLE_SYNC_MANIFEST.json').read_text())
+          assert metadata['nativeBinariesIncluded'] is False
+          assert metadata['packageContents'] == dict(pwa='web', android='configuration', ios='configuration')
           for label, required in [('PWA-Web', 'index.html'), ('Android-APK-Manifest', 'twa-manifest.json'), ('iOS-IPA-Package', 'ios-ipa-manifest.json')]:
               archive, = Path('release-bundle').glob('MinaDental-' + label + '-*.zip')
               with ZipFile(archive) as z:
@@ -93,5 +98,6 @@ jobs:
                       assert 'sw.js' in names and json.loads(z.read('manifest.webmanifest'))['icons']
                       version = json.loads(z.read('version.json'))
                       print('MD23 PWA', version['version'], version['versionCode'])
-                  print('MD23', label, 'native binary count', sum(n.lower().endswith(('.apk','.aab','.ipa')) for n in names))
+                  assert not any(n.lower().endswith(('.apk','.aab','.ipa')) for n in names)
+                  print('MD23', label, 'verified, no native binary')
           PY
