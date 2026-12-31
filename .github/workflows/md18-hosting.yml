@@ -1,0 +1,23 @@
+name: MD18 isolated QA hosting
+on:
+  pull_request:
+    branches: [main, master, 'rc/md-release-17-server-637744e']
+    paths:
+      - 'deploy/railway-qa.json'
+      - 'tests/md18-container.sh'
+      - '.github/workflows/md18-hosting.yml'
+      - 'Dockerfile'
+      - 'src/db/**'
+      - 'server.ts'
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PostgreSQL 17 TLS and limited-memory application test
+        run: bash tests/md18-container.sh
