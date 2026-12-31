@@ -14,6 +14,7 @@ on:
       - 'tests/md26-shared.sh'
       - 'deploy/Caddyfile.shared'
       - 'src/App.tsx'
+      - 'src/components/PatientDetailSheet.tsx'
       - 'src/modules/PatientsAndTreatmentsModule.tsx'
       - 'src/modules/AppointmentsAndCalendarModule.tsx'
       - 'src/domain/treatmentVisit.ts'
