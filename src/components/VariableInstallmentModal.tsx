@@ -40,7 +40,14 @@ function fmtToman(value: number): string {
   return toPersianDigits(Math.round(value).toLocaleString('en-US'));
 }
 
-export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> = ({
+export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> = props => {
+  const { activeStaff } = useClinic();
+  return <PaymentForm {...props} actor={activeStaff.id}
+    key={JSON.stringify([activeStaff.id,props.patientId,props.planId])} />;
+};
+
+const PaymentForm: React.FC<VariableInstallmentModalProps & {actor:string}> = ({
+  actor,
   planId,
   patientId,
   patientName,
@@ -80,8 +87,6 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
 
   const userEditedAmountRef = useRef<boolean>(false);
   const submitLockRef = useRef<boolean>(false);
-  const { activeStaff } = useClinic();
-  const actor = activeStaff.id;
   const recovery = useRef<{scope:string,key:string|null} | null>(null);
   const generation = useRef(0);
   const closePayment = async () => {
@@ -169,7 +174,7 @@ export const VariableInstallmentModal: React.FC<VariableInstallmentModalProps> =
 
   useEffect(() => {
     void loadAuthoritativeState();
-    return () => { generation.current++; };
+    return () => { generation.current++; recovery.current = null; };
   }, [loadAuthoritativeState]);
 
   const parsedAmount = useMemo(() => {
