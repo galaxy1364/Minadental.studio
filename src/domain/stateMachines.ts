@@ -9,6 +9,12 @@ export interface StateTransitionCheckResult {
   message?: string;
 }
 
+// Follow-up tasks for missed visits are separate from active visit reminders.
+export const ACTIVE_VISIT_STATUSES = ['scheduled', 'confirmed', 'arrived', 'in_progress'] as const;
+export function isActiveVisit(status: string): boolean {
+  return ACTIVE_VISIT_STATUSES.some(value => value === status);
+}
+
 const APPOINTMENT_TRANSITIONS: Record<string, ReadonlySet<string>> = {
   waitlist: new Set(['waitlist', 'scheduled', 'confirmed', 'arrived', 'cancelled']),
   scheduled: new Set(['scheduled', 'confirmed', 'arrived', 'in_progress', 'completed', 'cancelled', 'no_show', 'waitlist']),

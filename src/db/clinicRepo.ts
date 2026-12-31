@@ -79,7 +79,7 @@ import {
   validateTreatmentDomainRules,
 } from '../domain/clinicRules.ts';
 import { jalaliToGregorian, parseJalaliKey } from '../utils/jalali.ts';
-import { validateStateTransition } from '../domain/stateMachines.ts';
+import { ACTIVE_VISIT_STATUSES, validateStateTransition } from '../domain/stateMachines.ts';
 import type {
   Appointment,
   ClinicBackup,
@@ -1567,6 +1567,11 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
   }
 
   const ids = matched.map((p) => p.id);
+  const now = new Date();
+  const today = getJalaliKeyInTehran(now);
+  const currentTime = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(now);
   const [trtRows, impRows, finRows, aptRows] = await Promise.all([
     db
       .select()
@@ -1584,11 +1589,17 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
       .where(and(eq(financialItems.clinicId, CLINIC_ID), inArray(financialItems.patientId, ids), isNull(financialItems.archivedAt)))
       .limit(400),
     db
-      .select()
+      .selectDistinctOn([appointments.patientId])
       .from(appointments)
-      .where(and(eq(appointments.clinicId, CLINIC_ID), inArray(appointments.patientId, ids), isNull(appointments.archivedAt)))
-      .orderBy(desc(appointments.dateKey), desc(appointments.time))
-      .limit(30),
+      .where(and(
+        eq(appointments.clinicId, CLINIC_ID),
+        inArray(appointments.patientId, ids),
+        isNull(appointments.archivedAt),
+        inArray(appointments.status, [...ACTIVE_VISIT_STATUSES]),
+        or(gt(appointments.dateKey, today), and(eq(appointments.dateKey, today),
+          sql`${appointments.time} >= ${currentTime}`))
+      ))
+      .orderBy(asc(appointments.patientId), asc(appointments.dateKey), asc(appointments.time), asc(appointments.id)),
   ]);
 
   const unpackedTrts = trtRows.map((r) => unpackTreatmentItem(r as unknown as Treatment));
@@ -1690,7 +1701,6 @@ export async function lookupCallerByPhoneSql(rawPhone: string): Promise<{
     { dateKey: string; time: string; doctorName: string; reason: string }
   > = {};
   for (const a of aptRows) {
-    if (a.status === 'cancelled' || a.status === 'completed' || a.status === 'no_show') continue;
     if (!nextAppointmentByPatientId[a.patientId]) {
       nextAppointmentByPatientId[a.patientId] = {
         dateKey: a.dateKey,
@@ -5927,7 +5937,7 @@ export async function getClinicAnalyticsSummarySql(todayJalaliKey: string) {
     db
       .select({
         total: sql<number>`count(*)::int`,
-        todayActive: sql<number>`count(*) filter (where ${appointments.dateKey} = ${todayJalaliKey} and ${appointments.status} not in ('cancelled','completed','no_show'))::int`,
+        todayActive: sql<number>`count(*) filter (where ${appointments.dateKey} = ${todayJalaliKey} and ${appointments.status} not in ('cancelled','completed','no_show','waitlist'))::int`,
       })
       .from(appointments)
       .where(eq(appointments.clinicId, CLINIC_ID)),

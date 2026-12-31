@@ -323,6 +323,14 @@ try {
   assert.equal(posts,1);
   assert.equal((await boot(d)).financials.filter(x=>x.id===receipt.receiptId).length,1);
   console.log('MD24 React form recovered the lost receipt after reload with exactly one POST');
+  const logout=await a.evaluate(async()=>{
+    const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    return [r.status,(await fetch('/api/sql/bootstrap')).status];
+  });
+  assert.deepEqual(logout,[200,401]);
+  assert.equal((await pool.query("select count(*)::int as n from idempotency_keys where entity_type='sec_rev_jti' and expires_at>now()")).rows[0].n,1);
+  assert.equal((await boot(b)).patients.length,1);
+  console.log('MD17 offline reload, pre-ack reload, queue drain and isolated logout passed');
   // MD27: anonymous booking clients, then verify the signed-in staff calendar.
   const {getJalaliKeyInTehran,addDaysToJalaliKey}=await import('../src/utils/jalali.ts');
   const today=getJalaliKeyInTehran();
@@ -420,7 +428,7 @@ try {
   assert.deepEqual(calendar.map(x=>[x.dateKey,x.time,x.doctorName]),[[day(1),'14:00','doctor']]);
   await guest.close();
   // MD28: staff workflow only. Keep the existing calendar as the baseline.
-  const reception=a;
+  const reception=await session('secretary');
   const staffJSON=async(path,body)=>d.evaluate(async({path,body})=>{
     const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
     if(!r.ok)throw Error(path+' '+r.status);
@@ -451,7 +459,9 @@ try {
   const createdVisit=await saveVisit(visit);
   assert.equal(await scan(),baseline+1);
   const moved={...visit,time:'11:00'};
-  const movedVersion=await saveVisit(moved,createdVisit);
+  const postponed=await saveVisit({...visit,dateKey:day(1),reminderDaysBefore:0},createdVisit);
+  assert.equal(await scan(),baseline,'tomorrow should not alert with zero days lead');
+  const movedVersion=await saveVisit(moved,postponed);
   const staleCancel=await write(d,{...visit,status:'cancelled'},randomUUID(),createdVisit,'appointment');
   assert.equal(staleCancel.status,409);
   assert.equal(staleCancel.code,'CONFLICT_STALE_VERSION');
@@ -488,18 +498,17 @@ try {
   assert.equal(finalView.appointments.find(x=>x.id===visit.id).status,'completed');
   assert.equal((await reminders()).length,initial);
   assert.equal(await scan(),baseline);
+  const next=async()=> (await staffJSON('/api/sql/patients/by-phone?phone='+patient.phone)).nextAppointmentByPatientId[patient.id];
+  const future={...visit,id:'md28-next',dateKey:day(5),time:'12:00'};
+  await saveVisit({...future,id:'md28-later',dateKey:day(8)});
+  await saveVisit({...future,id:'md28-queue',dateKey:day(4),status:'waitlist'});
+  const nextVersion=await saveVisit(future);
+  assert.equal((await next()).dateKey,day(5));
+  await saveVisit({...future,status:'cancelled'},nextVersion);
+  assert.equal((await next()).dateKey,day(8));
+  console.log('MD28 caller lookup selects earliest remaining booked appointment');
   console.log('MD28 reception arrival, doctor treatment, retry, completion and reminder removal passed');
 
-  const beforeLogout=(await boot(b)).patients.length;
-  assert.ok(beforeLogout>0);
-  const logout=await a.evaluate(async()=>{
-    const r=await fetch('/api/auth/staff-logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
-    return [r.status,(await fetch('/api/sql/bootstrap')).status];
-  });
-  assert.deepEqual(logout,[200,401]);
-  assert.equal((await pool.query("select count(*)::int as n from idempotency_keys where entity_type='sec_rev_jti' and expires_at>now()")).rows[0].n,1);
-  assert.equal((await boot(b)).patients.length,beforeLogout);
-  console.log('MD17 offline reload, pre-ack reload, queue drain and isolated logout passed');
   await pool.query("update staff_members set active=false where role in ('doctor','admin')");
   const unavailable=await (await fetch(bookingURL+'info')).json();
   assert.equal(unavailable.enabled,false);

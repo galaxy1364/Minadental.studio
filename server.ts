@@ -22,6 +22,7 @@ import {
 import { and, desc, eq } from 'drizzle-orm';
 import { db, pool } from './src/db/index.ts';
 import { auditLogs } from './src/db/schema.ts';
+import { isActiveVisit } from './src/domain/stateMachines.ts';
 import { hasRestoreCollections } from './src/domain/restoreShape.ts';
 import { isValidJalaliDateKeyPure, normalizeIdempotencyKey } from './src/domain/clinicRules.ts';
 import {
@@ -571,7 +572,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
 
       const activeApts = (boot.appointments || []).filter(
-        (a) => a.status !== 'cancelled' && a.status !== 'completed' && a.status !== 'waitlist'
+        (a) => isActiveVisit(a.status)
       );
       const pendingFins = canFinance
         ? (boot.financials || []).filter(
@@ -2016,7 +2017,7 @@ export async function createClinicApiApp(): Promise<express.Express> {
       const perms = new Set(ctx.staff.permissions || []);
       const canFinance = admin || perms.has('finance_view') || perms.has('finance_manage');
       const activeApts = (boot.appointments || []).filter(
-        (a) => a.status !== 'cancelled' && a.status !== 'completed' && a.status !== 'waitlist'
+        (a) => isActiveVisit(a.status)
       );
       const pendingFins = canFinance
         ? (boot.financials || []).filter((f) => f.status === 'pending' || f.status === 'bounced')
@@ -5231,6 +5232,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
     // 1. Recalculate live Iran daysLeft for every synced digest item (never trust stale daysLeft)
     for (const raw of latestClinicPushDigest.items) {
+      // Only the live calendar can establish a visit time. A delayed client
+      // digest may still contain the old time after cancellation or rescheduling.
+      if (raw.id.startsWith('not-apt-') || raw.id.startsWith('srv-apt-')) continue;
       const liveDays = computeLiveDaysLeftIran(raw.dueDateKey, raw.daysLeft);
       const liveUrgency: StoredPushDigestItem['urgency'] =
         liveDays <= 0 ? 'urgent' : liveDays <= 2 ? 'soon' : raw.urgency;
@@ -5259,9 +5263,9 @@ export async function createClinicApiApp(): Promise<express.Express> {
 
       // 2a. Appointments (today & upcoming within lead days)
       for (const apt of boot.appointments || []) {
-        if (apt.status === 'cancelled' || apt.status === 'completed' || apt.status === 'no_show') continue;
+        if (!isActiveVisit(apt.status)) continue;
         const dLeft = computeLiveDaysLeftIran(apt.dateKey, 99);
-        if (dLeft >= 0 && dLeft <= aptLead) {
+        if (dLeft >= 0 && dLeft <= (apt.reminderDaysBefore ?? aptLead)) {
           const id = `srv-apt-${apt.id}`;
           if (!mergedById.has(id)) {
             mergedById.set(id, {
