@@ -119,8 +119,10 @@ try{
         if(mod==='finance'){
           await page.locator('.md-money').waitFor({timeout:8000});
           await page.screenshot({path:'md35-finance.png'});
-          const next=page.locator('[data-testid="module-next"]:visible').first();
+          const next=page.locator('.md-module-page:has(.md-money) .md-module-head [data-testid="module-next"]:visible');
           const tabs=next.locator('..');
+          assert.equal(await next.count(),1);
+          assert.ok(await next.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
           console.log('MD34 tabs',await page.locator('.md-tabs button').evaluateAll(bs=>bs.map(b=>[b.dataset.testid,b.getAttribute('aria-label'),b.offsetWidth])));
           assert.equal(await next.getAttribute('aria-label',{timeout:4000}),'تب بعدی');
           const before=await tabs.locator('[aria-selected=true]').first().textContent();
@@ -136,7 +138,7 @@ try{
           assert.ok(await page.locator('[form="lab-order-main-form"]').isDisabled());
           assert.ok((await page.getByTestId('lab-issues').innerText()).length>4);
         }
-        console.log('MD34 validated',mod);
+        console.log('MD35 validated',mod);
       }
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
