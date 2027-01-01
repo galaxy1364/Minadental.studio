@@ -120,15 +120,17 @@ try{
           await page.locator('.md-money').waitFor({timeout:8000});
           await page.screenshot({path:'md35-finance.png'});
           const next=page.locator('.md-module-page:has(.md-money) .md-module-head [data-testid="module-next"]:visible');
-          const tabs=next.locator('..');
+          const tabs=page.locator('.md-module-head .md-tabs:visible').filter({has:page.locator('[data-testid="module-next"]')});
+          assert.equal(await tabs.count(),1);
           assert.equal(await next.count(),1);
           assert.ok(await next.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
           console.log('MD34 tabs',await page.locator('.md-tabs button').evaluateAll(bs=>bs.map(b=>[b.dataset.testid,b.getAttribute('aria-label'),b.offsetWidth])));
           assert.equal(await next.getAttribute('aria-label',{timeout:4000}),'تب بعدی');
-          const before=await tabs.locator('[aria-selected=true]').first().textContent();
+          const expected=await tabs.locator('[role=tab][aria-selected=true] + [role=tab]').textContent({timeout:4500});
+          assert.ok(expected?.trim());
           await next.click({timeout:5000});
           await page.waitForTimeout(650);
-          assert.notEqual(await tabs.locator('[aria-selected=true]').first().textContent(),before);
+          assert.equal(await tabs.locator('[role=tab][aria-selected=true]').textContent({timeout:5000}),expected);
         } else {
           console.log('lab actions',await page.locator('button[aria-label]:visible').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label'))));
           await page.getByLabel('کار لابراتوار جدید',{exact:true}).first().click({timeout:8500});
