@@ -269,8 +269,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MD35-preview
-          path: md35-*.png
+          name: MD36-preview
+          path: md36-*.png
           retention-days: 3
       - name: Make a temporary Android QA project from this web build
         run: |
@@ -280,14 +280,14 @@ jobs:
           cd "$RUNNER_TEMP/md24"
           npm init -y >/dev/null
           npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3 @capacitor/haptics@7
-          echo '{"appId":"ir.minadental.app.trial35","appName":"MinaDental 35","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
+          echo '{"appId":"ir.minadental.app.trial36","appName":"MinaDental 36","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
           ./node_modules/.bin/cap add android
           ./node_modules/.bin/cap sync android
           grep -i haptics android/app/src/main/assets/capacitor.plugins.json
-          activity=android/app/src/main/java/ir/minadental/app/trial35/MainActivity.java
+          activity=android/app/src/main/java/ir/minadental/app/trial36/MainActivity.java
           test -f "$activity"
           cat > "$activity" <<'JAVA'
-          package ir.minadental.app.trial35;
+          package ir.minadental.app.trial36;
           import android.os.Bundle;
           import android.view.View;
           import androidx.core.graphics.Insets;
@@ -375,15 +375,15 @@ jobs:
           adb install "$RUNNER_TEMP/md24/android/app/build/outputs/apk/debug/app-debug.apk"
           for mode in online offline; do
             if [ "$mode" = offline ]; then
-              adb shell am force-stop ir.minadental.app.trial35
+              adb shell am force-stop ir.minadental.app.trial36
               adb shell svc wifi disable
               adb shell svc data disable
               adb shell cmd connectivity airplane-mode enable
             fi
-            adb shell am start -W -n ir.minadental.app.trial35/.MainActivity
+            adb shell am start -W -n ir.minadental.app.trial36/.MainActivity
             sleep 10
-            adb shell pidof ir.minadental.app.trial35
-            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial35'
+            adb shell pidof ir.minadental.app.trial36
+            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial36'
             adb exec-out screencap -p > "$RUNNER_TEMP/md25-$mode.png"
             adb shell dumpsys activity top > "$RUNNER_TEMP/views.txt"
             if ! grep -Ei 'BridgeWebView|android.webkit.WebView' "$RUNNER_TEMP/views.txt"; then
@@ -395,7 +395,7 @@ jobs:
                 adb shell uiautomator dump "$path" || echo 'Inspecting dump after nonzero exit'
                 if adb exec-out cat "$path" > "$RUNNER_TEMP/window.xml" &&
                   grep -q 'android.webkit.WebView' "$RUNNER_TEMP/window.xml" &&
-                  grep -q 'ir.minadental.app.trial35' "$RUNNER_TEMP/window.xml" &&
+                  grep -q 'ir.minadental.app.trial36' "$RUNNER_TEMP/window.xml" &&
                   grep -q '</hierarchy>' "$RUNNER_TEMP/window.xml"; then
                   verified=true
                   break

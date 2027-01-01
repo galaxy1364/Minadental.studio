@@ -451,7 +451,7 @@ const MinaDentalShell: React.FC = () => {
       <main className="flex-1 min-h-0 overflow-hidden relative lg:pr-[244px]">
         {/* Background Menu (Dashboard or More) stays mounted underneath opened full-screen modules */}
         <div
-          ref={mainScrollRef}
+          ref={mainScrollRef} inert={isFullScreenModuleOpen || undefined}
           aria-hidden={isFullScreenModuleOpen || undefined}
           className={`h-full overflow-y-auto overscroll-contain ${
             isFullScreenModuleOpen ? 'pointer-events-none select-none' : ''

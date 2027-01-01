@@ -1,3 +1,4 @@
+import {linkedVisit,amountIssue} from '../domain/quickReview';
 import React, { useEffect, useMemo, useState } from 'react';
 import { secureRandomDigits } from '../utils/secureId';
 import { nextUniqueFileNumber } from '../utils/formSafeguards';
@@ -141,7 +142,8 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
   );
   const [trtServiceId, setTrtServiceId] = useState<string>('');
   const [trtToothPalmer, setTrtToothPalmer] = useState<string>('');
-  const [trtPrice, setTrtPrice] = useState<number>(0);
+  const [trtPrice,setTrtPrice]=useState<number|null>(null);
+  const trtLock=React.useRef(false);
   const [trtPaid, setTrtPaid] = useState<number>(0);
 
   // Quick Finance & PC-POS Collection State (starts unselected)
@@ -165,7 +167,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
   }, [initialUnitName]);
 
   useEffect(() => {
-    if (initialTrtPatientId) setTrtPatientId(initialTrtPatientId);
+    if (initialTrtPatientId && initialTrtPatientId!==trtPatientId) changePatient(initialTrtPatientId);
   }, [initialTrtPatientId]);
 
   const canWriteAppointments = isAdminUser || hasPermission('appointments_write');
@@ -208,11 +210,10 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
       time: string;
     }> = [];
     for (const apt of todayAppointments) {
-      if (apt.status === 'completed') continue;
-      const found = apt.patientId
-        ? patients.find((p) => p.id === apt.patientId)
-        : patients.find((p) => p.fullName.trim() === apt.patientName.trim());
-      const pid = found?.id || apt.patientId;
+      if (!apt.patientId || !['arrived','in_progress'].includes(apt.status)) continue;
+      const found=patients.find(p=>p.id===apt.patientId);
+      if (!found) continue;
+      const pid=found.id;
       if (!pid || seen.has(pid)) continue;
       seen.add(pid);
       list.push({
@@ -233,7 +234,21 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
     () => services.find((s) => s.id === effectiveTrtServiceId),
     [services, effectiveTrtServiceId]
   );
-  const effectiveTrtPrice = trtPrice > 0 ? trtPrice : selectedServiceObj?.price ?? 0;
+  const effectiveTrtPrice=canEditPrices?(trtPrice??selectedServiceObj?.price??0):(selectedServiceObj?.price??0);
+  function changePatient(id:string){
+    if(id===trtPatientId)return;
+    setTrtPatientId(id); setTrtServiceId(''); setTrtPrice(null); setTrtPaid(0); setTrtToothPalmer('');
+  }
+  const clinician=isDoctorLockedAccount?activeStaff:doctorStaffList.find(d=>d.id===trtDoctorId);
+  const visit=linkedVisit(todayAppointments,trtPatientId,clinician?.name||'',today);
+  const issue=amountIssue(effectiveTrtPrice,trtPaid);
+  const missing=[!patients.some(p=>p.id===trtPatientId)&&'بیمار',!clinician&&'پزشک',!selectedServiceObj&&'خدمت',!trtToothPalmer&&'دندان'].filter(Boolean);
+  const review=<div className="md-review" aria-live="polite">
+    {issue?<strong role="alert">{issue}</strong>:missing.length?<span>برای بازبینی انتخاب کنید — {missing.join('، ')}</span>:<>
+      <b>مانده این درمان</b><bdi>{formatToman(effectiveTrtPrice-trtPaid)}</bdi>
+      <small>{visit?'نوبت ساعت '+toPersianDigits(visit.time)+' پس از ثبت تکمیل می‌شود.':'وضعیت نوبت تغییر نمی‌کند.'}</small>
+    </>}
+  </div>;
 
   const effectiveFinPatientId = finPatientId;
   const selectedFinPatientDebt = useMemo(() => {
@@ -551,10 +566,13 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
       return;
     }
 
+    if (trtLock.current || issue || missing.length) return;
+    trtLock.current=true;
     setBusyActionId('quick-trt');
+    let saved=false;
     try {
-      const finalCost = Math.max(0, effectiveTrtPrice);
-      const finalPaid = Math.min(finalCost, Math.max(0, trtPaid));
+      const finalCost=effectiveTrtPrice;
+      const finalPaid=trtPaid;
 
       await upsertTreatment({
         patientId: pat.id,
@@ -574,15 +592,10 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
         status: 'completed',
         priceLocked: true,
         notes: 'ثبت آنی از میز کار پزشک در داشبورد',
-      });
-
-      const activeTodayApt = todayAppointments.find(
-        (a) =>
-          (a.patientId === pat.id ||
-            (!a.patientId && a.patientName.trim() === pat.fullName.trim())) &&
-          (a.status === 'in_progress' || a.status === 'arrived')
-      );
-      if (activeTodayApt) {
+      },{visitTime:visit?.time});
+      saved=true;
+      const activeTodayApt=visit;
+      if(activeTodayApt){
         await upsertAppointment(
           {
             ...activeTodayApt,
@@ -593,19 +606,19 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
       }
 
       triggerHaptic('success');
-      setTrtPatientId('');
-      setTrtServiceId('');
-      setTrtToothPalmer('');
-      setTrtPrice(0);
-      setTrtPaid(0);
-      if (!isDoctorLockedAccount) setTrtDoctorId('');
       setActiveChip('pulse');
       showTempBanner(
         `درمان «${selectedServiceObj.title}» دندان ${trtToothPalmer} برای «${pat.fullName}» ثبت شد.`
       );
-    } catch {
-      // Cancelled by user in 2-step confirmation
+    } catch (error) {
+      if(saved) showTempBanner('درمان ثبت شد. وضعیت نوبت را جداگانه بررسی کنید و درمان را دوباره ثبت نکنید.');
+      else if(!(error instanceof Error && error.message==='CANCELLED')) showTempBanner('ثبت درمان تأیید نشد. پیش از تلاش مجدد پرونده را بررسی کنید.');
     } finally {
+      if(saved){
+        setTrtPatientId(''); setTrtServiceId(''); setTrtToothPalmer(''); setTrtPrice(null); setTrtPaid(0);
+        if(!isDoctorLockedAccount)setTrtDoctorId('');
+      }
+      trtLock.current=false;
       setBusyActionId('');
     }
   };
@@ -932,7 +945,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                   }
                   className="col-span-2 sm:col-span-1 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white py-1.5 px-3 text-xs font-black transition active:scale-95"
                 >
-                  {busyActionId === 'quick-apt' ? 'در حال ثبت...' : 'پیش‌نمایش و ثبت نوبت'}
+                  {busyActionId === 'quick-apt' ? 'در حال ثبت...' : 'بازبینی نوبت'}
                 </button>
               </div>
             </form>
@@ -1012,9 +1025,10 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
       {/* ==================== CHIP 3: QUICK CHAIRSIDE TREATMENT ==================== */}
       {activeChip === 'clinical' && (
         <form
-          onSubmit={handleQuickTreatmentSubmit}
+              data-md-treatment="" onSubmit={handleQuickTreatmentSubmit}
           className="rounded-[16px] p-2.5 space-y-2 text-slate-900 bg-violet-50/80 border border-violet-200/90 animate-ios27-view"
         >
+              <h3 className="md-step">۱　بیمار و پزشک</h3>
           {chairReadyPatients.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               <span className="text-[11px] font-black text-violet-950 shrink-0">
@@ -1028,7 +1042,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     type="button"
                     onClick={() => {
                       triggerHaptic('selection');
-                      setTrtPatientId(cp.patientId);
+                      changePatient(cp.patientId);
                     }}
                     className={`px-2.5 py-1 rounded-xl text-[11px] font-black shrink-0 border ${
                       active
@@ -1044,6 +1058,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                <div className="md-input-group"><b>بیمار <em>*</em></b>
             <RadioSelectField
               title="انتخاب بیمار"
               stackLevel={2}
@@ -1051,12 +1066,13 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               searchPlaceholder="نام یا شماره پرونده..."
               placeholder="— انتخاب بیمار —"
               value={effectiveTrtPatientId}
-              onChange={setTrtPatientId}
+              onChange={changePatient}
               options={buildSmartPatientOptions(patients.slice(0, 150), {
                 emptyLabel: '— انتخاب بیمار —',
               })}
               className="w-full rounded-xl border border-violet-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100"
             />
+                </div><div className="md-input-group"><b>پزشک معالج <em>*</em></b>
 
             <RadioSelectField
               title="انتخاب پزشک"
@@ -1071,6 +1087,8 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               ]}
               className="w-full rounded-xl border border-violet-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-black text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
             />
+                </div></div><h3 className="md-step">۲　خدمت و دندان</h3>
+                <div className="md-input-group"><b>خدمت درمانی <em>*</em></b>
 
             <RadioSelectField
               title="انتخاب خدمت درمانی"
@@ -1080,7 +1098,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
               placeholder="— انتخاب خدمت درمانی —"
               value={effectiveTrtServiceId}
               onChange={(sid) => {
-                setTrtServiceId(sid);
+                if(sid!==trtServiceId)setTrtPaid(0); setTrtServiceId(sid);
                 const found = services.find((s) => s.id === sid);
                 setTrtPrice(found ? found.price : 0);
               }}
@@ -1096,44 +1114,42 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-end">
+              <div className="md-input-group">
             <PalmerToothPicker
               value={trtToothPalmer}
               onChange={setTrtToothPalmer}
-              label="دندان (سیستم پالمر)"
-              accentHex="#7C3AED"
-            />
+              label="دندان (سیستم پالمر) *"
+              accentHex="#7C3AED" />
+              </div><h3 className="md-step">۳　هزینه و دریافتی</h3>
+              <div className="md-costs">
 
             <TomanAmountInput
-              label="تعرفه نهایی درمان"
+              label="تعرفه نهایی درمان" showReadableHint
               value={effectiveTrtPrice}
               disabled={!canEditPrices}
               onChange={setTrtPrice}
             />
 
             <TomanAmountInput
-              label="دریافتی این جلسه"
+              label="دریافتی این جلسه" showReadableHint
               value={trtPaid}
               onChange={setTrtPaid}
             />
           </div>
+              {review}
 
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             {canWriteTreatments && (
               <button
                 type="submit"
                 disabled={
-                  busyActionId === 'quick-trt' ||
-                  !effectiveTrtPatientId ||
-                  (!isDoctorLockedAccount && !trtDoctorId) ||
-                  !effectiveTrtServiceId ||
-                  !trtToothPalmer
+                  busyActionId === 'quick-trt' || !!issue || missing.length>0
                 }
                 className="flex-1 min-w-[160px] py-2 px-3 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5 transition active:scale-95"
               >
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
-                  {busyActionId === 'quick-trt' ? 'در حال ثبت...' : 'پیش‌نمایش و ثبت درمان در پرونده'}
+                  {busyActionId === 'quick-trt' ? 'در حال ثبت...' : 'بازبینی درمان'}
                 </span>
               </button>
             )}
@@ -1706,7 +1722,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             }
                             className="col-span-2 sm:col-span-1 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white py-2.5 px-3 text-xs font-black transition active:scale-95"
                           >
-                            {busyActionId === 'quick-apt' ? 'در حال ثبت...' : 'پیش‌نمایش و ثبت نوبت'}
+                            {busyActionId === 'quick-apt' ? 'در حال ثبت...' : 'بازبینی نوبت'}
                           </button>
                         </div>
                       </form>
@@ -1734,9 +1750,10 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                     </div>
 
                     <form
-                      onSubmit={handleQuickTreatmentSubmit}
+              data-md-treatment="" onSubmit={handleQuickTreatmentSubmit}
                       className="rounded-2xl p-4 space-y-3 bg-white border border-violet-200 shadow-2xs"
                     >
+              <h3 className="md-step">۱　بیمار و پزشک</h3>
                       {chairReadyPatients.length > 0 && (
                         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                           <span className="text-[11px] font-black text-violet-950 shrink-0">
@@ -1748,7 +1765,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                               type="button"
                               onClick={() => {
                                 triggerHaptic('selection');
-                                setTrtPatientId(cp.patientId);
+                                changePatient(cp.patientId);
                               }}
                               className={`px-3 py-1.5 rounded-xl text-[11px] font-black shrink-0 border ${
                                 cp.patientId === effectiveTrtPatientId
@@ -1763,6 +1780,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                       )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="md-input-group"><b>بیمار <em>*</em></b>
                         <RadioSelectField
                           title="انتخاب بیمار"
                           stackLevel={2}
@@ -1770,12 +1788,13 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           searchPlaceholder="نام یا شماره پرونده..."
                           placeholder="— انتخاب بیمار * —"
                           value={effectiveTrtPatientId}
-                          onChange={setTrtPatientId}
+                          onChange={changePatient}
                           options={buildSmartPatientOptions(patients.slice(0, 150), {
                             emptyLabel: '— انتخاب بیمار * —',
                           })}
                           className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
                         />
+                </div><div className="md-input-group"><b>پزشک معالج <em>*</em></b>
 
                         <RadioSelectField
                           title="انتخاب پزشک"
@@ -1790,6 +1809,8 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           ]}
                           className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
                         />
+                </div></div><h3 className="md-step">۲　خدمت و دندان</h3>
+                <div className="md-input-group"><b>خدمت درمانی <em>*</em></b>
 
                         <RadioSelectField
                           title="انتخاب خدمت درمانی"
@@ -1799,7 +1820,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           placeholder="— انتخاب خدمت درمانی * —"
                           value={effectiveTrtServiceId}
                           onChange={(sid) => {
-                            setTrtServiceId(sid);
+                            if(sid!==trtServiceId)setTrtPaid(0); setTrtServiceId(sid);
                             const found = services.find((s) => s.id === sid);
                             setTrtPrice(found ? found.price : 0);
                           }}
@@ -1815,36 +1836,34 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+              <div className="md-input-group">
                         <PalmerToothPicker
                           value={trtToothPalmer}
                           onChange={setTrtToothPalmer}
                           label="دندان (سیستم پالمر) *"
-                          accentHex="#7C3AED"
-                        />
+                          accentHex="#7C3AED" />
+              </div><h3 className="md-step">۳　هزینه و دریافتی</h3>
+              <div className="md-costs">
                         <TomanAmountInput
-                          label="تعرفه نهایی درمان"
+                          label="تعرفه نهایی درمان" showReadableHint
                           value={effectiveTrtPrice}
                           disabled={!canEditPrices}
                           onChange={setTrtPrice}
                         />
                         <TomanAmountInput
-                          label="دریافتی این جلسه"
+                          label="دریافتی این جلسه" showReadableHint
                           value={trtPaid}
                           onChange={setTrtPaid}
                         />
                       </div>
+              {review}
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         {canWriteTreatments && (
                           <button
                             type="submit"
                             disabled={
-                              busyActionId === 'quick-trt' ||
-                              !effectiveTrtPatientId ||
-                              (!isDoctorLockedAccount && !trtDoctorId) ||
-                              !effectiveTrtServiceId ||
-                              !trtToothPalmer
+                              busyActionId === 'quick-trt' || !!issue || missing.length>0
                             }
                             className="flex-1 min-w-[180px] py-2.5 px-4 rounded-xl bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-xs font-black flex items-center justify-center gap-1.5 transition"
                           >
@@ -1852,7 +1871,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             <span>
                               {busyActionId === 'quick-trt'
                                 ? 'در حال ثبت...'
-                                : 'پیش‌نمایش و ثبت درمان در پرونده'}
+                                : 'بازبینی درمان'}
                             </span>
                           </button>
                         )}

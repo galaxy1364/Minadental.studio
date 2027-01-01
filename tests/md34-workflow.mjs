@@ -16,15 +16,32 @@ test('treatment belongs to patient and tooth',()=>{
   assert.ok(labReviewIssues({...linked,labPatientId:'q'}).length);
   assert.ok(labReviewIssues({...linked,labTooth:'UL 2'}).length);
 });
-test('mock native selection lifecycle and user preference',async()=>{
-  const calls=[];
-  globalThis.window={Capacitor:{isNativePlatform:()=>true,nativePromise:async(_,method,args)=>calls.push([method,args])}};
-  globalThis.localStorage={getItem:key=>key.includes('sound')?'false':'true'};
-  triggerHaptic('selection');
-  await new Promise(resolve=>setImmediate(resolve));
-  triggerHaptic('success');
-  globalThis.localStorage.getItem=()=> 'false';
-  triggerHaptic('warning');
-  assert.deepEqual(calls.map(c=>c[0]),['selectionStart','selectionChanged','selectionEnd','notification']);
-  assert.equal(calls[3][1].type,'SUCCESS');
+test('quiet navigation, one short pulse, suppression and opt-out',async()=>{
+ const calls=[];
+ globalThis.window={Capacitor:{getPlatform:()=>'android',isNativePlatform:()=>true,nativePromise:async(_,method,args)=>calls.push([method,args])}};
+ globalThis.localStorage={getItem:key=>key.includes('sound')?'false':'true'};
+ for(const style of ['selection','light','keyPress'])triggerHaptic(style);
+ assert.deepEqual(calls,[]);
+ for(const style of ['success','medium','heavy','warning','error'])triggerHaptic(style);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(calls,[['vibrate',{duration:5}]]);
+ await new Promise(resolve=>setTimeout(resolve,470));
+ globalThis.localStorage.getItem=()=> 'false';
+ triggerHaptic('warning');
+ assert.equal(calls.length,1);
+ globalThis.localStorage.getItem=()=> 'true';
+ globalThis.window.Capacitor.getPlatform=()=> 'ios';
+ triggerHaptic('success');
+ assert.deepEqual(calls[1],['impact',{style:'LIGHT'}]);
+});
+
+import {linkedVisit, amountIssue} from '../src/domain/quickReview.ts';
+test('no silent clipping and no ambiguous visit completion',()=>{
+ const a={patientId:'p',doctorName:'d',dateKey:'today',status:'arrived'};
+ const match=rows=>linkedVisit(rows,'p','d','today');
+ assert.equal(match([a]),a);
+ assert.equal(match([a,a]),undefined);
+ for(const patch of [{patientId:''},{patientId:'q'},{doctorName:'other'},{dateKey:'yesterday'},{status:'scheduled'}])assert.equal(match([{...a,...patch}]),undefined);
+ for(const paid of [101,-1,1.2,NaN,Infinity])assert.ok(amountIssue(100,paid));
+ for(const paid of [0,50,100])assert.equal(amountIssue(100,paid),'');
 });

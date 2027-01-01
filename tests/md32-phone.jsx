@@ -52,8 +52,8 @@ function Trial({Shell}) {
           <button disabled={!ready||busy} onClick={()=>setOpen(false)} style={{padding:'10px 16px',background:'white',color:'#07395a',borderRadius:14,fontWeight:850}}>ورود به برنامه</button>
         </div>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-evenly',borderBlock:'1px solid #ffffff35',padding:'8px 0'}}>
-          <button style={{minHeight:40}} aria-pressed={touch} onClick={()=>{setHapticsEnabled(!touch);setTouch(!touch);if(!touch) triggerHaptic('selection')}}>لرزش لمس {touch?'روشن':'خاموش'}</button>
-          <button disabled={!touch} style={{minHeight:40,opacity:touch?1:.5}} onClick={()=>triggerHaptic('success')}>آزمایش هپتیک</button>
+          <button style={{minHeight:40}} aria-pressed={touch} onClick={()=>{setHapticsEnabled(!touch);setTouch(!touch);if(!touch) triggerHaptic('medium')}}>لرزش لمس {touch?'روشن':'خاموش'}</button>
+          <button disabled={!touch} style={{minHeight:40,opacity:touch?1:.5}} onClick={()=>triggerHaptic('success')}>لمس آزمایشی</button>
         </div>
         <button data-testid="trial-camera" disabled={!ready||busy} onClick={()=>setScanner(true)} style={{padding:10,color:"#bcf7db"}}>آزمایش دوربین و بارکد</button>
       </>}

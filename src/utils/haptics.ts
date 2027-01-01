@@ -12,35 +12,17 @@ const HAPTIC_PREF_KEY = 'minadental_haptics_enabled_v1';
 const SOUND_PREF_STORAGE_NAME = 'minadental_taptic_sound_v1';
 
 let audioCtx: AudioContext | null = null;
-interface NativeHaptics {
-  impact: (o:{style:string})=>Promise<void>;
-  notification:(o:{type:string})=>Promise<void>;
-  selectionStart:()=>Promise<void>;
-  selectionChanged:()=>Promise<void>;
-  selectionEnd:()=>Promise<void>;
-}
-
-async function nativeFeedback(style:HapticStyle) {
+async function nativeFeedback() {
   if(typeof window==='undefined') return false;
-  const cap=(window as unknown as {Capacitor?:{
-    isNativePlatform?:()=>boolean; Plugins?:{Haptics?:NativeHaptics};
-    nativePromise?:(plugin:string,method:string,args:object)=>Promise<void>;
-  }}).Capacitor;
-  if (!cap?.isNativePlatform?.()) return false;
+  const cap=(window as any).Capacitor;
+  if(!cap?.isNativePlatform?.()) return false;
+  const android=cap.getPlatform?.()==='android';
+  const method=android?'vibrate':'impact';
+  const args=android?{duration:5}:{style:'LIGHT'};
   const plugin=cap.Plugins?.Haptics;
-  const call=(method:keyof NativeHaptics,args:Record<string,string>={})=>{
-    if (plugin?.[method]) return (plugin[method] as (options:object)=>Promise<void>)(args);
-    if (cap.nativePromise) return cap.nativePromise('Haptics',method,args);
-    throw Error('HAPTICS_UNAVAILABLE');
-  };
-  if(style==='selection'){
-    await call('selectionStart');
-    try { await call('selectionChanged'); } finally { await call('selectionEnd'); }
-  } else if(['success','warning','error'].includes(style)){
-    await call('notification',{type:style.toUpperCase()});
-  } else {
-    await call('impact',{style:style==='keyPress'?'LIGHT':style.toUpperCase()});
-  }
+  if(plugin?.[method]) await plugin[method](args);
+  else if(cap.nativePromise) await cap.nativePromise('Haptics',method,args);
+  else return false;
   return true;
 }
 
@@ -83,9 +65,9 @@ export function setHapticsEnabled(enabled: boolean): void {
 export function isTapticSoundEnabled(): boolean {
   try {
     const val = localStorage.getItem(SOUND_PREF_STORAGE_NAME);
-    return val === null ? true : val === 'true';
+    return val === 'true';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -136,37 +118,17 @@ function playTapticMicroPulse(style: HapticStyle): void {
   }
 }
 
-/**
- * Triggers soft iPhone hardware Taptic Engine (iOS 17.4+/27 Safari switch + Capacitor IPA Haptics),
- * Android soft vibration patterns, and ultra-subtle Taptic audio micro-thump.
- */
-export function triggerHaptic(style: HapticStyle = 'light'): void {
-  if (!isHapticsEnabled()) return;
-
-  void nativeFeedback(style).catch(()=>false).then(handled=>{
-    if (!handled && isHapticsEnabled()) browserFeedback(style);
-  });
-  playTapticMicroPulse(style);
-}
-
-function browserFeedback(style:HapticStyle) {
-  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    const patterns: Record<HapticStyle, number | number[]> = {
-      light: 8,
-      selection: 6,
-      medium: 14,
-      keyPress: [10, 14, 7],
-      heavy: 22,
-      success: [10, 26, 15],
-      warning: [16, 32, 16],
-      error: [24, 30, 24, 30, 16],
-    };
-    try {
-      navigator.vibrate(patterns[style]);
-    } catch {
-      // ignore
+// One short pulse per deliberate action. Passive movement and typing are silent.
+let lastPulse = -Infinity;
+export function triggerHaptic(style:HapticStyle='light'):void {
+  if (!isHapticsEnabled() || style==='keyPress' || style==='light' || style==='selection') return;
+  const now=performance.now();
+  if(now-lastPulse<450) return;
+  lastPulse=now;
+  playTapticMicroPulse('selection');
+  void nativeFeedback().catch(()=>false).then(handled=>{
+    if (!handled && isHapticsEnabled() && typeof navigator!=='undefined') {
+      try { navigator.vibrate?.(5); } catch {}
     }
-  }
-
-
+  });
 }

@@ -6749,6 +6749,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           />
 
           {/* Locked 5-Step Appointments Progression Overview */}
+        {activeChip!=='settings' && <>
           <WorkflowProgressionRail
             workflowId="appointments"
             compact
@@ -6847,7 +6848,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </button>
             </div>
           </div>
-
+        </>}
           {/* Compact Single-Line Utility Row (View Switch · Filter · Online Booking · Tomorrow SMS) */}
           {(activeChip === 'today' || activeChip === 'all') && (
             <div className="space-y-2">
@@ -7443,25 +7444,28 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
           {/* SHIFTS & REMINDER SETTINGS VIEW */}
           {activeChip === 'settings' && (
-            <div className="space-y-3">
+        <div className="md-shifts space-y-3">
+          <h2>تنظیمات پذیرش</h2>
               <div className="rounded-[22px] bg-white p-3.5 border border-slate-200/80 flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-black text-slate-900">یادآور نوبت</h3>
                   <p className="text-[11px] font-bold text-slate-500">چند روز قبل اطلاع دهد</p>
                 </div>
                 <input
+              aria-label="روزهای قبل از نوبت"
                   key={`apt-rem-${reminderPrefs.appointmentDaysBefore}`}
                   type="text"
                   inputMode="numeric"
                   defaultValue={toPersianDigits(reminderPrefs.appointmentDaysBefore)}
                   onBlur={(e) => {
-                    const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-                    const v = d ? Math.max(0, Math.min(15, Number(d))) : 0;
-                    e.target.value = toPersianDigits(v);
+                const d=toEnglishDigits(e.target.value).trim();
+                e.target.value=toPersianDigits(reminderPrefs.appointmentDaysBefore);
+                if(!/^\d{1,2}$/.test(d)||Number(d)>15){setErrorFeedback('تعداد روز را از ۰ تا ۱۵ وارد کنید.');return}
+                const v=Number(d);
                     if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
                       void updateClinicCatalogs({
                         reminderPrefs: { ...reminderPrefs, appointmentDaysBefore: v },
-                      });
+                  }).catch(err=>{if(err?.message!=='CANCELLED')setErrorFeedback('تغییر یادآور تأیید نشد.')});
                     }
                   }}
                   className="w-20 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black text-center tabular-nums"
@@ -7482,6 +7486,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   };
 
                   const saveDoctorShift = (updated: DoctorShiftSchedule) => {
+                if(updated.startTime>=updated.endTime){setErrorFeedback('پایان شیفت باید بعد از شروع آن باشد.');return;}
                     const others = (reminderPrefs.doctorShifts ?? []).filter(
                       (s) => s.doctorName !== doc.name
                     );
@@ -7490,13 +7495,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         ...reminderPrefs,
                         doctorShifts: [...others, updated],
                       },
-                    });
+                }).catch(err=>{if(err?.message!=='CANCELLED')setErrorFeedback('تغییر شیفت تأیید نشد.')});
                   };
 
                   return (
                     <div
-                      key={doc.id}
-                      className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2"
+                  key={doc.id} className="md-doctor"
+
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-black text-slate-900">{doc.name}</span>
@@ -7511,13 +7516,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-900 dark:text-slate-100"
                         />
                       </div>
-                      <div className="flex flex-wrap gap-1">
+                  <div className="md-days" role="group" aria-label={'روزهای کاری '+doc.name}>
                         {PERSIAN_WEEKDAYS.map((wd, idx) => {
                           const active = existingShift.weekdays.includes(idx);
                           return (
                             <button
                               key={wd}
-                              type="button"
+                        type="button" aria-pressed={active}
                               onClick={() => {
                                 const nextDays = active
                                   ? existingShift.weekdays.filter((d) => d !== idx)
@@ -7530,7 +7535,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                   : 'bg-white text-slate-600 border-slate-200'
                               }`}
                             >
-                              {wd}
+                        {active?'✓ ':''}{wd}
                             </button>
                           );
                         })}
@@ -7597,7 +7602,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             }}
                             className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black whitespace-nowrap"
                           >
-                            + مرخصی
+                      افزودن مرخصی
                           </button>
                         </div>
                         {(existingShift.blockedDates ?? []).length > 0 && (
@@ -8535,18 +8540,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         <div className="rounded-[22px] bg-white p-4 border border-slate-200/80 flex items-center justify-between">
           <span className="text-sm font-black text-slate-900">یادآور پیش‌فرض (روز قبل)</span>
           <input
+              aria-label="روزهای قبل از نوبت"
             key={`cal-rem-${reminderPrefs.appointmentDaysBefore}`}
             type="text"
             inputMode="numeric"
             defaultValue={toPersianDigits(reminderPrefs.appointmentDaysBefore)}
             onBlur={(e) => {
-              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-              const v = d ? Math.max(0, Math.min(15, Number(d))) : 0;
-              e.target.value = toPersianDigits(v);
+                const d=toEnglishDigits(e.target.value).trim();
+                e.target.value=toPersianDigits(reminderPrefs.appointmentDaysBefore);
+                if(!/^\d{1,2}$/.test(d)||Number(d)>15){setErrorFeedback('تعداد روز را از ۰ تا ۱۵ وارد کنید.');return}
+                const v=Number(d);
               if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
                 void updateClinicCatalogs({
                   reminderPrefs: { ...reminderPrefs, appointmentDaysBefore: v },
-                });
+                  }).catch(err=>{if(err?.message!=='CANCELLED')setErrorFeedback('تغییر یادآور تأیید نشد.')});
               }
             }}
             className="w-20 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black text-center tabular-nums"
