@@ -685,7 +685,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                 className={`relative grid ${dockGridClass} items-center gap-1 touch-none`}
               >
                 {/* 3D Raised Jewel Water-Droplet Active Keycap Pill */}
-                {dropletWidthPx > 0 && (
+                {dragState.active && dropletWidthPx > 0 && (
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute top-0 bottom-0.5 rounded-[20px] z-0"
@@ -731,7 +731,9 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                               color: '#FFFFFF',
                               transform: dragState.active
                                 ? 'translate3d(0, -1.5px, 0) scale(1.04)'
-                                : 'translate3d(0, -1px, 0)',
+                                : 'none',
+                              background: dragState.active ? undefined : 'linear-gradient(180deg, #087d88, #0e4564)',
+                              boxShadow: dragState.active ? undefined : '0 3px 9px #0e456433, inset 0 1px #ffffff57',
                             }
                           : undefined
                       }

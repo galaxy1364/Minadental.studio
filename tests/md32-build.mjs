@@ -74,6 +74,27 @@ try{
       const selected=page.locator('.md-bottom-dock [aria-current=page]:visible').first();
       await selected.waitFor({timeout:4000});
       assert.equal(await selected.locator('span').last().evaluate(t=>getComputedStyle(t).color),'rgb(255, 255, 255)');
+      // Measure rendered pixels, since computed white text may be behind an overlay.
+      const bounds=await selected.boundingBox();
+      const png=await page.screenshot({clip:bounds});
+      const ink=await page.evaluate(async data=>{
+        const img=new Image();
+        img.src='data:image/png;base64,'+data;
+        await img.decode();
+        const c=document.createElement('canvas');
+        c.width=img.width;c.height=img.height;
+        const ctx=c.getContext('2d');
+        ctx.drawImage(img,0,0);
+        const bands=[0,0];
+        const rgba=ctx.getImageData(0,0,c.width,c.height).data;
+        for(let y=4;y<c.height-3;y++)for(let x=10;x<c.width-10;x++){
+          const i=4*(y*c.width+x);
+          if(rgba[i]>205&&rgba[i+1]>210&&rgba[i+2]>210)bands[y<c.height*.57?0:1]++;
+        }
+        return bands;
+      },png.toString('base64'));
+      console.log('MD35 active icon and label pixels',ink);
+      assert.ok(ink[0]>25&&ink[1]>8);
       await page.evaluate(v=>document.documentElement.classList.toggle('dark',v),wasDark);
       await page.locator('.md-directory [data-module=settings]').evaluate(t=>t.scrollIntoView({block:'center',behavior:'instant'}));
       await page.waitForTimeout(500);
