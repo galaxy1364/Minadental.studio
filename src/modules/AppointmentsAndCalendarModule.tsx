@@ -6600,7 +6600,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   // ============================================================================
   if (mode === 'appointments') {
     return (
-      <div className="relative min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
+      <div className="md-appointments relative min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
         <div className="max-w-6xl mx-auto space-y-2">
           {/* 1. CLEAN COMPACT HEADER */}
           <div className="px-1 pt-0.5 flex items-center justify-between gap-2">
@@ -6609,7 +6609,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 نوبت‌ها
               </h1>
               <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-tight">
-                برنامه امروز و نوبت‌های پیش رو
+                {activeChip==='settings'?'شیفت، مرخصی و یادآور':'برنامه امروز و نوبت‌های پیش رو'}
               </p>
             </div>
 

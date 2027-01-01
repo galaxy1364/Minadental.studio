@@ -129,12 +129,22 @@ try{
         await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click({timeout:10000});
         await page.waitForTimeout(1800);
         if(mod==='appointments'){
-          await page.locator('.md-module-head [role=tab]').filter({hasText:'تنظیمات'}).first().click({timeout:9000});
+          await page.getByRole('tab',{name:/تنظیمات/}).first().click({timeout:9000});
           await page.locator('.md-shifts').waitFor({timeout:6000});
           await page.waitForTimeout(600);
           assert.equal(await page.getByLabel('روزهای بعد',{exact:true}).count(),0);
           assert.equal(await page.locator('.md-days').first().locator('[aria-pressed]').count(),7);
           await page.screenshot({path:'md36-shifts.png'});
+          const day=page.locator('.md-days button').first();
+          const old=await day.getAttribute('aria-pressed');
+          await day.click({timeout:5000});
+          await page.locator('.md-confirm .md-before').first().waitFor({timeout:6500});
+          await page.waitForTimeout(450);
+          assert.ok((await page.locator('.md-confirm').innerText()).includes('شیفت'));
+          await page.screenshot({path:'md36-review.png'});
+          await page.getByRole('button',{name:'انصراف',exact:true}).click({timeout:5000});
+          await page.locator('.md-confirm').waitFor({state:'hidden',timeout:5000});
+          assert.equal(await day.getAttribute('aria-pressed'),old);
         }else if(mod==='finance'){
           await page.locator('.md-money').waitFor({timeout:8000});
           await page.screenshot({path:'md36-finance.png'});

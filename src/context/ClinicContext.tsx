@@ -745,7 +745,7 @@ export const ClinicProvider: React.FC<{
   const [isDeleteUnlocked, setIsDeleteUnlocked] = useState(false);
   const [securityAlertMessage, setSecurityAlertMessage] = useState<string | null>(null);
   const [archivedPatients, setArchivedPatients] = useState<Patient[]>([]);
-  const lastConfirmedTsRef = useRef<number>(0);
+  const previewActive=useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
   const secAlertTimerRef = useRef<number | null>(null);
   const createBackupRef = useRef<((label?: string) => Promise<ClinicBackup>) | null>(null);
@@ -1028,10 +1028,9 @@ export const ClinicProvider: React.FC<{
       isPatientDelete?: boolean;
       deferNotice?: boolean;
     }): Promise<boolean> => {
-      // Deletions can NEVER bypass confirmation; only chained create/update sub-actions within 850ms may proceed
-      if (opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
-        return Promise.resolve(true);
-      }
+      // An unrelated action never inherits a previous confirmation.
+      if (previewActive.current) return Promise.reject(new Error('CANCELLED'));
+      previewActive.current=true;
       return new Promise<boolean>((resolve, reject) => {
         setPendingPreview({
           id: genId('prv'),
@@ -1048,7 +1047,7 @@ export const ClinicProvider: React.FC<{
           onVerifyDeletePassword: unlockDeleteWithPassword,
           onSetupDeletePassword: async (pw) => setAdminDeletePassword(pw),
           onConfirmFinal: () => {
-            lastConfirmedTsRef.current = Date.now();
+            previewActive.current=false;
             setPendingPreview(null);
             if (!opts.deferNotice) {
               showCommittedNotice(opts.actionTitle, opts.summaryText, opts.kind);
@@ -1056,6 +1055,7 @@ export const ClinicProvider: React.FC<{
             resolve(true);
           },
           onCancel: () => {
+            previewActive.current=false;
             setPendingPreview(null);
             reject(new Error('CANCELLED'));
           },
@@ -9120,7 +9120,7 @@ export const ClinicProvider: React.FC<{
       {children}
       {(pendingPreview || committedNotice || securityAlertMessage) && (
         <React.Suspense fallback={null}>
-          <TwoStepConfirmModal
+          <TwoStepConfirmModal key={pendingPreview?.id || 'notice'}
             pending={pendingPreview}
             committedNotice={committedNotice}
             onDismissNotice={() => setCommittedNotice(null)}

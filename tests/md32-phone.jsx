@@ -44,7 +44,7 @@ function Trial({Shell}) {
       onClose={()=>setScanner(false)} onDetected={()=>setMessage('بارکد خوانده شد. انبار تغییری نکرد.')} />}
     <div role="dialog" aria-label="نسخه تمرینی" aria-modal={open&&!scanner} className="md-trial-panel" dir="rtl" style={{maxHeight:"86dvh",overflowY:"auto",display:open&&!scanner?'block':'none',position:'fixed',zIndex:2147483647,top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:open?'min(92vw,360px)':'auto',background:'linear-gradient(130deg,#0f2445,#164572 58%,#076a70)',color:'#fff',padding:open?16:'3px 10px',borderRadius:26,fontSize:14,textAlign:'center',boxShadow:'0 5px 20px #0003'}}>
       {!open?null:<>
-        <b>مینادنتال  •  نسخهٔ تمرینی ۳۵</b>
+        <b>مینادنتال  •  نسخهٔ تمرینی ۳۶</b>
         <p style={{margin:'10px 0'}}>فقط اطلاعات ساختگی وارد کنید. این نسخه به مطب وصل نیست. پرداخت و برداشت انبار تأیید نمی‌شود.</p>
         <p role="status" data-testid="trial-status">{message || (ready ? found?'پروندهٔ تمرینی موجود است':'برای شروع، یک بیمار تمرینی بسازید.':'در حال خواندن حافظهٔ گوشی…')}</p>
         <div style={{display:'flex',justifyContent:'center',flexWrap:"wrap",gap:12,marginBottom:12,marginTop:10}}>
@@ -52,8 +52,8 @@ function Trial({Shell}) {
           <button disabled={!ready||busy} onClick={()=>setOpen(false)} style={{padding:'10px 16px',background:'white',color:'#07395a',borderRadius:14,fontWeight:850}}>ورود به برنامه</button>
         </div>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-evenly',borderBlock:'1px solid #ffffff35',padding:'8px 0'}}>
-          <button style={{minHeight:40}} aria-pressed={touch} onClick={()=>{setHapticsEnabled(!touch);setTouch(!touch);if(!touch) triggerHaptic('medium')}}>لرزش لمس {touch?'روشن':'خاموش'}</button>
-          <button disabled={!touch} style={{minHeight:40,opacity:touch?1:.5}} onClick={()=>triggerHaptic('success')}>لمس آزمایشی</button>
+          <button style={{minHeight:44}} aria-pressed={touch} onClick={()=>{setHapticsEnabled(!touch);setTouch(!touch);if(!touch) triggerHaptic('medium')}}>لرزش لمس {touch?'روشن':'خاموش'}</button>
+          <button disabled={!touch} style={{minHeight:44,opacity:touch?1:.5}} onClick={()=>triggerHaptic('success')}>لمس آزمایشی</button>
         </div>
         <button data-testid="trial-camera" disabled={!ready||busy} onClick={()=>setScanner(true)} style={{padding:10,color:"#bcf7db"}}>آزمایش دوربین و بارکد</button>
       </>}

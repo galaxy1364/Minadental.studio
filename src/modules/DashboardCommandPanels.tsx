@@ -1786,11 +1786,11 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           stackLevel={2}
                           searchable
                           searchPlaceholder="نام یا شماره پرونده..."
-                          placeholder="— انتخاب بیمار * —"
+                          placeholder="— انتخاب بیمار —"
                           value={effectiveTrtPatientId}
                           onChange={changePatient}
                           options={buildSmartPatientOptions(patients.slice(0, 150), {
-                            emptyLabel: '— انتخاب بیمار * —',
+                            emptyLabel: '— انتخاب بیمار —',
                           })}
                           className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100"
                         />
@@ -1799,12 +1799,12 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                         <RadioSelectField
                           title="انتخاب پزشک"
                           stackLevel={2}
-                          placeholder="— انتخاب پزشک * —"
+                          placeholder="— انتخاب پزشک —"
                           value={isDoctorLockedAccount ? defaultDoctorIdForStaff : trtDoctorId}
                           disabled={isDoctorLockedAccount}
                           onChange={setTrtDoctorId}
                           options={[
-                            { value: '', label: '— انتخاب پزشک * —' },
+                            { value: '', label: '— انتخاب پزشک —' },
                             ...doctorStaffList.map((doc) => ({ value: doc.id, label: doc.name })),
                           ]}
                           className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 px-3 py-2.5 text-xs font-black text-slate-900 dark:text-slate-100 disabled:bg-slate-100"
@@ -1817,7 +1817,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                           stackLevel={2}
                           searchable
                           searchPlaceholder="جستجوی خدمت..."
-                          placeholder="— انتخاب خدمت درمانی * —"
+                          placeholder="— انتخاب خدمت درمانی —"
                           value={effectiveTrtServiceId}
                           onChange={(sid) => {
                             if(sid!==trtServiceId)setTrtPaid(0); setTrtServiceId(sid);
@@ -1825,7 +1825,7 @@ export const DashboardCommandPanels: React.FC<DashboardCommandPanelsProps> = ({
                             setTrtPrice(found ? found.price : 0);
                           }}
                           options={[
-                            { value: '', label: '— انتخاب خدمت درمانی * —' },
+                            { value: '', label: '— انتخاب خدمت درمانی —' },
                             ...services.map((srv) => ({
                               value: srv.id,
                               label: srv.title,

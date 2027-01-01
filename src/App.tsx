@@ -453,7 +453,7 @@ const MinaDentalShell: React.FC = () => {
         <div
           ref={mainScrollRef} inert={isFullScreenModuleOpen || undefined}
           aria-hidden={isFullScreenModuleOpen || undefined}
-          className={`h-full overflow-y-auto overscroll-contain ${
+          className={`md-menu-scroll h-full overflow-y-auto overscroll-contain ${
             isFullScreenModuleOpen ? 'pointer-events-none select-none' : ''
           }`}
         >
@@ -471,7 +471,7 @@ const MinaDentalShell: React.FC = () => {
         {isFullScreenModuleOpen && (
           <div
             key={getModuleGroupKey(activeModule)}
-            className="fixed inset-0 z-[45] overflow-y-auto overscroll-contain minadental-canvas lg:pr-[244px]"
+            className="md-work-scroll fixed inset-0 z-[45] overflow-y-auto overscroll-contain minadental-canvas lg:pr-[244px]"
           >
             {!canAccessModule(activeModule) ? (
               <div

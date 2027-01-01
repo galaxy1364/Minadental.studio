@@ -1352,3 +1352,30 @@ html.dark{--md-ink:#edf6ff;--md-muted:#c2d4e9;--md-line:#385272;--md-paper:#1326
 [data-md-treatment] button[type=submit]:disabled{background:var(--md-line);color:var(--md-ink);opacity:1}
 @media(max-width:359px){.md-directory,.md-days{grid-template-columns:repeat(2,minmax(0,1fr))}.md-actions{grid-template-columns:1fr}.md-directory [data-module=settings] .md-service-caption{display:none}}
 @media(prefers-reduced-motion:reduce){.md-actions,.md-shifts,[data-md-treatment],.md-service-tile{animation:none!important;transition:none!important}}
+
+.md-confirm{z-index:2147483600;outline:none;padding-top:max(12px,env(safe-area-inset-top))}
+.md-confirm-panel{max-height:100%;overflow:auto;overscroll-behavior:contain;padding-bottom:max(14px,env(safe-area-inset-bottom));color:var(--md-ink);scroll-padding-block:16px}
+.md-confirm-panel button{min-height:44px;font-size:max(13px,.9rem)}
+.md-confirm-panel .truncate{white-space:normal;overflow-wrap:anywhere}
+.md-compare{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 14px;line-height:1.8;font-size:max(.93rem,13px);overflow-wrap:anywhere}
+.md-compare>span{max-width:100%;color:var(--md-muted)}
+.md-diff{min-width:0;max-width:100%;display:grid;gap:3px;text-align:start;white-space:normal}
+.md-before{color:var(--md-muted)}
+.md-diff>b{color:var(--md-brand)}
+body:has(.md-confirm) .md-bottom-dock{visibility:hidden}
+
+@media(max-width:1023px){
+ body:has(.md-bottom-dock) .md-menu-scroll{height:calc(100% - 63px - max(10px,env(safe-area-inset-bottom)))}
+ body:has(.md-bottom-dock) .md-work-scroll{bottom:calc(63px + max(10px,env(safe-area-inset-bottom)))}
+}
+@media(min-width:360px) and (max-width:699px){
+.md-directory{row-gap:5px}
+.md-directory .md-section-name{margin-top:3px}
+.md-directory .md-service-tile{padding-block:8px 6px}
+.md-directory .md-service-tile[data-module=settings]{padding-block:6px}
+}
+.md-appointments>div>div:first-child{flex-wrap:wrap}
+.md-appointments>div>div:first-child button{min-height:44px}
+.md-shifts .md-doctor>div:first-child{border-bottom:1px solid var(--md-line);padding-bottom:10px}
+.md-actions>div>div:first-child{font-size:14px}
+.md-actions>div :is(p,span){line-height:1.65}

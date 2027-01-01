@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
-  ArrowLeft,
   CheckCircle2,
   Edit3,
   KeyRound,
@@ -73,7 +72,8 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
   const [passBusy, setPassBusy] = useState(false);
   const [localVerified, setLocalVerified] = useState(false);
   const [confirmDispatched, setConfirmDispatched] = useState(false);
-
+  const dialog=React.useRef<HTMLDivElement>(null);
+  const sent=React.useRef(false);
   useEffect(() => {
     setStepOneUnlocked(false);
     setUnlockPass('');
@@ -87,14 +87,24 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
 
   useEffect(() => {
     if (!pending) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        pending.onCancel();
+    const previous=document.activeElement as HTMLElement|null;
+    const node=dialog.current;
+    node?.focus({preventScroll:true});
+    const onKeyDown=(e:KeyboardEvent)=>{
+      if(e.key==='Escape'){
+        e.preventDefault();e.stopImmediatePropagation();
+        if(!sent.current)pending.onCancel();
+      }
+      if(e.key!=='Tab'||!node)return;
+      const els=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),[tabindex="0"]')).filter(t=>t.getClientRects().length);
+      const first=els[0],last=els.at(-1);
+      if(!first||!last)return;
+      if(!els.includes(document.activeElement as HTMLElement)||document.activeElement===(e.shiftKey?first:last)){
+        e.preventDefault();(e.shiftKey?last:first).focus();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown',onKeyDown,true);
+    return ()=>{window.removeEventListener('keydown',onKeyDown,true);if(previous?.isConnected)previous.focus({preventScroll:true})};
   }, [pending]);
 
   const isDeletePending = pending?.kind === 'delete';
@@ -112,14 +122,14 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
       badgeLabel: 'پیش‌نمایش ثبت جدید',
       icon: <PlusCircle className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
       step2Btn: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20',
-      step2Text: 'مرحله ۲: تأیید نهایی و ثبت قطعی اطلاعات',
+      step2Text: 'تأیید و ثبت',
     },
     update: {
       badgeBg: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800/70 text-sky-800 dark:text-sky-200',
       badgeLabel: 'پیش‌نمایش ویرایش و تغییر',
       icon: <Edit3 className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
       step2Btn: 'bg-violet-600 hover:bg-violet-700 text-white shadow-violet-600/20',
-      step2Text: 'مرحله ۲: تأیید نهایی و اعمال قطعی تغییر',
+      step2Text: 'تأیید و ذخیره تغییرات',
     },
     delete: {
       badgeBg: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200',
@@ -272,7 +282,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
       <AnimatePresence>
         {pending && (
           <div
-            className="fixed inset-0 z-[65] flex items-end sm:items-center justify-center p-2.5 sm:p-4"
+            ref={dialog} tabIndex={-1} className="md-confirm fixed inset-0 flex items-end sm:items-center justify-center"
             role="dialog"
             aria-modal="true"
             aria-label={pending.actionTitle}
@@ -293,7 +303,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 24, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-              className="relative z-10 w-full max-w-md rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-[0_20px_50px_rgba(15,23,42,0.25)] overflow-hidden"
+              className="md-confirm-panel relative z-10 w-full max-w-md rounded-t-[26px] sm:rounded-[26px] bg-white dark:bg-slate-900 shadow-xl"
             >
               {/* Modal Top Bar */}
               <div className="px-4 pt-3.5 pb-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-800/60">
@@ -345,12 +355,12 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
               )}
 
               {/* Neat Structured Preview Table */}
-              <div className="px-4 py-2 max-h-[38vh] overflow-y-auto space-y-1.5">
+                <div className="px-4 py-2">
                 <div className="rounded-2xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 divide-y divide-slate-200/60 dark:divide-slate-700/70 overflow-hidden">
                   {pending.fields.map((field, idx) => (
                     <div
                       key={`${field.label}-${idx}`}
-                      className={`px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                      className={`md-compare px-3 py-2 text-xs ${
                         field.isChanged ? 'bg-amber-50/70 dark:bg-amber-950/35' : ''
                       }`}
                     >
@@ -363,17 +373,17 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                         )}
                       </span>
 
-                      <div className="flex items-center gap-1.5 min-w-0 justify-end text-left">
+                      <div className="md-diff">
                         {field.isChanged && field.beforeValue !== undefined && (
                           <>
-                            <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500 line-through truncate max-w-[110px]">
+                          <span className="md-before">مقدار قبلی　
                               {field.isToothPalmer ? (
                                 <PalmerBadge code={field.beforeValue} size="sm" />
                               ) : (
                                 field.beforeValue
                               )}
                             </span>
-                            <ArrowLeft className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <b>مقدار جدید</b>
                           </>
                         )}
 
@@ -381,7 +391,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                           <PalmerBadge code={field.afterValue} size="sm" />
                         ) : (
                           <span
-                            className={`font-black truncate max-w-[180px] ${
+                            className={`font-black ${
                               field.isChanged
                                 ? 'text-amber-950 dark:text-amber-100 bg-amber-100/80 dark:bg-amber-900/60 px-1.5 py-0.5 rounded-lg'
                                 : 'text-slate-800 dark:text-slate-100'
@@ -451,7 +461,7 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                           className="col-span-8 min-h-[44px] py-2.5 px-3 rounded-2xl bg-slate-900 dark:bg-indigo-600 hover:bg-slate-800 dark:hover:bg-indigo-700 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm transition active:scale-98"
                         >
                           <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
-                          <span>مرحله ۱: پیش‌نمایش صحیح است (ادامه)</span>
+                    <span>بررسی کردم، ادامه</span>
                         </button>
 
                         <button
@@ -559,9 +569,10 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                             type="button"
                             disabled={!deleteGateSatisfied || confirmDispatched}
                             onClick={() => {
-                              if (confirmDispatched) return;
+                          if (confirmDispatched || sent.current) return;
+                          sent.current=true;
                               setConfirmDispatched(true);
-                              triggerHaptic('success');
+                          triggerHaptic('medium');
                               pending.onConfirmFinal();
                             }}
                             className={`col-span-8 min-h-[44px] py-2.5 px-3 rounded-2xl text-xs font-black flex items-center justify-center gap-1.5 shadow-md transition active:scale-98 disabled:opacity-40 disabled:cursor-not-allowed ${
