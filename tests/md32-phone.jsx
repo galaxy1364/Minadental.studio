@@ -42,9 +42,9 @@ function Trial({Shell}) {
     {ready && <Shell/>}
     {scanner && <LiveBarcodeScannerModal open title="آزمایش اسکن بارکد" subtitle="فقط خواندن بارکد • بدون تغییر موجودی"
       onClose={()=>setScanner(false)} onDetected={()=>setMessage('بارکد خوانده شد. انبار تغییری نکرد.')} />}
-    <div className="md-trial-panel" dir="rtl" style={{maxHeight:"86dvh",overflowY:"auto",display:open&&!scanner?'block':'none',position:'fixed',zIndex:2147483647,top:'calc(env(safe-area-inset-top, 0px) + 5px)',left:'50%',transform:'translateX(-50%)',width:open?'min(92vw,360px)':'auto',background:'linear-gradient(130deg,#142445,#144d64 66%,#126b69)',color:'#fff',padding:open?16:'3px 10px',borderRadius:26,fontSize:14,textAlign:'center',boxShadow:'0 5px 20px #0003'}}>
+    <div className="md-trial-panel" dir="rtl" style={{maxHeight:"86dvh",overflowY:"auto",display:open&&!scanner?'block':'none',position:'fixed',zIndex:2147483647,top:'50%',left:'50%',transform:'translate(-50%,-50%)',width:open?'min(92vw,360px)':'auto',background:'linear-gradient(130deg,#0f2445,#164572 58%,#076a70)',color:'#fff',padding:open?16:'3px 10px',borderRadius:26,fontSize:14,textAlign:'center',boxShadow:'0 5px 20px #0003'}}>
       {!open?null:<>
-        <b>مینادنتال  •  نسخهٔ تمرینی ۳۴</b>
+        <b>مینادنتال  •  نسخهٔ تمرینی ۳۵</b>
         <p style={{margin:'10px 0'}}>فقط اطلاعات ساختگی وارد کنید. این نسخه به مطب وصل نیست. پرداخت و برداشت انبار تأیید نمی‌شود.</p>
         <p role="status" data-testid="trial-status">{message || (ready ? found?'پروندهٔ تمرینی موجود است':'برای شروع، یک بیمار تمرینی بسازید.':'در حال خواندن حافظهٔ گوشی…')}</p>
         <div style={{display:'flex',justifyContent:'center',flexWrap:"wrap",gap:12,marginBottom:12,marginTop:10}}>
