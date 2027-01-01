@@ -459,7 +459,8 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     >
       {/* ==================== UNIFIED iOS 27 PASTEL GLASS LIVE HUB (MATCHES ALL MODULE HEADERS) ==================== */}
       {mode === 'dashboard' && (
-        <section className="glass-surface rounded-[22px] p-2.5 sm:p-3 space-y-2">
+          <section className="md-hub-live glass-surface rounded-[22px] p-2.5 sm:p-3 space-y-2">
+            <h2 className="md-section-name">وضعیت یونیت‌ها</h2>
           {/* Top Row: Two Soft Pastel iOS 27 Live Unit Pills (یونیت آبی & یونیت زرد) + Caller ID */}
           <div className="flex items-center justify-between gap-1.5">
             <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-0">
@@ -546,6 +547,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
           </div>
 
           {/* Unified iOS 27 Liquid Glass Horizontal Chip Bar */}
+            <h2 className="md-section-name">کارهای امروز</h2>
           <IOS27ChipBar
             items={hubChips}
             activeId={activeChip}
@@ -580,7 +582,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
 
           {/* ==================== CHIP 1: ENLARGED 4 COMMAND CARDS (TAP TO OPEN FULL-SCREEN) ==================== */}
           {activeChip === 'pulse' && (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 animate-ios27-view">
+              <div className="md-actions grid grid-cols-2 lg:grid-cols-4 gap-2.5 animate-ios27-view">
               {/* 1. Today's Appointments & Queue Live Card */}
               <div
                 role="button"
@@ -944,7 +946,17 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               </button>}
             </header>
             {!matches.length && <div role="status" className="md-no-match">بخشی پیدا نشد. نام کوتاه‌تری بنویسید.</div>}
-            {matches.map(({ id, badge }, idx) => {
+            {[
+              ['پذیرش و برنامه‌ریزی',['appointments','patients','calendar']],
+              ['درمان و لابراتوار',['treatments','implant','lab']],
+              ['امور مطب',['finance','inventory','reminders']],
+              ['ارتباط و دستیار',['messages','marketing','ai']],
+              ['مدیریت',['settings']]
+            ].map(([title,items])=>{
+              const group=(items as string[]).flatMap(key=>matches.filter(t=>t.id===key));
+              if(!group.length)return null;
+              return <React.Fragment key={String(title)}><h3 className="md-section-name">{String(title)}</h3>
+              {group.map(({id,badge},idx)=>{
                 const theme = MODULE_THEMES[id];
                 return (
                   <CurvedModuleTile
@@ -956,7 +968,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     icon={<ClinicModuleIcon moduleId={id} className="w-6.5 h-6.5" strokeWidth={1.75} />}
                   />
                 );
-              })}
+              })}</React.Fragment>})}
             </div>
         ) : (
           <div className="space-y-2" data-no-swipe="true">
@@ -964,7 +976,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] font-black text-slate-700 dark:text-slate-200">
-                  {tilePage === 0 ? 'بخش‌های اصلی' : 'بخش‌های تکمیلی'}
+                    {tilePage === 0 ? 'دسترسی سریع' : 'سایر بخش‌ها'}
                 </span>
                 <div className="flex items-center gap-1">
                   <button

@@ -440,7 +440,7 @@ interface ClinicContextValue {
   deleteAppointment: (id: string) => Promise<void>;
   upsertTreatment: (
     t: Omit<Treatment, 'id'> & { id?: string },
-    options?: { skipConfirmation?: boolean }
+    options?: { skipConfirmation?: boolean; visitTime?:string }
   ) => Promise<Treatment>;
   deleteTreatment: (id: string) => Promise<void>;
   upsertLabOrder: (
@@ -745,7 +745,7 @@ export const ClinicProvider: React.FC<{
   const [isDeleteUnlocked, setIsDeleteUnlocked] = useState(false);
   const [securityAlertMessage, setSecurityAlertMessage] = useState<string | null>(null);
   const [archivedPatients, setArchivedPatients] = useState<Patient[]>([]);
-  const lastConfirmedTsRef = useRef<number>(0);
+  const previewActive=useRef(false);
   const noticeTimerRef = useRef<number | null>(null);
   const secAlertTimerRef = useRef<number | null>(null);
   const createBackupRef = useRef<((label?: string) => Promise<ClinicBackup>) | null>(null);
@@ -1028,10 +1028,9 @@ export const ClinicProvider: React.FC<{
       isPatientDelete?: boolean;
       deferNotice?: boolean;
     }): Promise<boolean> => {
-      // Deletions can NEVER bypass confirmation; only chained create/update sub-actions within 850ms may proceed
-      if (opts.kind !== 'delete' && Date.now() - lastConfirmedTsRef.current < 850) {
-        return Promise.resolve(true);
-      }
+      // An unrelated action never inherits a previous confirmation.
+      if (previewActive.current) return Promise.reject(new Error('CANCELLED'));
+      previewActive.current=true;
       return new Promise<boolean>((resolve, reject) => {
         setPendingPreview({
           id: genId('prv'),
@@ -1048,7 +1047,7 @@ export const ClinicProvider: React.FC<{
           onVerifyDeletePassword: unlockDeleteWithPassword,
           onSetupDeletePassword: async (pw) => setAdminDeletePassword(pw),
           onConfirmFinal: () => {
-            lastConfirmedTsRef.current = Date.now();
+            previewActive.current=false;
             setPendingPreview(null);
             if (!opts.deferNotice) {
               showCommittedNotice(opts.actionTitle, opts.summaryText, opts.kind);
@@ -1056,6 +1055,7 @@ export const ClinicProvider: React.FC<{
             resolve(true);
           },
           onCancel: () => {
+            previewActive.current=false;
             setPendingPreview(null);
             reject(new Error('CANCELLED'));
           },
@@ -3911,7 +3911,7 @@ export const ClinicProvider: React.FC<{
   const upsertTreatment = useCallback(
     async (
       input: Omit<Treatment, 'id'> & { id?: string },
-      options?: { skipConfirmation?: boolean }
+      options?: { skipConfirmation?: boolean; visitTime?:string }
     ) => {
       const isNew = !input.id;
       if (!isNew && !assertCanEditExisting('ویرایش درمان و پرونده پالمر')) {
@@ -4006,6 +4006,9 @@ export const ClinicProvider: React.FC<{
               afterValue: formatToman(effectiveRecord.paidAmount),
               isChanged: Boolean(prevItem && prevItem.paidAmount !== effectiveRecord.paidAmount),
             },
+            {label:'تاریخ درمان',afterValue:formatJalaliDisplay(effectiveRecord.dateKey)},
+            {label:'مانده این درمان',afterValue:formatToman(effectiveRecord.finalPrice-effectiveRecord.paidAmount)},
+            ...(options?.visitTime?[{label:'تکمیل نوبت امروز',afterValue:'ساعت '+toPersianDigits(options.visitTime)}]:[]),
             {
               label: 'مرحله درمان',
               beforeValue: prevItem ? trtStatusLabels[prevItem.status] : undefined,
@@ -5199,7 +5202,16 @@ export const ClinicProvider: React.FC<{
         });
       }
       if (patch.reminderPrefs !== undefined) {
-        fields.push({
+        const shiftsBefore=reminderPrefs.doctorShifts??[];
+        const shiftsAfter=nextPrefs.doctorShifts??[];
+        const describe=(s:typeof shiftsAfter[number]|undefined)=>s?
+          [s.preferredUnit,s.weekdays.map(i=>['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'][i]).join('، ')||'بدون روز کاری',
+           toPersianDigits(s.startTime+' تا '+s.endTime),'مرخصی '+((s.blockedDates??[]).map(d=>formatJalaliDisplay(d)).join('، ')||'ندارد')].join(' · '):'برنامه پیش‌فرض';
+        for(const name of new Set([...shiftsBefore,...shiftsAfter].map(s=>s.doctorName))){
+          const beforeValue=describe(shiftsBefore.find(s=>s.doctorName===name)),afterValue=describe(shiftsAfter.find(s=>s.doctorName===name));
+          if(beforeValue!==afterValue)fields.push({label:'شیفت '+name,beforeValue,afterValue,isChanged:true});
+        }
+        if(!fields.some(f=>f.label.startsWith('شیفت ')) || reminderPrefs.appointmentDaysBefore!==nextPrefs.appointmentDaysBefore)fields.push({
           label: 'تنظیمات روزهای یادآوری و امنیت',
           beforeValue: `نوبت: ${toPersianDigits(reminderPrefs.appointmentDaysBefore)} روز · چک: ${toPersianDigits(reminderPrefs.checkDaysBefore)} روز · لابراتوار: ${toPersianDigits(reminderPrefs.labDaysBefore)} روز`,
           afterValue: `نوبت: ${toPersianDigits(patch.reminderPrefs.appointmentDaysBefore)} روز · چک: ${toPersianDigits(patch.reminderPrefs.checkDaysBefore)} روز · لابراتوار: ${toPersianDigits(patch.reminderPrefs.labDaysBefore)} روز`,
@@ -5209,8 +5221,8 @@ export const ClinicProvider: React.FC<{
 
       const catTitle = isCatalogDeletion
         ? 'حذف آیتم از کاتالوگ خدمات یا لابراتوارها'
-        : 'تغییر در تعرفه‌ها، لابراتوارها یا تنظیمات یادآوری';
-      const catSummary = `اعمال تغییر سراسری در کاتالوگ ${nextName}`;
+        : fields.some(f=>f.label.startsWith('شیفت '))?'بازبینی تغییر شیفت پزشک':'تغییر تعرفه، لابراتوار یا یادآوری';
+      const catSummary = fields.some(f=>f.label.startsWith('شیفت '))?'روزها، ساعت، یونیت و مرخصی را بررسی کنید.':`تغییر تنظیمات ${nextName}`;
 
       await requestTwoStepConfirmation({
         kind: isCatalogDeletion ? 'delete' : 'update',
@@ -9108,7 +9120,7 @@ export const ClinicProvider: React.FC<{
       {children}
       {(pendingPreview || committedNotice || securityAlertMessage) && (
         <React.Suspense fallback={null}>
-          <TwoStepConfirmModal
+          <TwoStepConfirmModal key={pendingPreview?.id || 'notice'}
             pending={pendingPreview}
             committedNotice={committedNotice}
             onDismissNotice={() => setCommittedNotice(null)}

@@ -6600,7 +6600,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
   // ============================================================================
   if (mode === 'appointments') {
     return (
-      <div className="relative min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
+      <div className="md-appointments relative min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
         <div className="max-w-6xl mx-auto space-y-2">
           {/* 1. CLEAN COMPACT HEADER */}
           <div className="px-1 pt-0.5 flex items-center justify-between gap-2">
@@ -6609,7 +6609,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 نوبت‌ها
               </h1>
               <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-tight">
-                برنامه امروز و نوبت‌های پیش رو
+                {activeChip==='settings'?'شیفت، مرخصی و یادآور':'برنامه امروز و نوبت‌های پیش رو'}
               </p>
             </div>
 
@@ -6749,6 +6749,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           />
 
           {/* Locked 5-Step Appointments Progression Overview */}
+        {activeChip!=='settings' && <>
           <WorkflowProgressionRail
             workflowId="appointments"
             compact
@@ -6777,7 +6778,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
 
-              <div className="flex-1 grid grid-cols-5 gap-1">
+              <div className="md-date-strip flex-1 grid grid-cols-5 gap-1">
                 {upcomingRibbonDays.map((d, idx) => {
                   const active = d.key === ribbonDateKey;
                   const isPastDay = d.key < todayKey;
@@ -6785,7 +6786,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     idx > 0 && d.monthName !== upcomingRibbonDays[idx - 1].monthName;
                   return (
                     <button
-                      key={d.key}
+                      key={d.key} aria-pressed={active}
                       type="button"
                       onClick={() => {
                         triggerHaptic('selection');
@@ -6847,11 +6848,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </button>
             </div>
           </div>
-
+        </>}
           {/* Compact Single-Line Utility Row (View Switch · Filter · Online Booking · Tomorrow SMS) */}
           {(activeChip === 'today' || activeChip === 'all') && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-1 flex-nowrap overflow-x-auto no-scrollbar">
+              <div className="md-appointment-tools flex items-center justify-between gap-1 flex-wrap">
                 {activeChip === 'today' && (
                   <div className="rounded-xl bg-white/90 dark:bg-slate-900 p-0.5 border border-slate-200/80 dark:border-slate-800 flex items-center shrink-0">
                     <button
@@ -6867,7 +6868,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       }`}
                     >
                       <List className="w-3 h-3 shrink-0" />
-                      <span>تایم‌لاین</span>
+                      <span>ساعتی</span>
                     </button>
                     <button
                       type="button"
@@ -7262,7 +7263,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   return (
                     <div
                       key={`${hour}-${idx}`}
-                      className="flex items-stretch gap-1.5 sm:gap-2.5 min-h-[40px]"
+                      className="flex items-stretch gap-1.5 sm:gap-2.5 min-h-[48px]"
                     >
                       {/* Right: Appointment Cards or Blocked Band or Empty Dashed Tap Slot */}
                       <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
@@ -7287,7 +7288,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           <button
                             type="button"
                             onClick={() => openBookingModal(ribbonDateKey, hour)}
-                            className="w-full py-2 group flex items-center"
+                            className="md-time-slot w-full py-2 group flex items-center"
                             aria-label={`ثبت نوبت ساعت ${toPersianDigits(hour)}`}
                           >
                             <span className="w-full border-t border-dashed border-slate-200/95 group-hover:border-[#0066FF]/50 transition-colors" />
@@ -7310,8 +7311,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           />
                         </div>
                         <span
-                          className={`text-[11px] font-bold tabular-nums w-9 text-left ${
-                            hasItems ? 'text-slate-900 font-black' : 'text-slate-400'
+                          className={`text-[12px] font-bold tabular-nums w-10 text-left ${
+                            hasItems ? 'text-slate-900 font-black' : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
                           {toPersianDigits(hour)}
@@ -7443,25 +7444,28 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
 
           {/* SHIFTS & REMINDER SETTINGS VIEW */}
           {activeChip === 'settings' && (
-            <div className="space-y-3">
+        <div className="md-shifts space-y-3">
+          <h2>تنظیمات پذیرش</h2>
               <div className="rounded-[22px] bg-white p-3.5 border border-slate-200/80 flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-black text-slate-900">یادآور نوبت</h3>
                   <p className="text-[11px] font-bold text-slate-500">چند روز قبل اطلاع دهد</p>
                 </div>
                 <input
+              aria-label="روزهای قبل از نوبت"
                   key={`apt-rem-${reminderPrefs.appointmentDaysBefore}`}
                   type="text"
                   inputMode="numeric"
                   defaultValue={toPersianDigits(reminderPrefs.appointmentDaysBefore)}
                   onBlur={(e) => {
-                    const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-                    const v = d ? Math.max(0, Math.min(15, Number(d))) : 0;
-                    e.target.value = toPersianDigits(v);
+                const d=toEnglishDigits(e.target.value).trim();
+                e.target.value=toPersianDigits(reminderPrefs.appointmentDaysBefore);
+                if(!/^\d{1,2}$/.test(d)||Number(d)>15){setErrorFeedback('تعداد روز را از ۰ تا ۱۵ وارد کنید.');return}
+                const v=Number(d);
                     if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
                       void updateClinicCatalogs({
                         reminderPrefs: { ...reminderPrefs, appointmentDaysBefore: v },
-                      });
+                  }).catch(err=>{if(err?.message!=='CANCELLED')setErrorFeedback('تغییر یادآور تأیید نشد.')});
                     }
                   }}
                   className="w-20 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black text-center tabular-nums"
@@ -7482,6 +7486,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   };
 
                   const saveDoctorShift = (updated: DoctorShiftSchedule) => {
+                if(updated.startTime>=updated.endTime){setErrorFeedback('پایان شیفت باید بعد از شروع آن باشد.');return;}
                     const others = (reminderPrefs.doctorShifts ?? []).filter(
                       (s) => s.doctorName !== doc.name
                     );
@@ -7490,13 +7495,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                         ...reminderPrefs,
                         doctorShifts: [...others, updated],
                       },
-                    });
+                }).catch(err=>{if(err?.message!=='CANCELLED')setErrorFeedback('تغییر شیفت تأیید نشد.')});
                   };
 
                   return (
                     <div
-                      key={doc.id}
-                      className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2"
+                  key={doc.id} className="md-doctor"
+
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-black text-slate-900">{doc.name}</span>
@@ -7511,13 +7516,13 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-[11px] font-bold text-slate-900 dark:text-slate-100"
                         />
                       </div>
-                      <div className="flex flex-wrap gap-1">
+                  <div className="md-days" role="group" aria-label={'روزهای کاری '+doc.name}>
                         {PERSIAN_WEEKDAYS.map((wd, idx) => {
                           const active = existingShift.weekdays.includes(idx);
                           return (
                             <button
                               key={wd}
-                              type="button"
+                        type="button" aria-pressed={active}
                               onClick={() => {
                                 const nextDays = active
                                   ? existingShift.weekdays.filter((d) => d !== idx)
@@ -7530,7 +7535,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                                   : 'bg-white text-slate-600 border-slate-200'
                               }`}
                             >
-                              {wd}
+                        {active?'✓ ':''}{wd}
                             </button>
                           );
                         })}
@@ -7597,7 +7602,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                             }}
                             className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-black whitespace-nowrap"
                           >
-                            + مرخصی
+                      افزودن مرخصی
                           </button>
                         </div>
                         {(existingShift.blockedDates ?? []).length > 0 && (
@@ -7935,8 +7940,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             <div className="flex items-center justify-between mb-3">
               <button
                 type="button"
-                onClick={() => stepMonth(-1)}
-                className="w-9 h-9 rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
+                aria-label="ماه قبل" onClick={() => stepMonth(-1)}
+                className="w-[44px] h-[44px] rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
@@ -7951,8 +7956,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
               <button
                 type="button"
-                onClick={() => stepMonth(1)}
-                className="w-9 h-9 rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
+                aria-label="ماه بعد" onClick={() => stepMonth(1)}
+                className="w-[44px] h-[44px] rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -8062,7 +8067,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <button
                     type="button"
                     onClick={() => setActiveChip('quick_add')}
-                    className="w-8 h-8 rounded-full bg-fuchsia-600 text-white flex items-center justify-center shadow-xs"
+                    className="w-[44px] h-[44px] rounded-full bg-fuchsia-600 text-white flex items-center justify-center shadow-xs"
                     aria-label="ثبت سریع در این روز"
                   >
                     <Plus className="w-4 h-4" />
@@ -8535,18 +8540,20 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
         <div className="rounded-[22px] bg-white p-4 border border-slate-200/80 flex items-center justify-between">
           <span className="text-sm font-black text-slate-900">یادآور پیش‌فرض (روز قبل)</span>
           <input
+              aria-label="روزهای قبل از نوبت"
             key={`cal-rem-${reminderPrefs.appointmentDaysBefore}`}
             type="text"
             inputMode="numeric"
             defaultValue={toPersianDigits(reminderPrefs.appointmentDaysBefore)}
             onBlur={(e) => {
-              const d = toEnglishDigits(e.target.value).replace(/[^0-9]/g, '');
-              const v = d ? Math.max(0, Math.min(15, Number(d))) : 0;
-              e.target.value = toPersianDigits(v);
+                const d=toEnglishDigits(e.target.value).trim();
+                e.target.value=toPersianDigits(reminderPrefs.appointmentDaysBefore);
+                if(!/^\d{1,2}$/.test(d)||Number(d)>15){setErrorFeedback('تعداد روز را از ۰ تا ۱۵ وارد کنید.');return}
+                const v=Number(d);
               if (!Number.isNaN(v) && v !== reminderPrefs.appointmentDaysBefore) {
                 void updateClinicCatalogs({
                   reminderPrefs: { ...reminderPrefs, appointmentDaysBefore: v },
-                });
+                  }).catch(err=>{if(err?.message!=='CANCELLED')setErrorFeedback('تغییر یادآور تأیید نشد.')});
               }
             }}
             className="w-20 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-black text-center tabular-nums"
