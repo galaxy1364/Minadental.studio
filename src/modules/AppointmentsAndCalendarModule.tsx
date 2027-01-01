@@ -6778,7 +6778,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
 
-              <div className="flex-1 grid grid-cols-5 gap-1">
+              <div className="md-date-strip flex-1 grid grid-cols-5 gap-1">
                 {upcomingRibbonDays.map((d, idx) => {
                   const active = d.key === ribbonDateKey;
                   const isPastDay = d.key < todayKey;
@@ -6786,7 +6786,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     idx > 0 && d.monthName !== upcomingRibbonDays[idx - 1].monthName;
                   return (
                     <button
-                      key={d.key}
+                      key={d.key} aria-pressed={active}
                       type="button"
                       onClick={() => {
                         triggerHaptic('selection');
@@ -6852,7 +6852,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
           {/* Compact Single-Line Utility Row (View Switch · Filter · Online Booking · Tomorrow SMS) */}
           {(activeChip === 'today' || activeChip === 'all') && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-1 flex-nowrap overflow-x-auto no-scrollbar">
+              <div className="md-appointment-tools flex items-center justify-between gap-1 flex-wrap">
                 {activeChip === 'today' && (
                   <div className="rounded-xl bg-white/90 dark:bg-slate-900 p-0.5 border border-slate-200/80 dark:border-slate-800 flex items-center shrink-0">
                     <button
@@ -6868,7 +6868,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                       }`}
                     >
                       <List className="w-3 h-3 shrink-0" />
-                      <span>تایم‌لاین</span>
+                      <span>ساعتی</span>
                     </button>
                     <button
                       type="button"
@@ -7263,7 +7263,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   return (
                     <div
                       key={`${hour}-${idx}`}
-                      className="flex items-stretch gap-1.5 sm:gap-2.5 min-h-[40px]"
+                      className="flex items-stretch gap-1.5 sm:gap-2.5 min-h-[48px]"
                     >
                       {/* Right: Appointment Cards or Blocked Band or Empty Dashed Tap Slot */}
                       <div className="flex-1 min-w-0 py-1 flex flex-col justify-center">
@@ -7288,7 +7288,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           <button
                             type="button"
                             onClick={() => openBookingModal(ribbonDateKey, hour)}
-                            className="w-full py-2 group flex items-center"
+                            className="md-time-slot w-full py-2 group flex items-center"
                             aria-label={`ثبت نوبت ساعت ${toPersianDigits(hour)}`}
                           >
                             <span className="w-full border-t border-dashed border-slate-200/95 group-hover:border-[#0066FF]/50 transition-colors" />
@@ -7311,8 +7311,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                           />
                         </div>
                         <span
-                          className={`text-[11px] font-bold tabular-nums w-9 text-left ${
-                            hasItems ? 'text-slate-900 font-black' : 'text-slate-400'
+                          className={`text-[12px] font-bold tabular-nums w-10 text-left ${
+                            hasItems ? 'text-slate-900 font-black' : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
                           {toPersianDigits(hour)}
@@ -7940,8 +7940,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
             <div className="flex items-center justify-between mb-3">
               <button
                 type="button"
-                onClick={() => stepMonth(-1)}
-                className="w-9 h-9 rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
+                aria-label="ماه قبل" onClick={() => stepMonth(-1)}
+                className="w-[44px] h-[44px] rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
               >
                 <ChevronRight className="w-5 h-5" />
               </button>
@@ -7956,8 +7956,8 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
               </div>
               <button
                 type="button"
-                onClick={() => stepMonth(1)}
-                className="w-9 h-9 rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
+                aria-label="ماه بعد" onClick={() => stepMonth(1)}
+                className="w-[44px] h-[44px] rounded-2xl bg-fuchsia-50 text-fuchsia-700 flex items-center justify-center"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -8067,7 +8067,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                   <button
                     type="button"
                     onClick={() => setActiveChip('quick_add')}
-                    className="w-8 h-8 rounded-full bg-fuchsia-600 text-white flex items-center justify-center shadow-xs"
+                    className="w-[44px] h-[44px] rounded-full bg-fuchsia-600 text-white flex items-center justify-center shadow-xs"
                     aria-label="ثبت سریع در این روز"
                   >
                     <Plus className="w-4 h-4" />

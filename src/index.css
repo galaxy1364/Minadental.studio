@@ -1379,3 +1379,36 @@ body:has(.md-confirm) .md-bottom-dock{visibility:hidden}
 .md-shifts .md-doctor>div:first-child{border-bottom:1px solid var(--md-line);padding-bottom:10px}
 .md-actions>div>div:first-child{font-size:14px}
 .md-actions>div :is(p,span){line-height:1.65}
+
+/* Shared phone sizes for live surfaces, preserving tooth charts, charts and nested pickers. */
+@media(max-width:767px){
+ :is(.md-work-scroll,.md-menu-scroll,.md-confirm,.md-bottom-dock) :is([class*="text-[9"],[class*="text-[10"],[class*="text-[11"],.text-xs):not(svg,svg *,[class*="sr-only"]){font-size:max(12px,.86rem);line-height:1.5}
+ :is(.md-work-scroll,.md-menu-scroll) :is(.md-module-head,.md-tabs,.md-appointment-tools,.md-appointments>div>div:first-child,.md-hub-live) button{min-height:44px;min-width:44px}
+ .md-work-scroll :is(button,[role=button]):not([role=dialog] *,table *,[data-glass-sheet-id] *,[class*="absolute"],[class*="rounded-full"][class*="w-5"],[class*="aspect-square"]){min-height:44px}
+ .md-appointment-tools{row-gap:6px;flex-wrap:wrap;overflow:visible}
+ .md-appointment-tools>div{max-width:100%;flex-wrap:wrap}
+ .md-appointments button:is([aria-label="روزهای قبل"],[aria-label="روزهای بعد"]){width:44px;min-height:44px;color:var(--md-muted)}
+ .md-date-strip{min-width:0;gap:2px}
+ .md-date-strip button{min-height:52px;min-width:0}
+ .md-date-strip button span{overflow:visible;white-space:normal;overflow-wrap:anywhere}
+ .md-time-slot{border-radius:10px;gap:10px;color:var(--md-brand)}
+ .md-time-slot:before{content:"＋";background:var(--md-tint);border-radius:9px;min-width:29px;font-weight:800;font-size:17px;line-height:29px}
+ .md-module-head .glass-surface>div:first-child{flex-wrap:wrap;row-gap:6px}
+ .md-module-head .glass-surface>div:first-child>div:last-child{flex-wrap:wrap;max-width:100%}
+ .md-module-head .glass-surface>div:first-child>div:first-child{flex:1 0 110px}
+}
+@media(max-width:365px){
+ .md-date-strip{display:flex;overflow:auto}
+ .md-date-strip button{min-width:57px}
+
+}
+
+@media(max-width:767px){
+ .md-work-scroll .md-date-strip button{min-width:0}
+ .md-work-scroll .md-date-strip [aria-pressed=true]{background:#075d84;color:white}
+ .md-appointment-tools>div:first-child{flex-wrap:wrap}
+ .md-work-scroll .md-appointment-tools button{padding-inline:7px}
+}
+@media(max-width:365px){.md-work-scroll .md-date-strip button{min-width:57px}}
+
+.md-work-scroll button[class*="min-h-[34px]"]{min-width:44px}

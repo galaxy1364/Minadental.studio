@@ -65,6 +65,12 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
   onDismissSecurityAlert,
 }) => {
   const [stepOneUnlocked, setStepOneUnlocked] = useState(false);
+  const [readyForFinal,setReadyForFinal]=useState(false);
+  useEffect(()=>{
+    if(!stepOneUnlocked)return;
+    const timer=window.setTimeout(()=>setReadyForFinal(true),450);
+    return ()=>window.clearTimeout(timer);
+  },[stepOneUnlocked]);
   const [unlockPass, setUnlockPass] = useState('');
   const [setupPass, setSetupPass] = useState('');
   const [setupConfirmPass, setSetupConfirmPass] = useState('');
@@ -442,8 +448,8 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                           <Lock className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
                         )}
                         {stepOneUnlocked
-                          ? 'مرحله ۱ تأیید شد — در انتظار تأیید نهایی'
-                          : 'قفل ایمنی دو مرحله‌ای (محافظت از لمس تصادفی)'}
+                          ? 'هنوز ذخیره نشده است'
+                          : 'اطلاعات را بررسی کنید'}
                       </span>
                       <span className="px-2 py-0.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 tabular-nums">
                         {stepOneUnlocked ? 'مرحله ۲ از ۲' : 'مرحله ۱ از ۲'}
@@ -567,9 +573,9 @@ export const TwoStepConfirmModal: React.FC<TwoStepConfirmModalProps> = ({
                         <div className="grid grid-cols-12 gap-2">
                           <button
                             type="button"
-                            disabled={!deleteGateSatisfied || confirmDispatched}
+                            disabled={!readyForFinal || !deleteGateSatisfied || confirmDispatched}
                             onClick={() => {
-                          if (confirmDispatched || sent.current) return;
+                          if (!readyForFinal || confirmDispatched || sent.current) return;
                           sent.current=true;
                               setConfirmDispatched(true);
                           triggerHaptic('medium');

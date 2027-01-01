@@ -20,6 +20,8 @@ on:
       - 'src/domain/treatmentVisit.ts'
       - 'tests/md32-*'
       - 'tests/md34-*'
+      - 'tests/md36-*'
+      - 'src/domain/quickReview.ts'
       - 'src/utils/haptics.ts'
       - 'src/domain/labReview.ts'
       - 'src/components/**'

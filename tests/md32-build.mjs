@@ -1,3 +1,4 @@
+import {exerciseReview} from './md36-review.mjs';
 // Only imported by the dedicated, network-disabled QA build. No production entry changes.
 import {build,preview} from 'vite';
 import {chromium} from 'playwright';
@@ -171,6 +172,8 @@ try{
         }
         console.log('MD36 validated',mod);
       }
+      await exerciseReview(page,url);
+      console.log('MD36 treatment overpayment, preview, cancellation, confirmation and reload verified');
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
     await ctx.close();ctx=null;
