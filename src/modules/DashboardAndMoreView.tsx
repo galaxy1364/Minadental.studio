@@ -933,7 +933,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               <div><h2>بخش‌های مطب</h2><span aria-live="polite">{toPersianDigits(matches.length)} بخش</span></div>
               <div className="md-finder">
                 <Search size={19} aria-hidden="true"/>
-                <input type="search" autoComplete="off" maxLength={70} aria-label="جست‌وجوی بخش‌ها" placeholder="جست‌وجوی بخش یا خدمت" value={term} onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setTerm('')}}/>
+                <input className="bg-transparent" type="search" autoComplete="off" maxLength={70} aria-label="جست‌وجوی بخش‌ها" placeholder="جست‌وجوی بخش یا خدمت" value={term} onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setTerm('')}}/>
                 {term && <button type="button" aria-label="پاک کردن جست‌وجو" onClick={()=>setTerm('')}><X size={18}/></button>}
               </div>
               {focusItem && !words.length && <button type="button" className="md-next-task" onClick={()=>{triggerHaptic('selection');onNavigate(focusItem.id)}}>
@@ -1056,7 +1056,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
           </div>
         )}
 
-        <div className="pt-3 pb-4 text-center">
+        {mode !== "more" && <div className="pt-3 pb-4 text-center">
           <div className="inline-flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
             <span>مینادنتال — مدیریت یکپارچه کلینیک</span>
             {canAccessModule('settings') && (
@@ -1072,7 +1072,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               </>
             )}
           </div>
-        </div>
+        </div>}
       </section>
     </div>
   );

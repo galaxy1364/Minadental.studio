@@ -71,6 +71,9 @@ try{
       await page.evaluate(()=>document.documentElement.classList.add('dark'));
       await page.waitForTimeout(550);
       await page.screenshot({path:'md35-dark.png'});
+      const selected=page.locator('.md-bottom-dock [aria-current=page]:visible').first();
+      await selected.waitFor({timeout:4000});
+      assert.equal(await selected.locator('span').last().evaluate(t=>getComputedStyle(t).color),'rgb(255, 255, 255)');
       await page.evaluate(v=>document.documentElement.classList.toggle('dark',v),wasDark);
       await page.locator('.md-directory [data-module=settings]').evaluate(t=>t.scrollIntoView({block:'center',behavior:'instant'}));
       await page.waitForTimeout(500);
