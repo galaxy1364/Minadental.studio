@@ -212,3 +212,9 @@ export const MODULE_THEMES: Record<ModuleId, ModuleTheme> = {
     ringClass: 'ring-purple-300',
   },
 };
+
+export const moduleInk:Record<ModuleId,string>={
+ dashboard:'#00656d',more:'#00656d',appointments:'#174ec4',calendar:'#7332be',finance:'#006e59',
+ patients:'#006596',treatments:'#6332bf',inventory:'#a84405',lab:'#ac115e',implant:'#006682',
+ messages:'#006b82',reminders:'#b51e45',marketing:'#ae1758',ai:'#5233bf',settings:'#314971'
+};

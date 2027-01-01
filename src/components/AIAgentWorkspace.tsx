@@ -1977,6 +1977,7 @@ export const AIAgentWorkspace: React.FC<AIAgentWorkspaceProps> = ({
             )}
           </button>
           <textarea
+aria-label="پیام به دستیار مطب"
             rows={2}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}

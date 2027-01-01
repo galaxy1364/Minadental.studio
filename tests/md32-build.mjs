@@ -173,6 +173,31 @@ try{
         console.log('MD36 validated',mod);
       }
       await exerciseReview(page,url);
+const defects=[];
+for(const id of ['inventory','finance','reminders','treatments','patients','lab','implant','calendar','appointments','settings','messages','marketing','ai']){
+ await page.goto(url+'?module='+id);
+ await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click({timeout:10000});
+ await page.waitForTimeout(1500);
+ for(const width of [320,372,412]){
+  await page.setViewportSize({width,height:820});await page.waitForTimeout(300);
+  if(width===372)await page.screenshot({path:'md37-route-'+id+'.png'});
+  const status=await page.evaluate(()=>{
+   const h=document.querySelector('.md37-top'),s=h?.querySelector('[aria-label="جستجو"]'),i=h?.querySelector('img');
+   return {route:document.documentElement.dataset.mdModule,x:s?.getBoundingClientRect().left,y:s?.getBoundingClientRect().top,logo:i?.naturalWidth,overflow:h?h.scrollWidth-h.clientWidth:null};
+  });
+  console.log('MD37',id,width,status);
+  if(status.route!==id || (status.overflow!==null && (status.x==null||status.x>84||!status.logo||status.overflow>2)))defects.push({id,width,status});
+ }
+ if(id==='implant'){
+  await page.getByRole('button',{name:'ایمپلنت جدید',exact:true}).first().click({timeout:6000});
+  await page.waitForTimeout(700);
+  await page.setViewportSize({width:372,height:820});await page.waitForTimeout(300);
+  await page.screenshot({path:'md37-implant-form.png'});
+  assert.equal(await page.locator('.md37-teeth button').count(),32);
+  assert.ok(await page.locator('.md37-teeth button').evaluateAll(bs=>bs.every(b=>b.getBoundingClientRect().right<=innerWidth&&b.getBoundingClientRect().left>=0)));
+ }
+}
+assert.deepEqual(defects,[]);
       console.log('MD36 treatment overpayment, preview, cancellation, confirmation and reload verified');
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
