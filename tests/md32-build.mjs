@@ -36,6 +36,7 @@ try{
     await page.waitForFunction(s=>document.querySelector('[data-testid=trial-status]')?.textContent===s,expected,{timeout:12000})
       .catch(async error=>{console.log('MD32',await status.textContent());throw error});
     if(restart){
+      await page.screenshot({path:'md35-start.png'});
       await page.getByTestId('trial-camera').click();
       await page.locator('body > .md-live-scan').waitFor();
       assert.equal(await page.locator('.md-bottom-dock:visible').count(),0);
@@ -53,17 +54,62 @@ try{
         await page.evaluate(w=>document.documentElement.style.fontSize=w===320?'125%':'',width);
         await page.setViewportSize({width,height:width===320?560:820});
         await page.waitForTimeout(450);
-        await page.screenshot({path:'md33-'+width+'.png'});
+        await page.screenshot({path:'md35-'+width+'.png'});
         assert.ok(await page.locator('.md-service-tile').count()>0);
         assert.deepEqual(await page.locator('.md-service-tile').evaluateAll(ts=>ts.filter(t=>t.scrollWidth>t.clientWidth+1).map(t=>[t.dataset.module,t.scrollWidth,t.clientWidth])),[]);
       }
-      console.log('MD33 tiles fit 360 and 412');
+      console.log('MD35 directory fits 320, 360 and 412');
+      const finder=page.getByRole('searchbox',{name:'جست‌وجوی بخش‌ها'});
+      for(const [term,ids] of [['قسط',['finance']],['باركد',['implant','inventory']],['بكاپ',['settings']],['ناموجود۹۹۹',[]]]){
+        await finder.fill(term,{timeout:5000});
+        await page.waitForFunction(n=>document.querySelectorAll('.md-directory .md-service-tile').length===n,ids.length,{timeout:3000});
+        assert.deepEqual(await page.locator('.md-directory .md-service-tile').evaluateAll(ts=>ts.map(t=>t.dataset.module)),ids);
+      }
+      await page.getByLabel('پاک کردن جست‌وجو',{exact:true}).click();
+      await page.locator('.md-directory [data-module=settings]').waitFor({timeout:5000});
+      const wasDark=await page.evaluate(()=>document.documentElement.classList.contains('dark'));
+      await page.evaluate(()=>document.documentElement.classList.add('dark'));
+      await page.waitForTimeout(550);
+      await page.screenshot({path:'md35-dark.png'});
+      const selected=page.locator('.md-bottom-dock [aria-current=page]:visible').first();
+      await selected.waitFor({timeout:4000});
+      assert.equal(await selected.locator('span').last().evaluate(t=>getComputedStyle(t).color),'rgb(255, 255, 255)');
+      // Measure rendered pixels, since computed white text may be behind an overlay.
+      const bounds=await selected.boundingBox();
+      const png=await page.screenshot({clip:bounds});
+      const ink=await page.evaluate(async data=>{
+        const img=new Image();
+        img.src='data:image/png;base64,'+data;
+        await img.decode();
+        const c=document.createElement('canvas');
+        c.width=img.width;c.height=img.height;
+        const ctx=c.getContext('2d');
+        ctx.drawImage(img,0,0);
+        const bands=[0,0];
+        const rgba=ctx.getImageData(0,0,c.width,c.height).data;
+        for(let y=4;y<c.height-3;y++)for(let x=10;x<c.width-10;x++){
+          const i=4*(y*c.width+x);
+          if(rgba[i]>205&&rgba[i+1]>210&&rgba[i+2]>210)bands[y<c.height*.57?0:1]++;
+        }
+        return bands;
+      },png.toString('base64'));
+      console.log('MD35 active icon and label pixels',ink);
+      assert.ok(ink[0]>25&&ink[1]>8);
+      await page.evaluate(v=>document.documentElement.classList.toggle('dark',v),wasDark);
+      await page.locator('.md-directory [data-module=settings]').evaluate(t=>t.scrollIntoView({block:'center',behavior:'instant'}));
+      await page.waitForTimeout(500);
+      await page.screenshot({path:'md35-end.png'});
+      assert.ok(await page.locator('.md-directory [data-module=settings]').evaluate(t=>{
+        const dock=document.querySelector('.md-bottom-dock');
+        return !dock || !dock.offsetHeight || t.getBoundingClientRect().bottom<=dock.getBoundingClientRect().top;
+      }));
+      console.log('MD35 search, aliases, empty state and dock clearance verified');
       await page.locator('.md-service-tile').filter({hasText:'تنظیمات'}).last().click();
       await page.getByRole('tab',{name:/پشتیبان/}).first().click({timeout:10000});
       await page.getByTestId('trial-storage').waitFor({timeout:6000});
       assert.equal(await page.getByText('پشتیبان فوری (سرور و دستگاه)').count(),0);
       await page.waitForTimeout(600);
-      await page.screenshot({path:'md33-storage.png'});
+      await page.screenshot({path:'md35-storage.png'});
       assert.equal(await page.getByText('نصب اپ',{exact:true}).count(),0);
       console.log('MD33 trial storage panel passed');
       for (const mod of ['finance','lab']){
@@ -72,25 +118,29 @@ try{
         await page.waitForTimeout(1800);
         if(mod==='finance'){
           await page.locator('.md-money').waitFor({timeout:8000});
-          await page.screenshot({path:'md33-finance.png'});
-          const next=page.locator('[data-testid="module-next"]:visible').first();
-          const tabs=next.locator('..');
+          await page.screenshot({path:'md35-finance.png'});
+          const next=page.locator('.md-module-page:has(.md-money) .md-module-head [data-testid="module-next"]:visible');
+          const tabs=page.locator('.md-module-head .md-tabs:visible').filter({has:page.locator('[data-testid="module-next"]')});
+          assert.equal(await tabs.count(),1);
+          assert.equal(await next.count(),1);
+          assert.ok(await next.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}));
           console.log('MD34 tabs',await page.locator('.md-tabs button').evaluateAll(bs=>bs.map(b=>[b.dataset.testid,b.getAttribute('aria-label'),b.offsetWidth])));
           assert.equal(await next.getAttribute('aria-label',{timeout:4000}),'تب بعدی');
-          const before=await tabs.locator('[aria-selected=true]').first().textContent();
+          const expected=await tabs.locator('[role=tab][aria-selected=true] + [role=tab]').textContent({timeout:4500});
+          assert.ok(expected?.trim());
           await next.click({timeout:5000});
           await page.waitForTimeout(650);
-          assert.notEqual(await tabs.locator('[aria-selected=true]').first().textContent(),before);
+          assert.equal(await tabs.locator('[role=tab][aria-selected=true]').textContent({timeout:5000}),expected);
         } else {
           console.log('lab actions',await page.locator('button[aria-label]:visible').evaluateAll(bs=>bs.map(b=>b.getAttribute('aria-label'))));
           await page.getByLabel('کار لابراتوار جدید',{exact:true}).first().click({timeout:8500});
           await page.locator('#lab-order-main-form').waitFor({timeout:8000});
           await page.waitForTimeout(650);
-          await page.screenshot({path:'md33-lab.png'});
+          await page.screenshot({path:'md35-lab.png'});
           assert.ok(await page.locator('[form="lab-order-main-form"]').isDisabled());
           assert.ok((await page.getByTestId('lab-issues').innerText()).length>4);
         }
-        console.log('MD34 validated',mod);
+        console.log('MD35 validated',mod);
       }
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');

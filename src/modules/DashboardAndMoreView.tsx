@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
+  Activity, Search, X,
   CalendarPlus,
   CheckCircle2,
   ChevronLeft,
@@ -76,6 +76,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
   // Unified iOS 27 Chip Bar state on Dashboard ("نبض زنده امروز" active by default)
   const [activeChip, setActiveChip] = useState<DashboardHubChip>('pulse');
   const [fullScreenCard, setFullScreenCard] = useState<DashboardFullScreenCard>(null);
+  const [term,setTerm] = useState("");
   const [tilePage, setTilePage] = useState<0 | 1>(0);
   const [panelUnitPrefill, setPanelUnitPrefill] = useState<string>('');
   const [panelTrtPatientPrefill, setPanelTrtPatientPrefill] = useState<string>('');
@@ -111,12 +112,13 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
     setTilePage(page);
     const el = tileCarouselRef.current;
     if (!el) return;
-    const w = el.clientWidth;
+    const w = el.scrollWidth-el.clientWidth;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant' as const:'smooth' as const;
     if (page === 0) {
-      el.scrollTo({ left: 0, behavior: 'smooth' });
+      el.scrollTo({ left: 0, behavior });
     } else {
       const target = getComputedStyle(el).direction === 'rtl' ? -w : w;
-      el.scrollTo({ left: target, behavior: 'smooth' });
+      el.scrollTo({ left: target, behavior });
     }
   };
 
@@ -419,11 +421,29 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       { id: 'inventory' as ModuleId, badge: lowStockItems.length },
       { id: 'ai' as ModuleId },
       { id: 'messages' as ModuleId, badge: messages.length },
-      { id: 'marketing' as ModuleId, badge: patients.length },
-      { id: 'settings' as ModuleId, badge: staff.length },
+      { id: 'marketing' as ModuleId },
+      { id: 'settings' as ModuleId },
     ] as Array<{ id: ModuleId; badge?: number }>
   ).filter((t) => canAccessModule(t.id));
 
+  const keywords:Partial<Record<ModuleId,string>>={
+    appointments:'رزرو وقت پذیرش', treatments:'خدمات دندان معاینه عصب کشی ترمیم',
+    patients:'پرونده بیمار ثبت نام', lab:'پروتز قالب روکش آزمایشگاه',
+    finance:'قسط چک هزینه درآمد صندوق پرداخت بدهی تراکنش تسویه',
+    implant:'فیکسچر کاشت بارکد', inventory:'کالا مواد بارکد موجودی',
+    settings:'بکاپ پشتیبان گیری کاربر پرسنل تعرفه فونت', ai:'هوش مصنوعی دستیار',
+    marketing:'کمپین', reminders:'هشدار یادآور', messages:'پیامک'
+  };
+  const clean=(v:string)=>v.trim().toLowerCase().replace(/ي|ى/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c\u0640\u064b-\u065f]/g,'');
+  const words=term.trim().split(/\s+/).map(clean).filter(Boolean);
+  const matches=allTiles.filter(({id})=>{
+    const t=MODULE_THEMES[id];
+    const label=clean(t.title+' '+t.subtitle+' '+(keywords[id]||''));
+    return words.every(w=>label.includes(w));
+  });
+  const focusItem=allTiles.find(t=>t.id==='appointments' && readinessSummary.blockedCount>0)
+    ?? allTiles.find(t=>t.id==='inventory' && lowStockItems.length>0)
+    ?? allTiles.find(t=>t.id==='appointments' && todayAppointments.length>0);
   const latestTreatment = treatments[0] || null;
   const nextAppointment = todayAppointments.find((a) => a.status !== 'completed') || null;
   const nextDueFinancial = dueTodayOrOverdueFinancials[0] || pendingFinancials[0] || null;
@@ -909,8 +929,22 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
       <section className="space-y-2.5">
         {mode === 'more' ? (
           <div className="md-directory grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-            <header className="col-span-full flex items-center justify-between py-1"><h2 className="font-black text-base">بخش‌های مطب</h2><span className="text-xs font-bold">{toPersianDigits(allTiles.length)} بخش</span></header>
-            {allTiles.map(({ id, badge }, idx) => {
+            <header className="md-hub-head">
+              <div><h2>بخش‌های مطب</h2><span aria-live="polite">{toPersianDigits(matches.length)} بخش</span></div>
+              <div className="md-finder">
+                <Search size={19} aria-hidden="true"/>
+                <input className="bg-transparent" type="search" autoComplete="off" maxLength={70} aria-label="جست‌وجوی بخش‌ها" placeholder="جست‌وجوی بخش یا خدمت" value={term} onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setTerm('')}}/>
+                {term && <button type="button" aria-label="پاک کردن جست‌وجو" onClick={()=>setTerm('')}><X size={18}/></button>}
+              </div>
+              {focusItem && !words.length && <button type="button" className="md-next-task" onClick={()=>{triggerHaptic('selection');onNavigate(focusItem.id)}}>
+                {focusItem.id==='inventory' ? toPersianDigits(lowStockItems.length)+' کالا با موجودی کم' :
+                  readinessSummary.blockedCount>0 ? toPersianDigits(readinessSummary.blockedCount)+' نوبت نیازمند بررسی' :
+                  toPersianDigits(todayAppointments.length)+' نوبت امروز'}
+                <ChevronLeft size={17} aria-hidden="true"/>
+              </button>}
+            </header>
+            {!matches.length && <div role="status" className="md-no-match">بخشی پیدا نشد. نام کوتاه‌تری بنویسید.</div>}
+            {matches.map(({ id, badge }, idx) => {
                 const theme = MODULE_THEMES[id];
                 return (
                   <CurvedModuleTile
@@ -926,16 +960,16 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
             </div>
         ) : (
           <div className="space-y-2" data-no-swipe="true">
-            {/* Carousel Controls + Page Indicator */}
+            {primaryTiles.length>4 && (
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] font-black text-slate-700 dark:text-slate-200">
-                  {tilePage === 0 ? 'بخش‌های اصلی (۱ تا ۴)' : 'بخش‌های تکمیلی (۵ تا ۸)'}
+                  {tilePage === 0 ? 'بخش‌های اصلی' : 'بخش‌های تکمیلی'}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    aria-label="۴ کاشی اول"
+                    aria-label="صفحه اول"
                     aria-current={tilePage === 0 ? 'true' : undefined}
                     onClick={() => scrollToTilePage(0)}
                     className={`h-2 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
@@ -944,7 +978,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                   />
                   <button
                     type="button"
-                    aria-label="۴ کاشی دوم"
+                    aria-label="صفحه دوم"
                     aria-current={tilePage === 1 ? 'true' : undefined}
                     onClick={() => scrollToTilePage(1)}
                     className={`h-2 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
@@ -961,18 +995,19 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               >
                 {tilePage === 0 ? (
                   <>
-                    <span>۴ بخش بعدی</span>
+                    <span>بخش‌های بعدی</span>
                     <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                   </>
                 ) : (
                   <>
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>۴ بخش اول</span>
+                    <span>بخش‌های قبلی</span>
                   </>
                 )}
               </button>
             </div>
 
+            )}
             {/* 2-Page RTL Horizontal Snap Carousel (4 tiles per page = 2×2) */}
             <div
               ref={tileCarouselRef}
@@ -1001,7 +1036,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                 })}
               </div>
 
-              {/* Slide 2: Tiles 5..8 */}
+              {primaryTiles.length>4 && (
               <div className="w-full min-w-full max-w-full shrink-0 snap-center grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                 {primaryTiles.slice(4, 8).map(({ id, badge }, idx) => {
                   const theme = MODULE_THEMES[id];
@@ -1016,12 +1051,12 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
                     />
                   );
                 })}
-              </div>
+              </div>)}
             </div>
           </div>
         )}
 
-        <div className="pt-3 pb-4 text-center">
+        {mode !== "more" && <div className="pt-3 pb-4 text-center">
           <div className="inline-flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
             <span>مینادنتال — مدیریت یکپارچه کلینیک</span>
             {canAccessModule('settings') && (
@@ -1037,7 +1072,7 @@ export const DashboardAndMoreView: React.FC<DashboardAndMoreViewProps> = ({
               </>
             )}
           </div>
-        </div>
+        </div>}
       </section>
     </div>
   );
