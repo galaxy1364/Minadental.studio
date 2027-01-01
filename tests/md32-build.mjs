@@ -1,3 +1,4 @@
+import {widths,headerOK} from './md37-guard.mjs';
 import {exerciseReview} from './md36-review.mjs';
 // Only imported by the dedicated, network-disabled QA build. No production entry changes.
 import {build,preview} from 'vite';
@@ -28,6 +29,8 @@ try{
       return u.origin===new URL(url).origin&&!u.pathname.startsWith('/api/')?route.continue():route.abort();
     });
     const page=await ctx.newPage();
+    const runtimeErrors=[];
+    page.on('pageerror',e=>runtimeErrors.push(e.name));
     page.on('pageerror',e=>console.log('QA page error',e.message.slice(0,180)));
     await page.goto(restart?url+'?module=more':url);
     const status=page.getByTestId('trial-status');
@@ -178,29 +181,50 @@ for(const id of ['inventory','finance','reminders','treatments','patients','lab'
  await page.goto(url+'?module='+id);
  await page.getByRole('button',{name:'ورود به برنامه',exact:true}).first().click({timeout:10000});
  await page.waitForTimeout(1500);
- for(const width of [320,372,412]){
+ for(const width of widths){
   await page.setViewportSize({width,height:820});await page.waitForTimeout(300);
-  if(width===372)await page.screenshot({path:'md37-route-'+id+'.png'});
+  await page.locator('.md37-top img').first().evaluate(img=>img.decode(),undefined,{timeout:5000});
+  await page.screenshot({path:'md37-route-'+id+'-'+width+'.png'});
   const status=await page.evaluate(()=>{
    const h=document.querySelector('.md37-top'),s=h?.querySelector('[aria-label="جستجو"]'),i=h?.querySelector('img');
-   return {route:document.documentElement.dataset.mdModule,x:s?.getBoundingClientRect().left,y:s?.getBoundingClientRect().top,logo:i?.naturalWidth,overflow:h?h.scrollWidth-h.clientWidth:null};
+   const r=s?.getBoundingClientRect();
+   return {route:document.documentElement.dataset.mdModule,count:document.querySelectorAll('.md37-top').length,
+    x:r?.left,y:r?.top,right:r?.right,bottom:r?.bottom,w:r?.width,h:r?.height,vw:innerWidth,vh:innerHeight,
+    hit:r && s.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)),
+    logo:i?.naturalWidth,src:i?.getAttribute('src'),overflow:h?h.scrollWidth-h.clientWidth:null};
   });
-  console.log('MD37',id,width,status);
-  if(status.route!==id || (status.overflow!==null && (status.x==null||status.x>84||!status.logo||status.overflow>2)))defects.push({id,width,status});
+  if(!headerOK(id,status))defects.push({id,width,status});
  }
  if(id==='implant'){
   await page.getByRole('button',{name:'ایمپلنت جدید',exact:true}).first().click({timeout:6000});
   await page.waitForTimeout(700);
-  await page.setViewportSize({width:372,height:820});await page.waitForTimeout(300);
-  await page.screenshot({path:'md37-implant-form.png'});
-  assert.equal(await page.locator('.md37-teeth button').count(),32);
-  assert.ok(await page.locator('.md37-teeth button').evaluateAll(bs=>bs.every(b=>b.getBoundingClientRect().right<=innerWidth&&b.getBoundingClientRect().left>=0)));
+  const teeth=page.locator('.md37-teeth button');
+  await teeth.first().waitFor({state:'visible',timeout:5000});
+  for(const width of widths){
+   await page.setViewportSize({width,height:820});
+   await page.waitForTimeout(300);
+   const chart=await teeth.evaluateAll(bs=>bs.map(b=>{
+    const r=b.getBoundingClientRect();
+    return {label:b.getAttribute('aria-label'),ok:r.left>=0&&r.right<=innerWidth&&r.width>=44&&r.height>=44};
+   }));
+   assert.equal(chart.length,32);
+   assert.equal(new Set(chart.map(t=>t.label)).size,32);
+   assert.ok(chart.every(t=>t.ok&&t.label));
+   await page.screenshot({path:'md37-implant-form-'+width+'.png'});
+  }
+  const tooth=teeth.first();
+  assert.equal(await tooth.getAttribute('aria-pressed'),'false');
+  await tooth.click();
+  assert.equal(await tooth.getAttribute('aria-pressed'),'true');
+  await tooth.click();
+  assert.equal(await tooth.getAttribute('aria-pressed'),'false');
  }
 }
 assert.deepEqual(defects,[]);
       console.log('MD36 treatment overpayment, preview, cancellation, confirmation and reload verified');
     }
     console.log('MD32',restart?'sample restored on full Chromium restart':'sample written and encrypted snapshot read back');
+    assert.deepEqual(runtimeErrors,[],'Uncaught errors in trial');
     await ctx.close();ctx=null;
   }
 }finally{

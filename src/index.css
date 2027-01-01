@@ -1447,8 +1447,9 @@ html:not(.dark) :is([data-md37-form],.md-module-page>div)>:is(section,div).bg-wh
 html:not(.dark) [data-md37-form] :is(input:not([type=checkbox],[type=radio]),select,textarea){border-color:#aab9cd;background-color:#fbfdff;color:#172c44}
 [data-md37-form] :is(input,select,textarea,button):focus-visible,.md37-top button:focus-visible{outline:3px solid var(--clinic);outline-offset:2px}
 body:has([data-glass-sheet-topmost=true]) .md-bottom-dock{visibility:hidden}
-.md37-teeth{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px}
+.md37-teeth{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
+[role=group]:has(>.md37-teeth){container-type:inline-size}
 .md37-teeth button{min-width:0!important;min-height:44px}
-@media(max-width:380px){.md37-teeth{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container (min-width:373px){.md37-teeth{grid-template-columns:repeat(8,minmax(0,1fr))}}
 @media(prefers-reduced-motion:no-preference){.md37-top button,.md37-teeth button{transition:transform .15s ease-out}.md37-top button:active,.md37-teeth button:active{transform:scale(.96)}}
 @media(prefers-reduced-transparency:reduce){html:not(.dark) .md-module-head .glass-surface,html:not(.dark) .md-bottom-dock>div{background:white!important;backdrop-filter:none}}

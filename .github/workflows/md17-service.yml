@@ -21,6 +21,7 @@ on:
       - 'tests/md32-*'
       - 'tests/md34-*'
       - 'tests/md36-*'
+      - 'tests/md37-*'
       - 'src/domain/quickReview.ts'
       - 'src/utils/haptics.ts'
       - 'src/domain/labReview.ts'
@@ -267,11 +268,13 @@ jobs:
       - name: Test local patient save and cold restart without API
         run: |
           ./node_modules/.bin/playwright install chromium
+          node tests/md37-local.mjs
+          python3 tests/md37-parser.py
           node tests/md32-build.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: MD37-preview
+          name: MD38-preview
           path: md3*-*.png
           retention-days: 3
       - name: Make a temporary Android QA project from this web build
@@ -282,14 +285,14 @@ jobs:
           cd "$RUNNER_TEMP/md24"
           npm init -y >/dev/null
           npm install --ignore-scripts --no-audit --no-fund @capacitor/core@7.4.3 @capacitor/android@7.4.3 @capacitor/cli@7.4.3 @capacitor/haptics@7
-          echo '{"appId":"ir.minadental.app.trial37","appName":"MinaDental 37","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
+          echo '{"appId":"ir.minadental.app.trial38","appName":"MinaDental 38","webDir":"dist","server":{"cleartext":false}}' > capacitor.config.json
           ./node_modules/.bin/cap add android
           ./node_modules/.bin/cap sync android
           grep -i haptics android/app/src/main/assets/capacitor.plugins.json
-          activity=android/app/src/main/java/ir/minadental/app/trial37/MainActivity.java
+          activity=android/app/src/main/java/ir/minadental/app/trial38/MainActivity.java
           test -f "$activity"
           cat > "$activity" <<'JAVA'
-          package ir.minadental.app.trial37;
+          package ir.minadental.app.trial38;
           import android.os.Bundle;
           import android.view.View;
           import androidx.core.graphics.Insets;
@@ -340,7 +343,7 @@ jobs:
           sha256sum "$apk" "$aab"
       - uses: actions/upload-artifact@v4
         with:
-          name: MinaDental-Phone-Trial
+          name: MinaDental-Phone-Trial-38
           retention-days: 7
           if-no-files-found: error
           path: |
@@ -377,15 +380,15 @@ jobs:
           adb install "$RUNNER_TEMP/md24/android/app/build/outputs/apk/debug/app-debug.apk"
           for mode in online offline; do
             if [ "$mode" = offline ]; then
-              adb shell am force-stop ir.minadental.app.trial37
+              adb shell am force-stop ir.minadental.app.trial38
               adb shell svc wifi disable
               adb shell svc data disable
               adb shell cmd connectivity airplane-mode enable
             fi
-            adb shell am start -W -n ir.minadental.app.trial37/.MainActivity
+            adb shell am start -W -n ir.minadental.app.trial38/.MainActivity
             sleep 10
-            adb shell pidof ir.minadental.app.trial37
-            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial37'
+            adb shell pidof ir.minadental.app.trial38
+            adb shell dumpsys activity activities | grep -iE 'resumedactivity.*ir.minadental.app.trial38'
             adb exec-out screencap -p > "$RUNNER_TEMP/md25-$mode.png"
             adb shell dumpsys activity top > "$RUNNER_TEMP/views.txt"
             if ! grep -Ei 'BridgeWebView|android.webkit.WebView' "$RUNNER_TEMP/views.txt"; then
@@ -397,7 +400,7 @@ jobs:
                 adb shell uiautomator dump "$path" || echo 'Inspecting dump after nonzero exit'
                 if adb exec-out cat "$path" > "$RUNNER_TEMP/window.xml" &&
                   grep -q 'android.webkit.WebView' "$RUNNER_TEMP/window.xml" &&
-                  grep -q 'ir.minadental.app.trial37' "$RUNNER_TEMP/window.xml" &&
+                  grep -q 'ir.minadental.app.trial38' "$RUNNER_TEMP/window.xml" &&
                   grep -q '</hierarchy>' "$RUNNER_TEMP/window.xml"; then
                   verified=true
                   break
@@ -408,6 +411,7 @@ jobs:
             fi
             echo "MD25 Android $mode foreground WebView passed"
           done
+          python3 tests/md37-offline.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
