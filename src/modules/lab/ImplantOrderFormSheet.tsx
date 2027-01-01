@@ -964,12 +964,12 @@ export const ImplantOrderFormSheet: React.FC<ImplantOrderFormSheetProps> = ({
                   );
                 })()}
 
-              <p className="text-xs font-bold">پایهٔ کاشت <span className="text-rose-600">*</span></p>
+
               <PalmerMultiToothPicker
                 primaryTooth={impTooth}
                 extraTeeth={impExtraUnits.map((u) => u.toothPalmer)}
                 onToggleTooth={onToggleImplantTooth}
-                accentHex="#06B6D4"
+accentHex="#006682"
                 defaultOpen={!impTooth}
               />
 

@@ -260,7 +260,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                 ? 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[26px]'
                 : 'h-full rounded-none sm:h-[96dvh] sm:max-h-[96dvh] sm:rounded-[26px]'
             } bg-[#EAF0F6] dark:bg-slate-950 shadow-[0_24px_60px_rgba(15,23,42,0.42)] flex flex-col overflow-hidden`}
-            style={{ borderTop: `3.5px solid ${accentHex}` }}
+style={{ borderTop: `3px solid var(--clinic, ${accentHex})` }}
           >
             {/* iOS 27 Porcelain Header (solid opaque surface avoids Android Chrome GPU tile drop) */}
             <div
@@ -294,15 +294,11 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                   ) : (
                     icon &&
                     !compactTyping && (
-                      <div
-                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-[13px] text-white flex items-center justify-center shrink-0"
-                        style={{
-                          background: `linear-gradient(145deg, ${accentHex}, ${accentHex}dd)`,
-                          boxShadow: `0 5px 14px ${accentHex}45, inset 0 1px 0 rgba(255,255,255,0.4)`,
-                        }}
-                      >
-                        {icon}
-                      </div>
+<div className="shrink-0" style={{color:'var(--clinic)'}}>
+ {stackLevel===0 && document.documentElement.dataset.mdModule && !['dashboard','more'].includes(document.documentElement.dataset.mdModule)
+ ? <img className="md37-icon" alt="" src={'/md37/'+document.documentElement.dataset.mdModule+'.png'}/>
+ : icon}
+</div>
                     )
                   )}
                   <div className="min-w-0 flex-1">
@@ -379,6 +375,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
 
             {/* Full-Height Spacious Scrollable Body — explicit bg + overscroll-contain */}
             <div
+data-md37-form=""
               data-auto-advance-scope="true"
               onChangeCapture={(e) => {
                 const target = e.target;
@@ -405,6 +402,7 @@ export const GlassBottomSheet: React.FC<GlassBottomSheetProps> = ({
                 tapping Save/Confirm while an input/textarea is focused never unmounts the button mid-click */}
             {footer && (
               <div
+data-md37-footer=""
                 className={`relative z-20 shrink-0 bg-white dark:bg-slate-900 px-3 sm:px-4 border-t border-slate-200/85 dark:border-slate-800 ${
                   compactTyping
                     ? 'py-1.5'

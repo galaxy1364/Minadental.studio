@@ -352,6 +352,7 @@ export const PalmerMultiToothPicker: React.FC<PalmerMultiToothPickerProps> = ({
       <button
         key={code}
         type="button"
+aria-pressed={active} aria-label={QUADRANT_NAMES_FA[q]+' '+toPersianDigits(t)}
         onClick={() => {
           triggerHaptic('selection');
           onToggleTooth(code);
@@ -424,34 +425,16 @@ export const PalmerMultiToothPicker: React.FC<PalmerMultiToothPickerProps> = ({
             </span>
           </div>
 
-          <div className="overflow-x-auto no-scrollbar">
-            <div className="min-w-[460px] grid grid-cols-2">
-              <div className="border-b-2 border-r-2 border-slate-400 p-1.5">
-                <div className="text-[11px] font-bold text-slate-500 mb-1 text-left">بالا راست</div>
-                <div className="flex items-center justify-end gap-1">
-                  {PERMANENT_TEETH.map((n) => renderBtn('UR', n))}
-                </div>
-              </div>
-              <div className="border-b-2 border-slate-400 p-1.5">
-                <div className="text-[11px] font-bold text-slate-500 mb-1 text-right">بالا چپ</div>
-                <div className="flex items-center justify-start gap-1">
-                  {PERMANENT_TEETH_REV.map((n) => renderBtn('UL', n))}
-                </div>
-              </div>
-              <div className="border-r-2 border-slate-400 p-1.5">
-                <div className="flex items-center justify-end gap-1">
-                  {PERMANENT_TEETH.map((n) => renderBtn('LR', n))}
-                </div>
-                <div className="text-[11px] font-bold text-slate-500 mt-1 text-left">پایین راست</div>
-              </div>
-              <div className="p-1.5">
-                <div className="flex items-center justify-start gap-1">
-                  {PERMANENT_TEETH_REV.map((n) => renderBtn('LL', n))}
-                </div>
-                <div className="text-[11px] font-bold text-slate-500 mt-1 text-right">پایین چپ</div>
-              </div>
-            </div>
-          </div>
+<div className="space-y-2" dir="rtl">
+ {(['UR','UL','LR','LL'] as const).map(q=>(
+  <div key={q} role="group" aria-label={QUADRANT_NAMES_FA[q]}>
+   <div className="text-xs font-bold mb-1">{QUADRANT_NAMES_FA[q]} <bdi>{q}</bdi></div>
+   <div dir="ltr" className="md37-teeth">
+    {(q==='UR'||q==='LR'?PERMANENT_TEETH:PERMANENT_TEETH_REV).map(n=>renderBtn(q,n))}
+   </div>
+  </div>
+ ))}
+</div>
 
           {allSelected.length > 0 && (
             <div dir="rtl" className="flex items-center flex-wrap gap-1.5 pt-1 border-t border-slate-200/70">

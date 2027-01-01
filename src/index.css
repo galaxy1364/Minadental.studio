@@ -1412,3 +1412,43 @@ body:has(.md-confirm) .md-bottom-dock{visibility:hidden}
 @media(max-width:365px){.md-work-scroll .md-date-strip button{min-width:57px}}
 
 .md-work-scroll button[class*="min-h-[34px]"]{min-width:44px}
+
+/* MD37 — shared module surfaces, including body portals */
+:root{--clinic:#00656d;--glint:#0aa7a0;--clinic-depth:color-mix(in srgb,var(--clinic) 68%,#071937);--mist:color-mix(in srgb,var(--glint) 13%,white);--rim:color-mix(in srgb,var(--clinic) 19%,#fff);--aura:radial-gradient(ellipse at 100% 0%,color-mix(in srgb,var(--glint) 22%,transparent),transparent 61%),linear-gradient(135deg,#f8fbff,#ebf0fc 62%,var(--mist))}
+html:not(.dark) :is(.minadental-canvas,.md-module-page,.md-work-scroll,[data-md37-form]){background:var(--aura) 0 0/100% max(100%,100dvh) no-repeat #edf2fa!important}
+html:not(.dark) .md-module-head{background:linear-gradient(var(--mist),transparent)!important}
+html:not(.dark) .md-module-head .glass-surface,html:not(.dark) .md-bottom-dock>div{
+ background:linear-gradient(125deg,#ffffffef,color-mix(in srgb,var(--mist) 79%,transparent))!important;
+ border:1px solid white!important;box-shadow:0 6px 19px #13265412,inset 0 -1px var(--rim)!important;
+ backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4)}
+.md37-top{display:grid!important;grid-template-columns:minmax(0,1fr) auto auto auto;direction:rtl;gap:5px;align-items:center}
+.md37-identity{display:flex;align-items:center;gap:6px;min-width:0}
+.md37-identity h1{white-space:normal!important;overflow-wrap:anywhere;line-height:1.5}
+.md37-identity button[title]{min-height:36px!important;padding:0 2px}
+.md37-tools,.md37-tools>div:has(>button.rounded-full){display:contents!important}
+.md37-identity{grid-column:1;grid-row:1}
+.md37-tools>div,.md37-tools>div>div{grid-row:2;grid-column:1/-1;justify-self:start}
+.md37-tools button.rounded-full{grid-row:1;grid-column:2;min-width:44px;min-height:44px}
+.md37-tools button[aria-label="جستجو"],.md37-appointments .md37-tools button[aria-label="تقویم ماهانه"]{grid-column:3}
+.md37-tools button[aria-label="بازگشت"],.md37-appointments .md37-tools button[aria-label="جستجو"],.md37-tools:not(:has([aria-label="بازگشت"])) button[aria-label="جستجو"]{grid-column:4}
+.md37-icon,.md-service-icon img{display:block;object-fit:contain;width:100%;height:100%;filter:drop-shadow(0 4px 4px #12286229)}
+.md37-icon{width:42px;height:42px;flex:none}
+@media(max-width:355px){.md37-icon{width:32px;height:32px}.md37-top{gap:3px}.md37-identity p{display:none}}
+.md-service-tile .md-service-icon{background:none!important;box-shadow:none!important;border:none!important;border-radius:0!important;width:56px;height:56px;overflow:visible}
+.md-service-tile .md-service-icon:before,.md-service-tile .md-service-icon:after{content:none!important}
+html:not(.dark) .md-service-tile[data-module]{background:linear-gradient(145deg,#fff 27%,color-mix(in srgb,var(--glow) 14%,white))!important;border:1px solid #ffffffed;box-shadow:0 5px 14px #20356610}
+html:not(.dark) :is(.md-module-head,.md-appointments) .ios27-chip-track{background:color-mix(in srgb,var(--clinic) 9%,#fafcff)!important}
+html:not(.dark) :is(.md-module-head,.md-appointments) [role=tab][aria-selected=true]{background:white!important;box-shadow:0 2px 6px #14264a15,inset 0 -2px var(--clinic)!important;color:var(--clinic)!important}
+html:not(.dark) :is(.md-module-head,.md-appointments) [role=tab][aria-selected=true] :is(span,svg){color:var(--clinic)!important}
+html:not(.dark) .md37-tools button.rounded-full:not(.text-white){color:var(--clinic)!important}
+html body .md37-tools button.rounded-full.text-white,html body .md-work-scroll button.text-white:has(>svg.lucide-plus),html body [data-md37-footer] button.text-white:only-child:not(:disabled){
+ background:linear-gradient(150deg,var(--clinic),var(--clinic-depth))!important;color:white!important;box-shadow:0 4px 10px color-mix(in srgb,var(--clinic) 20%,transparent),inset 0 1px #ffffff70}
+html:not(.dark) :is([data-md37-form],.md-module-page>div)>:is(section,div).bg-white{border:1px solid var(--rim);box-shadow:0 6px 18px #1427450a}
+html:not(.dark) [data-md37-form] :is(input:not([type=checkbox],[type=radio]),select,textarea){border-color:#aab9cd;background-color:#fbfdff;color:#172c44}
+[data-md37-form] :is(input,select,textarea,button):focus-visible,.md37-top button:focus-visible{outline:3px solid var(--clinic);outline-offset:2px}
+body:has([data-glass-sheet-topmost=true]) .md-bottom-dock{visibility:hidden}
+.md37-teeth{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px}
+.md37-teeth button{min-width:0!important;min-height:44px}
+@media(max-width:380px){.md37-teeth{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(prefers-reduced-motion:no-preference){.md37-top button,.md37-teeth button{transition:transform .15s ease-out}.md37-top button:active,.md37-teeth button:active{transform:scale(.96)}}
+@media(prefers-reduced-transparency:reduce){html:not(.dark) .md-module-head .glass-surface,html:not(.dark) .md-bottom-dock>div{background:white!important;backdrop-filter:none}}

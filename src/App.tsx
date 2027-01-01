@@ -1,3 +1,4 @@
+import { MODULE_THEMES, moduleInk } from './theme/moduleThemes';
 import { getCurrentFirebaseAuthUser, getStaffPasswordSessionUser, subscribeFirebaseAuthState, subscribeStaffPasswordSession } from './firebase';
 import { setDeviceCacheActor } from './utils/clinicIndexedDb';
 import React, { Suspense, lazy, startTransition, useEffect, useRef, useState } from 'react';
@@ -227,6 +228,12 @@ const MinaDentalShell: React.FC = () => {
   const { canAccessModule, firebaseUser } = useClinic();
   const [tourVisible, setTourVisible] = useState(false);
   const [activeModule, setActiveModule] = useState<ModuleId>(() => getInitialModule());
+  React.useLayoutEffect(()=>{
+    const root=document.documentElement;
+    root.dataset.mdModule=activeModule;
+    root.style.setProperty('--clinic',moduleInk[activeModule]);
+    root.style.setProperty('--glint',MODULE_THEMES[activeModule].primaryHex);
+  },[activeModule]);
   const [previousMenu, setPreviousMenu] = useState<'dashboard' | 'more'>('dashboard');
   const [navStack, setNavStack] = useState<ModuleId[]>([]);
   const [incomingCallOpen, setIncomingCallOpen] = useState(false);

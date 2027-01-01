@@ -6603,17 +6603,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
       <div className="md-appointments relative min-h-[100dvh] pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] px-1.5 sm:px-3 pt-[max(0.25rem,env(safe-area-inset-top))]">
         <div className="max-w-6xl mx-auto space-y-2">
           {/* 1. CLEAN COMPACT HEADER */}
-          <div className="px-1 pt-0.5 flex items-center justify-between gap-2">
+<div className="md37-top md37-appointments"><div className="md37-identity"><img className="md37-icon" src="/md37/appointments.png" alt=""/>
             <div className="min-w-0">
               <h1 className="text-[17px] sm:text-xl font-black text-slate-900 dark:text-slate-50 leading-tight">
                 نوبت‌ها
               </h1>
-              <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 leading-tight">
-                {activeChip==='settings'?'شیفت، مرخصی و یادآور':'برنامه امروز و نوبت‌های پیش رو'}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -6624,10 +6618,11 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                 className="flex items-center gap-0.5 px-2 py-1.5 rounded-xl text-xs font-black text-slate-800 dark:text-slate-100 hover:bg-white/80 dark:hover:bg-slate-800 transition"
                 title="بازگشت به امروز"
               >
-                <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                
                 <span>{ribbonHeaderMonth}</span>
               </button>
-
+            </div>
+</div><div className="md37-tools">
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.92 }}
@@ -6638,6 +6633,7 @@ export const AppointmentsAndCalendarModule: React.FC<AppointmentsAndCalendarModu
                     return !prev;
                   });
                 }}
+aria-expanded={searchOpen}
                 aria-label="جستجو"
                 className={`w-10 h-10 rounded-full flex items-center justify-center border transition ${
                   searchOpen

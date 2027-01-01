@@ -41,7 +41,7 @@ import {
 import { useMobileKeyboard } from '../hooks/useMobileKeyboard';
 import { ModuleTheme } from '../theme/moduleThemes';
 import { triggerHaptic } from '../utils/haptics';
-import { ClinicModuleIcon } from './ClinicModuleIcons';
+
 import { IOS27ChipBar, IOS27ChipItem } from './IOS27ChipBar';
 
 export interface ModuleChip {
@@ -331,22 +331,9 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
           className="md-module-head sticky top-0 z-20 pt-1 pb-2 -mx-1.5 sm:-mx-3 px-1.5 sm:px-3 bg-[#dce8f7] dark:bg-[#0b1220]"
         >
           <div className={`glass-surface !bg-white/95 dark:!bg-slate-900/95 rounded-[22px] ${isKeyboardOpen ? 'p-2 space-y-1.5' : 'p-2.5 sm:p-3 space-y-2'}`}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className={`${
-                  isKeyboardOpen ? 'w-8.5 h-8.5 rounded-[12px]' : 'w-10 h-10 rounded-[14px]'
-                } text-white flex items-center justify-center shrink-0`}
-                style={{
-                  background: `linear-gradient(145deg, ${theme.primaryHex}, ${theme.primaryHex}dd)`,
-                  boxShadow: `0 4px 10px ${theme.primaryHex}35, inset 0 1px 0 rgba(255,255,255,0.4)`,
-                }}
-              >
-                <ClinicModuleIcon
-                  moduleId={theme.id}
-                  className={isKeyboardOpen ? 'w-4 h-4' : 'w-4.5 h-4.5'}
-                />
-              </div>
+          <div className="md37-top">
+            <div className="md37-identity">
+              <img className="md37-icon" src={'/md37/'+theme.id+'.png'} alt="" />
               <div className="min-w-0">
                 <h1 className="text-[15px] sm:text-base font-black text-slate-900 truncate leading-tight">
                   {theme.title}
@@ -359,7 +346,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="md37-tools">
               {headerAction}
               <button
                 type="button"
@@ -375,6 +362,7 @@ export const ModulePageShell: React.FC<ModulePageShellProps> = ({
                     ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm'
                     : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 shadow-2xs'
                 }`}
+              aria-expanded={searchOpen}
                 aria-label="جستجو"
               >
                 {searchOpen ? <X className="w-4.5 h-4.5" /> : <Search className="w-4.5 h-4.5" />}

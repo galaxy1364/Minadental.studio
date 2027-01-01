@@ -698,7 +698,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                       transition: dragState.active
                         ? 'transform 50ms linear'
                         : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-                      background: 'linear-gradient(180deg, #087d88 0%, #0e4564 100%)',
+                      background: 'linear-gradient(180deg, var(--clinic) 0%, var(--clinic-depth) 100%)',
                       boxShadow: '0 2px 10px rgba(5, 83, 78, 0.2), inset 0 1px 0 rgba(255,255,255,0.4)',
                     }}
                   />
@@ -732,7 +732,7 @@ export const TopAndBottomDock: React.FC<TopAndBottomDockProps> = ({
                               transform: dragState.active
                                 ? 'translate3d(0, -1.5px, 0) scale(1.04)'
                                 : 'none',
-                              background: dragState.active ? undefined : 'linear-gradient(180deg, #087d88, #0e4564)',
+                              background: dragState.active ? undefined : 'linear-gradient(180deg, var(--clinic), var(--clinic-depth))',
                               boxShadow: dragState.active ? undefined : '0 3px 9px #0e456433, inset 0 1px #ffffff57',
                             }
                           : undefined
